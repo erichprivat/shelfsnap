@@ -90,6 +90,10 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
           )}
           <Stat label={`read in ${today.slice(0, 4)}`} value={stats.readThisYear} />
           {stats.wishlist > 0 && <Stat label="on the wishlist" value={stats.wishlist} />}
+          {/* Rooms & shelves left the main navigation; it belongs to the library. */}
+          <Link href="/places" className="ml-auto text-ink-3 underline-offset-4 hover:text-ink hover:underline">
+            Rooms &amp; shelves →
+          </Link>
         </dl>
       </header>
 

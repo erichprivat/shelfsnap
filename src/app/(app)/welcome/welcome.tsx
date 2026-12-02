@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { saveGenresAction } from "@/app/actions/account";
 import { Button, ErrorText } from "@/components/ui";
 import { GENRES } from "@/lib/genres";
+import { HOME } from "@/lib/next-path";
 
 const NEXT = [
   { href: "/snap", title: "Snap a shelf", body: "The fastest way to catalogue print books." },
@@ -64,7 +65,7 @@ export function Welcome({ name }: { name: string | null }) {
           ))}
         </ul>
         <ErrorText>{error}</ErrorText>
-        <Button variant="quiet" className="self-start" disabled={pending} onClick={() => finish("/library")}>
+        <Button variant="quiet" className="self-start" disabled={pending} onClick={() => finish(HOME)}>
           Skip for now
         </Button>
       </section>

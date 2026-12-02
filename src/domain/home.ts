@@ -1,0 +1,115 @@
+import { and, desc, eq, gte, isNull } from "drizzle-orm";
+import type { Db } from "@/db";
+import { readThroughs, works } from "@/db/schema";
+import { category } from "./bingo-categories";
+import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard } from "./challenges";
+import { libraryItems, type LibraryItem } from "./library";
+
+/** One thing on Home that wants the reader's attention, with where to go about it. */
+export type NeedsYou = {
+  kind: "overdue" | "rate" | "bingo" | "unshelved" | "behind";
+  title: string;
+  body: string;
+  href: string;
+  cta: string;
+};
+
+export type HomeBook = { workId: string; title: string; author: string | null; coverUrl: string | null };
+
+export type Home = {
+  books: number;
+  reading: HomeBook[];
+  needs: NeedsYou[];
+  /** Running challenges, the one most behind first. */
+  challenges: (ChallengeCard & { behindBy: number })[];
+  counts: { wantToRead: number; wishlist: number; lent: number; unshelved: number };
+};
+
+/** At most this many cards: Home is a nudge, not a to-do list. */
+export const MAX_NEEDS = 3;
+const RECENT_FINISH_DAYS = 30;
+
+const book = (i: LibraryItem): HomeBook => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, coverUrl: i.coverUrl });
+const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+/**
+ * Everything Home shows, from the reader's own data. "Needs you" cards are ordered by urgency:
+ * an overdue loan, a fresh finish to rate, a bingo square a finished book fits, books without a shelf,
+ * then a challenge falling behind. Reading-now is always shown separately.
+ */
+export async function homeFor(db: Db, userId: string, today: string): Promise<Home> {
+  const items = await libraryItems(db, userId);
+  const owned = items.filter((i) => i.copies.length > 0);
+  const copies = items.flatMap((i) => i.copies.map((c) => ({ item: i, copy: c })));
+  const reading = items.filter((i) => i.status === "reading").map(book);
+  const needs: NeedsYou[] = [];
+
+  const overdue = copies.filter(({ copy }) => copy.lentTo && copy.dueBackAt && copy.dueBackAt < today);
+  if (overdue[0]) {
+    const { item, copy } = overdue[0];
+    needs.push({
+      kind: "overdue",
+      title: overdue.length === 1 ? `${item.title} is overdue` : `${overdue.length} loans are overdue`,
+      body: overdue.length === 1 ? `${copy.lentTo} was due to bring it back on ${shortDate(copy.dueBackAt!)}.` : `Oldest: ${item.title}, with ${copy.lentTo}.`,
+      href: overdue.length === 1 ? `/book/${item.workId}` : "/library?show=lent",
+      cta: overdue.length === 1 ? "Mark returned" : "See loans",
+    });
+  }
+
+  // A book finished recently and not rated yet: the moment to say how it was.
+  const since = new Date(Date.parse(`${today}T00:00:00Z`) - RECENT_FINISH_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const [unrated] = await db
+    .select({ workId: readThroughs.workId, title: works.title, finishedAt: readThroughs.finishedAt })
+    .from(readThroughs)
+    .innerJoin(works, eq(readThroughs.workId, works.id))
+    .where(and(eq(readThroughs.userId, userId), eq(readThroughs.outcome, "finished"), isNull(readThroughs.rating), gte(readThroughs.finishedAt, since)))
+    .orderBy(desc(readThroughs.finishedAt))
+    .limit(1);
+  if (unrated) {
+    const title = items.find((i) => i.workId === unrated.workId)?.title ?? unrated.title;
+    needs.push({ kind: "rate", title: `How was ${title}?`, body: "You finished it recently. A rating and a line or two help you remember it.", href: `/book/${unrated.workId}#history`, cta: "Rate it" });
+  }
+
+  const running = (await challengesFor(db, userId)).filter((c) => c.startsOn <= today && c.endsOn >= today);
+  for (const c of running.filter((c) => c.kind === "bingo")) {
+    const board = await bingoBoard(db, userId, c, today);
+    const fit = board.finished.find((b) => b.fits.length > 0);
+    if (fit) {
+      const label = category(board.card[fit.fits[0]!]!)?.label ?? "a square";
+      needs.push({ kind: "bingo", title: `${fit.title} fits your bingo`, body: `It could fill “${label}” on ${c.title}.`, href: `/challenges/${c.id}`, cta: "Place it" });
+      break;
+    }
+  }
+
+  const unshelved = copies.filter(({ copy }) => copy.format === "physical" && !copy.locationId).length;
+  if (unshelved > 0) {
+    needs.push({
+      kind: "unshelved",
+      title: unshelved === 1 ? "1 book needs a place" : `${unshelved} books need a place`,
+      body: "Give them a shelf so you can always find them.",
+      href: "/library?show=owned",
+      cta: "Shelve them",
+    });
+  }
+
+  const challenges = running
+    .map((c) => ({ ...c, behindBy: Math.round(expectedByNow(c, c.progress.goal, today) - c.progress.done) }))
+    .sort((a, b) => b.behindBy - a.behindBy);
+  const behind = challenges.find((c) => c.behindBy >= 2 && c.progress.done < c.progress.goal);
+  if (behind) {
+    needs.push({ kind: "behind", title: `${behind.title} needs you`, body: `${behind.behindBy} ${behind.kind === "bingo" ? "squares" : "books"} behind pace.`, href: `/challenges/${behind.id}`, cta: "Open it" });
+  }
+
+  return {
+    books: owned.length,
+    reading,
+    needs: needs.slice(0, MAX_NEEDS),
+    challenges,
+    counts: {
+      wantToRead: owned.filter((i) => i.status === null || i.status === "want_to_read").length,
+      wishlist: items.filter((i) => i.copies.length === 0 && i.status === "want_to_read").length,
+      lent: copies.filter(({ copy }) => copy.lentTo).length,
+      unshelved,
+    },
+  };
+}

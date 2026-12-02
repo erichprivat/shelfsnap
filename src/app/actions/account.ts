@@ -18,7 +18,7 @@ import { enrichLibraryBooks } from "@/server/services";
 import { deleteUploads } from "@/server/services";
 import { headers } from "next/headers";
 import { GENRES } from "@/lib/genres";
-import { safeNext } from "@/lib/next-path";
+import { HOME, safeNext } from "@/lib/next-path";
 
 export async function sendMagicLinkAction(_: unknown, form: FormData) {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
@@ -28,7 +28,7 @@ export async function sendMagicLinkAction(_: unknown, form: FormData) {
     if (!canSignUp(email) && !(await db.query.user.findFirst({ where: eq(userTable.email, email), columns: { id: true } }))) {
       throw new DomainError("forbidden", "Readmoth is invite-only during the beta. If you were invited, use the address the invite went to.");
     }
-    await auth.api.signInMagicLink({ body: { email, callbackURL: next, newUserCallbackURL: next === "/library" ? "/welcome" : next }, headers: await headers() });
+    await auth.api.signInMagicLink({ body: { email, callbackURL: next, newUserCallbackURL: next === HOME ? "/welcome" : next }, headers: await headers() });
   });
   if (!result.ok) return result;
   redirect(`/sign-in/check-email?email=${encodeURIComponent(email)}`);
