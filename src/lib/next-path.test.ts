@@ -8,7 +8,7 @@ describe("safeNext", () => {
   });
   it("refuses anything that could leave it", () => {
     for (const bad of ["//evil.example", "https://evil.example", "/\\evil.example", "join", "", undefined, ["/a"], "/a\nb"]) {
-      expect(safeNext(bad)).toBe("/library");
+      expect(safeNext(bad)).toBe("/home");
     }
   });
 });

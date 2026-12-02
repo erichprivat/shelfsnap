@@ -132,7 +132,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
         <div className="flex flex-col gap-10">
           {challengeNotes.length > 0 && <ChallengeNotes workId={work.id} notes={challengeNotes} />}
           <div className="flex flex-col gap-4">
-            <h2 className="border-b border-rule pb-2 font-serif text-2xl">Reading history</h2>
+            <h2 id="history" className="scroll-mt-8 border-b border-rule pb-2 font-serif text-2xl">Reading history</h2>
             <ReadHistory workId={work.id} reads={reads.map((r) => ({ id: r.id, outcome: r.outcome, startedAt: r.startedAt, finishedAt: r.finishedAt, rating: r.rating, review: r.review }))} />
           </div>
           <div className="flex flex-col gap-4">

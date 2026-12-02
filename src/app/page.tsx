@@ -4,6 +4,7 @@ import { DemoShelf } from "@/components/demo-shelf";
 import { Wordmark } from "@/components/logo";
 import { LinkButton } from "@/components/ui";
 import { getSession } from "@/server/auth";
+import { HOME } from "@/lib/next-path";
 
 const STEPS = [
   ["Snap", "Photograph a shelf. Readmoth reads every spine it can see, left to right, top shelf first."],
@@ -12,7 +13,7 @@ const STEPS = [
 ];
 
 export default async function Home({ searchParams }: PageProps<"/">) {
-  if (await getSession()) redirect("/library");
+  if (await getSession()) redirect(HOME);
   const deleted = (await searchParams).deleted === "1";
   return (
     <div className="grain min-h-dvh">

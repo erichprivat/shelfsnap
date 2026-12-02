@@ -18,7 +18,7 @@ export function FeedbackForm({ page }: { page: string | null }) {
         <h2 className="font-serif text-2xl">Thank you — it&apos;s on its way.</h2>
         <p className="text-ink-2">If it needs an answer, you&apos;ll get one by email.</p>
         <div className="flex gap-4 text-sm">
-          <Link href={page ?? "/library"} className="underline underline-offset-4 hover:text-accent">
+          <Link href={page ?? "/home"} className="underline underline-offset-4 hover:text-accent">
             Back to where you were
           </Link>
           <button className="text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => (setMessage(""), setSent(false))}>

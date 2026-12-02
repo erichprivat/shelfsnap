@@ -4,8 +4,9 @@ import { useActionState, useState } from "react";
 import { sendMagicLinkAction } from "@/app/actions/account";
 import { Button, ErrorText, Field, Input } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
+import { HOME } from "@/lib/next-path";
 
-export function MagicLinkForm({ next = "/library" }: { next?: string }) {
+export function MagicLinkForm({ next = HOME }: { next?: string }) {
   const [state, action, pending] = useActionState(sendMagicLinkAction, undefined);
   return (
     <form action={action} className="flex flex-col gap-3">
@@ -23,7 +24,7 @@ export function MagicLinkForm({ next = "/library" }: { next?: string }) {
 
 const LABELS = { google: "Continue with Google", apple: "Continue with Apple" } as const;
 
-export function SocialButtons({ providers, next = "/library" }: { providers: ("google" | "apple")[]; next?: string }) {
+export function SocialButtons({ providers, next = HOME }: { providers: ("google" | "apple")[]; next?: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -37,7 +38,7 @@ export function SocialButtons({ providers, next = "/library" }: { providers: ("g
           onClick={async () => {
             setBusy(p);
             setError(null);
-            const res = await authClient.signIn.social({ provider: p, callbackURL: next, newUserCallbackURL: next === "/library" ? "/welcome" : next, errorCallbackURL: "/sign-in" });
+            const res = await authClient.signIn.social({ provider: p, callbackURL: next, newUserCallbackURL: next === HOME ? "/welcome" : next, errorCallbackURL: "/sign-in" });
             if (res.error) {
               setError("That didn't work. Try again, or use your email instead.");
               setBusy(null);
