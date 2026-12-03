@@ -26,6 +26,12 @@ describe("canSignUp", () => {
     expect(canSignUp("")).toBe(false);
     expect(canSignUp("stranger@example.test")).toBe(false);
   });
+
+  it("lets a friend in through a challenge invite link even when invite-only", () => {
+    vi.stubEnv("SIGNUPS", "invite");
+    vi.stubEnv("INVITED_EMAILS", "");
+    expect(canSignUp("friend@example.test", true)).toBe(true);
+  });
 });
 
 it("isAdmin ignores case and blank entries", () => {

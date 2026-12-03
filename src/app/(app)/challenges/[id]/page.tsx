@@ -54,7 +54,7 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
             <ProgressBar done={me.progress.done} goal={me.progress.goal} />
             <div className="flex flex-wrap justify-between gap-2 text-[15px]">
               <span className="num">{progressText(c.kind, me.progress)}</span>
-              <span className="text-ink-3">{paceText(c, me.progress, today)}</span>
+              <span className="text-ink-3">{paceText({ ...c, joinedOn: me.joinedOn }, me.progress, today)}</span>
             </div>
             {c.kind === "shelf" && <p className="text-sm text-ink-3">Counts books you owned before {new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} and finish during the challenge.</p>}
           </div>
@@ -66,8 +66,8 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
         )}
       </header>
 
-      {board && <BingoCard challengeId={c.id} board={board} />}
-      {!member && c.kind === "bingo" && c.card && <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [] }} readOnly />}
+      {board && <BingoCard challengeId={c.id} board={board} window={{ startsOn: c.startsOn, endsOn: c.endsOn, today }} />}
+      {!member && c.kind === "bingo" && c.card && <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [] }} window={{ startsOn: c.startsOn, endsOn: c.endsOn, today }} readOnly />}
 
       <section className="grid gap-10 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-4">

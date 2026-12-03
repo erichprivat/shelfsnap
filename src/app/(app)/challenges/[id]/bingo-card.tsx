@@ -31,7 +31,9 @@ const LABEL_SIZE: Record<number, string> = { 3: "text-[12px] sm:text-[15px]", 4:
 type Dragged = { workId: string; fits: number[] };
 
 /** The card: tap a square to put a book on it, or drag a book from the tray. Finished books get stamped. */
-export function BingoCard({ challengeId, board, readOnly = false }: { challengeId: string; board: BingoBoard; readOnly?: boolean }) {
+type Window = { startsOn: string; endsOn: string; today: string };
+
+export function BingoCard({ challengeId, board, window, readOnly = false }: { challengeId: string; board: BingoBoard; window: Window; readOnly?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [dragged, setDragged] = useState<Dragged | null>(null);
   const [dropOn, setDropOn] = useState<number | null>(null);
@@ -40,7 +42,7 @@ export function BingoCard({ challengeId, board, readOnly = false }: { challengeI
   const inLine = new Set(board.lines.flat());
   const celebrate = useCelebration(board.lines.length);
 
-  const place = (square: number, workId: string) => go(() => placeBookAction(challengeId, square, workId), () => setOpen(null));
+  const place = (square: number, workId: string, readOn?: string) => go(() => placeBookAction(challengeId, square, workId, readOn), () => setOpen(null));
   const clear = (square: number) => go(() => clearSquareAction(challengeId, square), () => setOpen(null));
 
   return (
@@ -103,8 +105,9 @@ export function BingoCard({ challengeId, board, readOnly = false }: { challengeI
           placed={placed.get(open) ?? null}
           finished={board.finished}
           planned={board.planned}
+          window={window}
           pending={pending}
-          onPick={(workId) => place(open, workId)}
+          onPick={(workId, readOn) => place(open, workId, readOn)}
           onClear={() => clear(open)}
           onClose={() => setOpen(null)}
         />
@@ -252,6 +255,7 @@ function SquarePicker({
   placed,
   finished,
   planned,
+  window,
   pending,
   onPick,
   onClear,
@@ -263,11 +267,15 @@ function SquarePicker({
   placed: BingoBoard["placed"][number] | null;
   finished: BingoCandidate[];
   planned: BingoCandidate[];
+  window: Window;
   pending: boolean;
-  onPick: (workId: string) => void;
+  onPick: (workId: string, readOn?: string) => void;
   onClear: () => void;
   onClose: () => void;
 }) {
+  // A book not finished during the challenge yet: ask before pencilling it in, since a newcomer has often read it already.
+  const [asking, setAsking] = useState<{ workId: string; title: string } | null>(null);
+  const pick = (workId: string, title: string) => (finished.some((b) => b.workId === workId) ? onPick(workId) : setAsking({ workId, title }));
   const fits = (b: BingoCandidate) => b.fits.includes(square);
   const finishedFit = finished.filter(fits);
   const plannedFit = planned.filter(fits);
@@ -293,20 +301,56 @@ function SquarePicker({
           </Button>
         </div>
       )}
-      <div className="flex flex-col gap-4">
-        {finishedFit.length > 0 && <Choices title="Read, and it fits" tone="moss" books={finishedFit} onPick={onPick} disabled={pending} />}
-        {plannedFit.length > 0 && <Choices title="Fits, still to read" books={plannedFit} onPick={onPick} disabled={pending} />}
+      {asking ? (
+        <AlreadyRead title={asking.title} window={window} pending={pending} onAnswer={(readOn) => onPick(asking.workId, readOn)} onBack={() => setAsking(null)} />
+      ) : (
+        <div className="flex flex-col gap-4">
+        {finishedFit.length > 0 && <Choices title="Read, and it fits" tone="moss" books={finishedFit} onPick={pick} disabled={pending} />}
+        {plannedFit.length > 0 && <Choices title="Fits, still to read" books={plannedFit} onPick={pick} disabled={pending} />}
         {finished.length > finishedFit.length && (
-          <Choices title={finishedFit.length ? "Other books you've read" : judged ? "Books you've read" : "Books you've read (none fit by their details, but it's your call)"} books={finished.filter((b) => !fits(b))} onPick={onPick} disabled={pending} />
+          <Choices title={finishedFit.length ? "Other books you've read" : judged ? "Books you've read" : "Books you've read (none fit by their details, but it's your call)"} books={finished.filter((b) => !fits(b))} onPick={pick} disabled={pending} />
         )}
-        {planned.length > plannedFit.length && <Choices title="Pencil in from your library" books={planned.filter((b) => !fits(b))} onPick={onPick} disabled={pending} collapsed />}
-        <Search onPick={onPick} disabled={pending} />
-      </div>
+        {planned.length > plannedFit.length && <Choices title="Pencil in from your library" books={planned.filter((b) => !fits(b))} onPick={pick} disabled={pending} collapsed />}
+        <Search onPick={pick} disabled={pending} />
+        </div>
+      )}
     </div>
   );
 }
 
-function Choices({ title, books, onPick, disabled, tone, collapsed = false }: { title: string; books: BingoCandidate[]; onPick: (workId: string) => void; disabled: boolean; tone?: "moss"; collapsed?: boolean }) {
+/** "Have you read it already?" Yes logs it as finished on a day inside the challenge, so it counts. */
+function AlreadyRead({ title, window, pending, onAnswer, onBack }: { title: string; window: Window; pending: boolean; onAnswer: (readOn?: string) => void; onBack: () => void }) {
+  const latest = window.today < window.endsOn ? window.today : window.endsOn;
+  const [day, setDay] = useState(latest);
+  const started = window.today >= window.startsOn;
+  return (
+    <div className="flex flex-col gap-4 border-t border-rule pt-4">
+      <p className="font-serif text-xl leading-snug">Have you read {title} already?</p>
+      {started && (
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-sm text-ink-2">
+            Finished on
+            <Input type="date" value={day} min={window.startsOn} max={latest} onChange={(e) => setDay(e.target.value)} className="h-9 w-44 text-sm" />
+          </label>
+          <Button size="sm" variant="accent" disabled={pending || !day} onClick={() => onAnswer(day)}>
+            Yes, it counts
+          </Button>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-4">
+        <Button size="sm" variant="line" disabled={pending} onClick={() => onAnswer()}>
+          Not yet, pencil it in
+        </Button>
+        <button type="button" className="text-sm text-ink-3 hover:text-ink" onClick={onBack}>
+          Pick another book
+        </button>
+      </div>
+      {started && <p className="text-xs text-ink-3">Only books finished during the challenge count. Read it before then? Pencil it in, and it counts if you read it again.</p>}
+    </div>
+  );
+}
+
+function Choices({ title, books, onPick, disabled, tone, collapsed = false }: { title: string; books: BingoCandidate[]; onPick: (workId: string, title: string) => void; disabled: boolean; tone?: "moss"; collapsed?: boolean }) {
   const [all, setAll] = useState(!collapsed);
   const shown = all ? books.slice(0, 40) : books.slice(0, 6);
   return (
@@ -315,7 +359,7 @@ function Choices({ title, books, onPick, disabled, tone, collapsed = false }: { 
       <ul className="grid gap-1 sm:grid-cols-2">
         {shown.map((b) => (
           <li key={b.workId}>
-            <button type="button" disabled={disabled} onClick={() => onPick(b.workId)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
+            <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
               <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" className="w-8 shrink-0" />
               <span className="flex min-w-0 flex-col">
                 <span className="truncate font-serif text-[15px]">{b.title}</span>
@@ -335,7 +379,7 @@ function Choices({ title, books, onPick, disabled, tone, collapsed = false }: { 
 }
 
 /** Pencil in a book that isn't in the library yet. */
-function Search({ onPick, disabled }: { onPick: (workId: string) => void; disabled: boolean }) {
+function Search({ onPick, disabled }: { onPick: (workId: string, title: string) => void; disabled: boolean }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<FoundBook[] | null>(null);
   const { pending, error, go } = useAction();
@@ -364,7 +408,7 @@ function Search({ onPick, disabled }: { onPick: (workId: string) => void; disabl
         <ul className="grid gap-1 sm:grid-cols-2">
           {found.slice(0, 8).map((b) => (
             <li key={b.workId}>
-              <button type="button" disabled={disabled} onClick={() => onPick(b.workId)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
+              <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
                 <Cover seed={b.workId} title={b.title} authors={b.authors} url={b.coverUrl} size="sm" className="w-8 shrink-0" />
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate font-serif text-[15px]">{b.title}</span>

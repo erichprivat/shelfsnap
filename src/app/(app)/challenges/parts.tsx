@@ -20,7 +20,7 @@ export function progressText(kind: ChallengeCard["kind"], p: Progress) {
 }
 
 /** Ahead or behind schedule, for a challenge that's running. */
-export function paceText(c: Pick<ChallengeCard, "startsOn" | "endsOn" | "kind">, p: Progress, today: string) {
+export function paceText(c: Pick<ChallengeCard, "startsOn" | "endsOn" | "kind"> & { joinedOn?: string | null }, p: Progress, today: string) {
   if (today < c.startsOn) return "Starts " + new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   if (p.done >= p.goal) return c.kind === "bingo" ? "Full card. Blackout!" : "Goal reached";
   if (today > c.endsOn) return "Finished";

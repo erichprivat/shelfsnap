@@ -10,3 +10,9 @@ export function safeNext(raw: unknown, fallback = HOME): string {
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\") || /[\r\n]/.test(raw)) return fallback;
   return raw;
 }
+
+/** The challenge code in an invite path like "/join/abc123", if that's where someone is headed. */
+export function inviteCodeFromPath(path: unknown): string | null {
+  if (typeof path !== "string") return null;
+  return /^\/join\/([a-z0-9]{4,32})\/?$/i.exec(path)?.[1]?.toLowerCase() ?? null;
+}

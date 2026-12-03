@@ -7,7 +7,9 @@ import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { canSignUp } from "./access";
+import { canSignUp, INVITE_COOKIE } from "./access";
+import { inviteAdmits } from "@/domain/challenges";
+import { inviteCodeFromPath } from "@/lib/next-path";
 import { sendMagicLinkEmail } from "./email";
 
 export { canSignUp, isAdmin } from "./access";
@@ -23,6 +25,14 @@ const socialProviders = {
 
 export const enabledSocialProviders = Object.keys(socialProviders) as ("google" | "apple")[];
 
+type HookContext = { query?: Record<string, unknown>; getCookie?: (name: string) => string | null | undefined } | null | undefined;
+
+/** A new account made from a friend's challenge invite: the email link carries it, social sign-in a cookie. */
+async function viaInvite(ctx: HookContext) {
+  const code = inviteCodeFromPath(ctx?.query?.newUserCallbackURL) ?? inviteCodeFromPath(ctx?.query?.callbackURL) ?? inviteCodeFromPath(`/join/${ctx?.getCookie?.(INVITE_COOKIE) ?? ""}`);
+  return code ? inviteAdmits(db, code) : false;
+}
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, { provider: "sqlite", schema }),
   socialProviders,
@@ -32,7 +42,7 @@ export const auth = betterAuth({
   session: { expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },
   trustedOrigins: process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : undefined,
   // Backstop for every sign-in route; the magic-link form checks first so uninvited readers aren't emailed a dead link.
-  databaseHooks: { user: { create: { before: async (u) => (canSignUp(u.email) ? undefined : false) } } },
+  databaseHooks: { user: { create: { before: async (u, ctx) => (canSignUp(u.email, await viaInvite(ctx)) ? undefined : false) } } },
   // Fly puts the visitor's address in Fly-Client-IP; without it, rate limits share one bucket for everyone.
   advanced: { ipAddress: { ipAddressHeaders: ["fly-client-ip", "x-forwarded-for"] } },
   plugins: [

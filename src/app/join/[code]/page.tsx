@@ -31,7 +31,7 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
       <h1 className="mt-1 text-center font-serif text-3xl leading-tight text-balance">{c.title}</h1>
       <p className="mt-3 text-center text-sm text-ink-2">
         {names.length === 0 ? "Nobody's in yet." : `${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""} ${names.length === 1 ? "is" : "are"} in.`} Books you finish from{" "}
-        {new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} count.
+        {new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} count, including ones you&apos;ve read already.
       </p>
       <div className="mt-8 flex flex-col items-stretch gap-3">
         <JoinButton code={code} />
