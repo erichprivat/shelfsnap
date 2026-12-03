@@ -19,6 +19,7 @@ import { requireUser } from "@/server/auth";
 
 const touched = (id?: string) => {
   revalidatePath("/challenges");
+  revalidatePath("/home");
   if (id) revalidatePath(`/challenges/${id}`);
 };
 

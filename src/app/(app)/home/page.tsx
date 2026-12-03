@@ -4,11 +4,15 @@ import type { ReactNode } from "react";
 import { db } from "@/db";
 import { todayUtc } from "@/domain/dates";
 import { homeFor, type Home, type NeedsYou } from "@/domain/home";
+import { guideFor, showsGuide } from "@/domain/onboarding";
+import { eq } from "drizzle-orm";
+import { user as userTable } from "@/db/schema";
 import { Cover } from "@/components/cover";
 import { LinkButton } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 import { KIND_LABEL, paceText, ProgressBar, progressText } from "../challenges/parts";
+import { GettingStarted } from "./getting-started";
 
 export const metadata: Metadata = { title: "Home" };
 
@@ -18,7 +22,8 @@ const firstName = (name: string | null | undefined) => (name && !name.includes("
 export default async function HomePage() {
   const user = await requireUser();
   const today = todayUtc();
-  const home = await homeFor(db, user.id, today);
+  const [home, me] = await Promise.all([homeFor(db, user.id, today), db.query.user.findFirst({ where: eq(userTable.id, user.id), columns: { createdAt: true, onboardedAt: true } })]);
+  const guide = me && showsGuide(me) ? await guideFor(db, user.id, today) : null;
   const name = firstName(user.name);
   const fresh = home.books === 0 && home.reading.length === 0;
 
@@ -30,7 +35,8 @@ export default async function HomePage() {
       </header>
 
       {fresh && home.challenges.length > 0 && <InvitedStart home={home} today={today} />}
-      {fresh && <BringBooks first={home.challenges.length === 0} />}
+      {guide && <GettingStarted guide={guide} />}
+      {fresh && !guide && <BringBooks first={home.challenges.length === 0} />}
 
       {!fresh && (
         <>
