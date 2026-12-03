@@ -9,6 +9,7 @@ import { requireUser } from "@/server/auth";
 const touched = () => {
   revalidatePath("/places");
   revalidatePath("/library");
+  revalidatePath("/home");
 };
 
 export async function createPlaceAction(name: string, parentId: string | null) {

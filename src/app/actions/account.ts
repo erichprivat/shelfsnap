@@ -17,7 +17,7 @@ import { sendFeedbackEmail } from "@/server/email";
 import { enrichLibraryBooks } from "@/server/services";
 import { deleteUploads } from "@/server/services";
 import { headers } from "next/headers";
-import { GENRES } from "@/lib/genres";
+import { finishGuide } from "@/domain/onboarding";
 import { HOME, inviteCodeFromPath, safeNext } from "@/lib/next-path";
 import { inviteAdmits } from "@/domain/challenges";
 import { INVITE_COOKIE } from "@/server/access";
@@ -38,12 +38,12 @@ export async function sendMagicLinkAction(_: unknown, form: FormData) {
   redirect(`/sign-in/check-email?email=${encodeURIComponent(email)}`);
 }
 
-export async function saveGenresAction(genres: string[]) {
+/** Hides the getting-started guide: done with it, or not wanted. */
+export async function finishGuideAction() {
   const user = await requireUser();
   return run(async () => {
-    const valid = genres.filter((g) => (GENRES as readonly string[]).includes(g)).slice(0, 12);
-    await db.update(userTable).set({ favoriteGenres: valid, onboardedAt: new Date() }).where(eq(userTable.id, user.id));
-    revalidatePath("/library");
+    await finishGuide(db, user.id);
+    revalidatePath("/home");
   });
 }
 
