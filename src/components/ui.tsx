@@ -65,3 +65,13 @@ export function PageHead({ eyebrow, title, children, actions }: { eyebrow?: stri
     </header>
   );
 }
+
+/** A thin bar for "done of goal"; turns green when the goal is met. */
+export function ProgressBar({ done, goal, label, className = "" }: { done: number; goal: number; label?: string; className?: string }) {
+  const pct = goal > 0 ? Math.min(100, (done / goal) * 100) : 0;
+  return (
+    <div className={`h-1.5 w-full overflow-hidden rounded-full bg-ink/[0.08] ${className}`} role="progressbar" aria-label={label} aria-valuenow={done} aria-valuemin={0} aria-valuemax={goal}>
+      <div className={`h-full rounded-full transition-[width] duration-700 ${goal > 0 && done >= goal ? "bg-moss" : "bg-accent"}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}

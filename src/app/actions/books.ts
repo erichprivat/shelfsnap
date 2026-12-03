@@ -17,6 +17,7 @@ import { catalogueSource, enrichBook } from "@/server/services";
 const touched = (workId?: string) => {
   revalidatePath("/library");
   revalidatePath("/home");
+  revalidatePath("/lists", "layout");
   if (workId) revalidatePath(`/book/${workId}`);
 };
 

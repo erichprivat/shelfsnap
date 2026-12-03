@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
-import { addToList, createList, deleteList, listWithItems, moveInList, removeFromList, shareList, unshareList, updateList } from "./lists";
+import { addCopy } from "./copies";
+import { setStatus, startReread } from "./reading";
+import { addToList, createList, deleteList, listBooks, listProgress, listWithItems, moveInList, removeFromList, shareList, unshareList, updateList } from "./lists";
 
 let db: TestDb;
 let me: string;
@@ -59,5 +61,35 @@ describe("lists", () => {
     await expect(updateList(db, me, l.id, { name: "Hacked" })).rejects.toMatchObject({ code: "not_found" });
     await expect(deleteList(db, me, l.id)).rejects.toMatchObject({ code: "not_found" });
     await expect(listWithItems(db, { userId: me, id: l.id })).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("list progress", () => {
+  const now = new Date("2027-03-04T12:00:00Z");
+  it("counts what's read, being read and on the shelf, and picks the next one up", async () => {
+    const l = await createList(db, me, { name: "Classics" });
+    const [a, b, c, d, e] = [await addBook(db, "Alpha", "X"), await addBook(db, "Bravo", "X"), await addBook(db, "Charlie", "X"), await addBook(db, "Delta", "X"), await addBook(db, "Echo", "X")];
+    for (const w of [a, b, c, d, e]) await addToList(db, me, l.id, w.workId);
+    await setStatus(db, me, a.workId, "read", { date: "2027-01-02", now });
+    await setStatus(db, me, b.workId, "reading", { date: "2027-02-01", now });
+    await setStatus(db, me, c.workId, "dnf", { date: "2027-02-01", now });
+    await addCopy(db, me, { editionId: d.editionId });
+    await addCopy(db, me, { editionId: a.editionId });
+    // Rereading a book still counts it as read.
+    await setStatus(db, me, e.workId, "read", { date: "2027-01-05", now });
+    await startReread(db, me, e.workId, { now });
+
+    const ids = [a, b, c, d, e].map((w) => w.workId);
+    const books = await listBooks(db, me, ids);
+    expect(books.get(e.workId)).toMatchObject({ read: true, status: "reading" });
+    expect(listProgress(ids, books)).toEqual({ total: 5, read: 2, reading: 2, owned: 2, next: d.workId });
+  });
+
+  it("only looks at the list owner's reading", async () => {
+    const other = await makeUser(db, "Someone Else");
+    const a = await addBook(db, "Alpha", "X");
+    await setStatus(db, other, a.workId, "read", { date: "2027-01-02", now });
+    expect(listProgress([a.workId], await listBooks(db, me, [a.workId]))).toEqual({ total: 1, read: 0, reading: 0, owned: 0, next: a.workId });
+    expect(listProgress([], await listBooks(db, me, []))).toEqual({ total: 0, read: 0, reading: 0, owned: 0, next: null });
   });
 });

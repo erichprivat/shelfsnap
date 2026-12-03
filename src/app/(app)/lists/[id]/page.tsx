@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { DomainError } from "@/domain/errors";
-import { listWithItems } from "@/domain/lists";
+import { listBooks, listProgress, listWithItems } from "@/domain/lists";
 import { requireUser } from "@/server/auth";
 import { ListEditor } from "./list-editor";
 
@@ -16,6 +16,8 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
     if (e instanceof DomainError) notFound();
     throw e;
   });
+  const ids = list.items.map((it) => it.workId);
+  const books = await listBooks(db, user.id, ids);
   return (
     <div className="flex flex-col gap-8">
       <Link href="/lists" className="text-sm text-ink-3 hover:text-ink">
@@ -29,7 +31,9 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
           authors: it.work.authors,
           year: it.work.firstPublishYear,
           coverUrl: it.work.editions.find((e) => e.coverUrl)?.coverUrl ?? null,
+          ...books.get(it.workId)!,
         }))}
+        progress={listProgress(ids, books)}
       />
     </div>
   );
