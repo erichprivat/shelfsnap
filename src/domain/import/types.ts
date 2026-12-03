@@ -20,6 +20,8 @@ export type ImportRow = {
   reads: ImportedRead[];
   rating: number | null;
   review: string | null;
+  /** Private notes that aren't a review (Goodreads "Private Notes"). */
+  note: string | null;
   warnings: string[];
 };
 

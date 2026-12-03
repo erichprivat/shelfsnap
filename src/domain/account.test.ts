@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import Papa from "papaparse";
 import { beforeEach, describe, expect, it } from "vitest";
-import { copies, editions, feedback, locations, modelUsage, readThroughs, session, snapSessions, snapSpines, user, verification, works } from "@/db/schema";
+import { bookNotes, copies, editions, feedback, locations, modelUsage, readThroughs, session, snapSessions, snapSpines, user, verification, works } from "@/db/schema";
 import { addBook, book, makeUser, testDb, type TestDb } from "@/test/db";
 import { deleteAccount, exportLibraryCsv } from "./account";
 import { upsertBook } from "./catalogue";
@@ -12,6 +12,7 @@ import { libraryItems } from "./library";
 import { addToList, createList } from "./lists";
 import { submitFeedback } from "./feedback";
 import { createLocation } from "./locations";
+import { addNote, notesFor } from "./notes";
 import { setStatus, updateReadThrough } from "./reading";
 import { recordUsage } from "./usage";
 
@@ -33,6 +34,8 @@ async function shelvedLibrary() {
   const rt = await db.query.readThroughs.findFirst({ where: eq(readThroughs.workId, dune.workId) });
   await updateReadThrough(db, me, rt!.id, { rating: 7, review: 'Spice, "worms" & politics,\nall at once.' });
   await lendCopy(db, me, copy.id, { to: "Ada", dueBack: "2099-01-01" });
+  await addNote(db, me, dune.workId, { body: "Fear is the mind-killer.", page: 8 });
+  await addNote(db, me, dune.workId, { body: "Lend to Ada next." });
 
   const wish = await addBook(db, "Piranesi", "Susanna Clarke");
   await setStatus(db, me, wish.workId, "want_to_read");
@@ -58,6 +61,7 @@ describe("exportLibraryCsv", () => {
       "Date Read": "2024/03/02",
       "Exclusive Shelf": "read",
       "My Review": 'Spice, "worms" & politics,\nall at once.',
+      "Private Notes": "p. 8: Fear is the mind-killer.\n\nLend to Ada next.",
       "Read Count": "1",
       "Owned Copies": "1",
       Bookshelves: "owned",
@@ -81,6 +85,8 @@ describe("exportLibraryCsv", () => {
         .map((i) => ({ title: i.title, status: i.status, formats: i.copies.map((c) => c.format).sort() }))
         .sort((a, b) => a.title.localeCompare(b.title));
     expect(await summary(other)).toEqual(await summary(me));
+    const duneId = (await libraryItems(db, other)).find((i) => i.title === "Dune")!.workId;
+    expect((await notesFor(db, other, duneId)).map((n) => n.body)).toEqual(["p. 8: Fear is the mind-killer.\n\nLend to Ada next."]);
   });
 
   it("still writes the header row for an empty library", async () => {
@@ -126,6 +132,7 @@ describe("deleteAccount", () => {
       [copies, copies.userId],
       [locations, locations.userId],
       [readThroughs, readThroughs.userId],
+      [bookNotes, bookNotes.userId],
       [snapSessions, snapSessions.userId],
       [modelUsage, modelUsage.userId],
       [session, session.userId],

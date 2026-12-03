@@ -1,7 +1,8 @@
-import { desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import type { DbLike } from "@/db";
 import {
+  bookNotes,
   account,
   copies,
   feedback,
@@ -31,7 +32,7 @@ const EXCLUSIVE_SHELF: Record<ReadingStatus, string> = {
 
 const EXPORT_COLUMNS = [
   "Book Id", "Title", "Author", "Additional Authors", "ISBN13", "My Rating", "Binding", "Number of Pages", "Year Published",
-  "Date Read", "Date Added", "Bookshelves", "Exclusive Shelf", "My Review", "Read Count", "Owned Copies",
+  "Date Read", "Date Added", "Bookshelves", "Exclusive Shelf", "My Review", "Private Notes", "Read Count", "Owned Copies",
   "Format", "Location", "Lent To", "Due Back",
 ] as const;
 
@@ -52,6 +53,7 @@ export async function exportLibraryCsv(db: DbLike, userId: string): Promise<stri
     orderBy: [desc(readThroughs.createdAt)],
   });
   const places = await db.query.locations.findMany({ where: eq(locations.userId, userId) });
+  const notes = await db.query.bookNotes.findMany({ where: eq(bookNotes.userId, userId), orderBy: [asc(bookNotes.createdAt)] });
   const byId = new Map(places.map((p) => [p.id, p]));
   const placePath = (id: string | null) => {
     const names: string[] = [];
@@ -81,6 +83,10 @@ export async function exportLibraryCsv(db: DbLike, userId: string): Promise<stri
       Bookshelves: shelves.join(", "),
       "Exclusive Shelf": item.status ? EXCLUSIVE_SHELF[item.status] : "",
       "My Review": review,
+      "Private Notes": notes
+        .filter((n) => n.workId === item.workId)
+        .map((n) => (n.page ? `p. ${n.page}: ${n.body}` : n.body))
+        .join("\n\n"),
       "Read Count": own.filter((r) => r.outcome === "finished").length,
       "Owned Copies": physical.length,
       Format: [...new Set(item.copies.map((c) => c.format))].join(", "),
@@ -109,6 +115,7 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.delete(listItems).where(inArray(listItems.listId, listIds));
   await db.delete(lists).where(eq(lists.userId, userId));
   await db.delete(readThroughs).where(eq(readThroughs.userId, userId));
+  await db.delete(bookNotes).where(eq(bookNotes.userId, userId));
   await db.delete(readingStatus).where(eq(readingStatus.userId, userId));
   await db.delete(copies).where(eq(copies.userId, userId));
   await db.update(locations).set({ parentId: null }).where(eq(locations.userId, userId));

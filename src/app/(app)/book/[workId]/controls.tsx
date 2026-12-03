@@ -63,6 +63,28 @@ export function StatusControl({ workId, status, hasReads }: { workId: string; st
   );
 }
 
+/** The latest finished read's rating, up top where a reader looks first. */
+export function TopRating({ workId, readId, rating, notes }: { workId: string; readId: string | null; rating: number | null; notes: number }) {
+  const { pending, error, go } = useAction();
+  if (!readId && notes === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+      {readId && (
+        <div className="flex items-center gap-3">
+          <span className="label">Your rating</span>
+          <Rating value={rating} disabled={pending} onChange={(v) => go(() => updateReadAction(workId, readId, { rating: v }))} />
+        </div>
+      )}
+      {notes > 0 && (
+        <a href="#notes" className="text-[13px] text-ink-2 underline-offset-4 hover:text-ink hover:underline">
+          {notes === 1 ? "1 note" : `${notes} notes`} ↓
+        </a>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
 type CopyView = {
   id: string;
   format: CopyFormat;
@@ -318,7 +340,7 @@ function ReadRow({ workId, read }: { workId: string; read: Read }) {
             )}
           </div>
           {closed && (
-            <Field label="Notes">
+            <Field label="Review">
               <textarea value={review} onChange={(e) => setReview(e.target.value)} rows={4} className="w-full rounded-[3px] border border-rule-strong bg-paper-raised p-3 font-serif text-[15px] focus:border-ink focus:outline-none" />
             </Field>
           )}

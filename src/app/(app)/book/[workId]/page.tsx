@@ -9,14 +9,16 @@ import { copies, editions, listItems, lists, works } from "@/db/schema";
 import { bookInChallenges } from "@/domain/challenges";
 import { isOverdue } from "@/domain/copies";
 import { shelvesFor } from "@/domain/library";
+import { notesFor } from "@/domain/notes";
 import { getStatus, readThroughsFor } from "@/domain/reading";
 import { Cover } from "@/components/cover";
-import { FORMAT_LABEL } from "@/lib/labels";
+import { formatDate, FORMAT_LABEL } from "@/lib/labels";
 import { placeOrder, placePaths } from "@/lib/places";
 import { normalizeText } from "@/domain/text";
 import { requireUser } from "@/server/auth";
 import { enrichBook } from "@/server/services";
-import { AddCopy, CopyCard, ListPicker, ReadHistory, StatusControl } from "./controls";
+import { AddCopy, CopyCard, ListPicker, ReadHistory, StatusControl, TopRating } from "./controls";
+import { BookNotes } from "./notes";
 import { ChallengeNotes } from "./challenge-notes";
 import { Description } from "./description";
 
@@ -35,7 +37,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
   // Never looked up (a snap candidate, or added while the catalogues were down): fetch details for next time.
   if (!work.enrichedAt) after(() => enrichBook(work.id));
 
-  const [myCopies, status, reads, places, myLists, memberships, challengeNotes] = await Promise.all([
+  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes] = await Promise.all([
     db
       .select({ copy: copies, edition: editions })
       .from(copies)
@@ -47,7 +49,9 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
     db.query.lists.findMany({ where: eq(lists.userId, user.id), columns: { id: true, name: true } }),
     db.select({ listId: listItems.listId }).from(listItems).innerJoin(lists, eq(listItems.listId, lists.id)).where(and(eq(listItems.workId, workId), eq(lists.userId, user.id))),
     bookInChallenges(db, user.id, workId),
+    notesFor(db, user.id, workId),
   ]);
+  const lastRead = reads.filter((r) => r.outcome === "finished").sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0];
 
   const paths = placePaths(places);
   const placeOptions = placeOrder(places).map((p) => ({ id: p.id, label: (paths.get(p.id) ?? []).join(" / ") }));
@@ -76,6 +80,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
             <p className="text-lg text-ink-2">{work.authors.join(", ") || "Unknown author"}</p>
           </div>
           <StatusControl workId={work.id} status={status} hasReads={reads.length > 0} />
+          <TopRating workId={work.id} readId={lastRead?.id ?? null} rating={lastRead?.rating ?? null} notes={notes.length} />
           {meta.length > 0 && (
             <dl className="flex flex-wrap gap-x-10 gap-y-4 border-t border-rule pt-5">
               {meta.map(([k, v]) => (
@@ -130,6 +135,22 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
         </div>
 
         <div className="flex flex-col gap-10">
+          <div className="flex flex-col gap-4">
+            <h2 id="notes" className="flex scroll-mt-8 items-baseline justify-between border-b border-rule pb-2">
+              <span className="font-serif text-2xl">Notes</span>
+              {notes.length > 0 && <span className="label">{notes.length}</span>}
+            </h2>
+            <BookNotes
+              workId={work.id}
+              notes={notes.map((n) => ({
+                id: n.id,
+                body: n.body,
+                page: n.page,
+                createdAt: formatDate(n.createdAt.toISOString().slice(0, 10))!,
+                edited: n.updatedAt.getTime() - n.createdAt.getTime() > 60_000,
+              }))}
+            />
+          </div>
           {challengeNotes.length > 0 && <ChallengeNotes workId={work.id} notes={challengeNotes} />}
           <div className="flex flex-col gap-4">
             <h2 id="history" className="scroll-mt-8 border-b border-rule pb-2 font-serif text-2xl">Reading history</h2>

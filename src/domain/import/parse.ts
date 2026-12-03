@@ -110,6 +110,7 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
   const readCount = Math.max(1, Math.min(int(get(r, "Read Count")) ?? 1, 50));
   const dateRead = parseDate(get(r, "Date Read"));
   const review = htmlToText(get(r, "My Review"));
+  const note = htmlToText(get(r, "Private Notes"));
 
   return {
     line,
@@ -133,6 +134,7 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
     reads: readsFor(status, dateRead, readCount),
     rating: toHalfStars(int(get(r, "My Rating"))),
     review: review || null,
+    note: note || null,
     warnings,
   };
 }
@@ -203,6 +205,7 @@ function parseStoryGraphRow(r: Raw, line: number): ImportRow | string {
     reads,
     rating: toHalfStars(Number.parseFloat(get(r, "Star Rating")) || null),
     review: get(r, "Review") || null,
+    note: null,
     warnings,
   };
 }

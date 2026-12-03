@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
-import { copies, editions, importRecords, readingStatus, readThroughs } from "@/db/schema";
+import { bookNotes, copies, editions, importRecords, readingStatus, readThroughs } from "@/db/schema";
+import { MAX_NOTE } from "../notes";
 import { upsertBook } from "../catalogue";
 import { positionBetween } from "../ordering";
 import type { ImportRow, ImportSource, ParseResult } from "./types";
@@ -64,6 +65,8 @@ async function applyRow(db: Db, userId: string, source: ImportSource, row: Impor
         }),
       );
     }
+
+    if (row.note) await tx.insert(bookNotes).values({ userId, workId, body: row.note.slice(0, MAX_NOTE) });
 
     if (row.ownedCopies > 0) {
       const ownsWork = await tx

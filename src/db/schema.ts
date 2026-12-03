@@ -221,6 +221,25 @@ export const readThroughs = sqliteTable(
   (t) => [index("read_throughs_user_work_idx").on(t.userId, t.workId)],
 );
 
+/** Notes on a book that aren't tied to one read: thoughts, quotes, pages to come back to. */
+export const bookNotes = sqliteTable(
+  "book_notes",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workId: text("work_id")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    page: integer("page"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("book_notes_user_work_idx").on(t.userId, t.workId)],
+);
+
 export const lists = sqliteTable(
   "lists",
   {
