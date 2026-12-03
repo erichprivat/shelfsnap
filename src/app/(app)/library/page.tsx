@@ -5,8 +5,8 @@ import { readingStatuses, type ReadingStatus } from "@/db/schema";
 import { todayUtc } from "@/domain/dates";
 import { filterLibrary, libraryItems, libraryStats, shelvesFor, type LibraryFilter, type LibraryItem } from "@/domain/library";
 import { Cover } from "@/components/cover";
-import { Spine } from "@/components/spine";
 import { StatusMenu } from "@/components/status-menu";
+import { ArrangeShelf } from "./arrange-shelf";
 import { ReadingBoard } from "./board";
 import { Input, LinkButton } from "@/components/ui";
 import { FORMAT_LABEL, plural } from "@/lib/labels";
@@ -139,7 +139,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
           </Link>
         </p>
       ) : view === "shelves" ? (
-        <ShelvesView items={shown} order={placeOrder(places)} paths={paths} />
+        <ShelvesView items={shown} order={placeOrder(places)} paths={paths} arrangeable={(filterKey === "all" || filterKey === "owned") && !q && !status} />
       ) : view === "board" ? (
         <ReadingBoard
           // Fresh state whenever the server's statuses change.
@@ -178,7 +178,7 @@ function Stat({ label, value, tone }: { label: string; value: number; tone?: "oc
 
 type ShelfBook = { item: LibraryItem; copyId: string; position: number; lentTo: string | null; overdue: boolean };
 
-function ShelvesView({ items, order, paths }: { items: LibraryItem[]; order: { id: string }[]; paths: Map<string, string[]> }) {
+function ShelvesView({ items, order, paths, arrangeable }: { items: LibraryItem[]; order: { id: string }[]; paths: Map<string, string[]>; arrangeable: boolean }) {
   const byShelf = new Map<string | null, ShelfBook[]>();
   const digital: LibraryItem[] = [];
   const notOwned: LibraryItem[] = [];
@@ -198,42 +198,40 @@ function ShelvesView({ items, order, paths }: { items: LibraryItem[]; order: { i
       {groups.map((id) => {
         const books = byShelf.get(id)!.sort((a, b) => a.position - b.position);
         const path = id ? (paths.get(id) ?? []) : null;
+        const heading = (
+          <div className="flex flex-1 items-baseline justify-between gap-4">
+            <h2 className="flex items-baseline gap-2 font-serif text-xl">
+              {path ? (
+                path.map((p, i) => (
+                  <span key={i} className={i < path.length - 1 ? "text-ink-3" : ""}>
+                    {p}
+                    {i < path.length - 1 && <span className="ml-2 text-ink-3">/</span>}
+                  </span>
+                ))
+              ) : (
+                <span className="text-ochre">Not yet shelved</span>
+              )}
+            </h2>
+            <span className="flex items-baseline gap-4">
+              <span className="label num">{plural(books.length, "book")}</span>
+              <Link
+                href={id ? `/library/shelve?from=${id}` : "/library/shelve"}
+                className={`text-sm underline-offset-4 hover:underline ${id ? "text-ink-3 hover:text-ink" : "font-medium text-ochre"}`}
+              >
+                {id ? "Move books" : "Shelve them"}
+              </Link>
+            </span>
+          </div>
+        );
         return (
-          <section key={id ?? "unplaced"} className="flex flex-col gap-3">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 className="flex items-baseline gap-2 font-serif text-xl">
-                {path ? (
-                  path.map((p, i) => (
-                    <span key={i} className={i < path.length - 1 ? "text-ink-3" : ""}>
-                      {p}
-                      {i < path.length - 1 && <span className="ml-2 text-ink-3">/</span>}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-ochre">Not yet shelved</span>
-                )}
-              </h2>
-              <span className="flex items-baseline gap-4">
-                <span className="label num">{plural(books.length, "book")}</span>
-                <Link
-                  href={id ? `/library/shelve?from=${id}` : "/library/shelve"}
-                  className={`text-sm underline-offset-4 hover:underline ${id ? "text-ink-3 hover:text-ink" : "font-medium text-ochre"}`}
-                >
-                  {id ? "Move books" : "Shelve them"}
-                </Link>
-              </span>
-            </div>
-            <div className="relative">
-              <div className="flex h-52 items-end gap-[3px] overflow-x-auto px-2 pt-3 [scrollbar-width:none] sm:h-60">
-                {books.map((b) => (
-                  <Spine key={b.copyId} seed={b.item.workId} title={b.item.title} authors={b.item.authors} pageCount={b.item.pageCount} href={`/book/${b.item.workId}`} lentTo={b.lentTo} overdue={b.overdue} />
-                ))}
-              </div>
-              <div className="shelf-board" />
-              <div className="shelf-shade" />
-            </div>
+          <div key={id ?? "unplaced"} className="flex flex-col gap-3">
+            <ArrangeShelf
+              heading={heading}
+              arrangeable={arrangeable && Boolean(id)}
+              books={books.map((b) => ({ copyId: b.copyId, workId: b.item.workId, title: b.item.title, authors: b.item.authors, pageCount: b.item.pageCount, lentTo: b.lentTo, overdue: b.overdue }))}
+            />
             {!path && <p className="text-sm text-ink-3">Pick several at once with Shelve them, or snap the shelf they stand on.</p>}
-          </section>
+          </div>
         );
       })}
       {digital.length > 0 && <CoverStrip title="Ebooks & audiobooks" items={digital} />}
