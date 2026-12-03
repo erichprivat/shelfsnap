@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Cover } from "@/components/cover";
+import { showFinishSheet } from "@/components/finish-sheet";
 import { changeStatus, StatusOptions } from "@/components/status-menu";
 import type { ReadingStatus } from "@/db/schema";
 import { plural } from "@/lib/labels";
@@ -37,6 +38,7 @@ export function ReadingBoard({ books, readEarlier, readEarlierHref }: { books: B
     setMoved((m) => ({ ...m, [workId]: { status: next, readThisYear: next === "read" ? true : book.readThisYear } }));
     go(async () => {
       const res = await changeStatus(workId, next);
+      if (res.ok) showFinishSheet(res.data);
       if (!res.ok)
         setMoved((m) => {
           const rest = { ...m };
