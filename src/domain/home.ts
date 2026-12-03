@@ -7,7 +7,7 @@ import { libraryItems, type LibraryItem } from "./library";
 
 /** One thing on Home that wants the reader's attention, with where to go about it. */
 export type NeedsYou = {
-  kind: "overdue" | "rate" | "bingo" | "unshelved" | "behind";
+  kind: "overdue" | "due" | "rate" | "bingo" | "unshelved" | "behind";
   title: string;
   body: string;
   href: string;
@@ -28,8 +28,10 @@ export type Home = {
 /** At most this many cards: Home is a nudge, not a to-do list. */
 export const MAX_NEEDS = 3;
 const RECENT_FINISH_DAYS = 30;
+const DUE_SOON_DAYS = 3;
 
 const book = (i: LibraryItem): HomeBook => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, coverUrl: i.coverUrl });
+const weekday = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 /**
@@ -53,6 +55,23 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
       body: overdue.length === 1 ? `${copy.lentTo} was due to bring it back on ${shortDate(copy.dueBackAt!)}.` : `Oldest: ${item.title}, with ${copy.lentTo}.`,
       href: overdue.length === 1 ? `/book/${item.workId}` : "/library?show=lent",
       cta: overdue.length === 1 ? "Mark returned" : "See loans",
+    });
+  }
+
+  // A loan coming due in the next few days, so the reader can nudge before it's late.
+  const soon = new Date(Date.parse(`${today}T00:00:00Z`) + DUE_SOON_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const due = copies
+    .filter(({ copy }) => copy.lentTo && copy.dueBackAt && copy.dueBackAt >= today && copy.dueBackAt <= soon)
+    .sort((a, b) => a.copy.dueBackAt!.localeCompare(b.copy.dueBackAt!));
+  if (due[0]) {
+    const { item, copy } = due[0];
+    const when = copy.dueBackAt === today ? "today" : `on ${weekday(copy.dueBackAt!)}`;
+    needs.push({
+      kind: "due",
+      title: `${item.title} is due back ${when}`,
+      body: due.length === 1 ? `It's with ${copy.lentTo}.` : `It's with ${copy.lentTo}, and ${due.length - 1} more ${due.length === 2 ? "loan is" : "loans are"} due in the next few days.`,
+      href: `/book/${item.workId}#copies`,
+      cta: "Ask for it back",
     });
   }
 

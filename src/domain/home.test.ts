@@ -62,6 +62,27 @@ describe("Home", () => {
     expect(home.challenges[0]!.behindBy).toBeGreaterThanOrEqual(20);
   });
 
+  it("nudges about a loan coming due in the next few days", async () => {
+    const lend = async (title: string, to: string, dueBack: string) => {
+      const b = await addBook(db, title, "Ada Quill");
+      const c = await addCopy(db, me, { editionId: b.editionId });
+      await lendCopy(db, me, c.id, { to, on: "2027-06-01", dueBack }, now);
+      return b;
+    };
+    await lend("Later", "Cy", "2027-06-30");
+    expect((await homeFor(db, me, today)).needs.map((n) => n.kind)).not.toContain("due");
+    const soon = await lend("Mothwing", "Bo", "2027-06-17");
+    await lend("Lantern Harbour", "Di", "2027-06-18");
+    expect((await homeFor(db, me, today)).needs[0]).toMatchObject({
+      kind: "due",
+      title: "Mothwing is due back on Thursday",
+      body: "It's with Bo, and 1 more loan is due in the next few days.",
+      href: `/book/${soon.workId}#copies`,
+    });
+    await lend("Today Book", "Ed", today);
+    expect((await homeFor(db, me, today)).needs[0]).toMatchObject({ title: "Today Book is due back today" });
+  });
+
   it("stops asking for a rating once there is one", async () => {
     const { workId, editionId } = await addBook(db, "Lantern Harbour", "Bo Ferren");
     await addCopy(db, me, { editionId });

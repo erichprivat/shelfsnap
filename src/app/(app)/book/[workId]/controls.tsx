@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import {
   addCopyAction,
+  changeDueDateAction,
   clearStatusAction,
   deleteReadAction,
   lendCopyAction,
@@ -99,11 +100,12 @@ type CopyView = {
 };
 type Place = { id: string; label: string };
 
-export function CopyCard({ workId, copy, places }: { workId: string; copy: CopyView; places: Place[] }) {
+export function CopyCard({ workId, title, today, copy, places }: { workId: string; title: string; today: string; copy: CopyView; places: Place[] }) {
   const { pending, error, go } = useAction();
-  const [mode, setMode] = useState<"idle" | "lend" | "remove">("idle");
+  const [mode, setMode] = useState<"idle" | "lend" | "remove" | "due">("idle");
   const [to, setTo] = useState("");
   const [due, setDue] = useState("");
+  const [newDue, setNewDue] = useState("");
   return (
     <li className="flex flex-col gap-4 border border-rule bg-paper-raised p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -130,6 +132,43 @@ export function CopyCard({ workId, copy, places }: { workId: string; copy: CopyV
           </Button>
         )}
       </div>
+
+      {copy.lentTo && mode !== "due" && (
+        <div className="-mt-1 flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
+          <AskBack title={title} to={copy.lentTo} dueBackAt={copy.dueBackAt} overdue={copy.overdue} />
+          <button
+            className="text-ink-2 underline-offset-4 hover:text-ink hover:underline"
+            onClick={() => {
+              setNewDue(copy.dueBackAt ?? "");
+              setMode("due");
+            }}
+          >
+            {copy.dueBackAt ? "Change due date" : "Set a due date"}
+          </button>
+        </div>
+      )}
+      {copy.lentTo && mode === "due" && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            go(() => changeDueDateAction(workId, copy.id, newDue || null), () => setMode("idle"));
+          }}
+        >
+          <Field label="Due back">
+            <Input type="date" value={newDue} min={copy.lentAt ?? undefined} onChange={(e) => setNewDue(e.target.value)} className="h-10 text-sm" />
+          </Field>
+          <DueChips today={today} value={newDue} onPick={setNewDue} />
+          <div className="flex gap-2">
+            <Button size="sm" disabled={pending}>
+              Save
+            </Button>
+            <Button size="sm" type="button" variant="quiet" onClick={() => setMode("idle")}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
 
       {copy.format === "physical" && (
         <Field label="Shelf">
@@ -159,18 +198,21 @@ export function CopyCard({ workId, copy, places }: { workId: string; copy: CopyV
 
       {mode === "lend" && (
         <form
-          className="grid gap-3 border-t border-rule pt-4 sm:grid-cols-[1fr_10rem_auto] sm:items-end"
+          className="flex flex-col gap-4 border-t border-rule pt-4"
           onSubmit={(e) => {
             e.preventDefault();
             go(() => lendCopyAction(workId, copy.id, { to, dueBack: due || null }), () => setMode("idle"));
           }}
         >
-          <Field label="Lent to">
-            <Input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Name" autoFocus required maxLength={80} className="h-9 text-sm" />
+          <Field label="Who's borrowing it?">
+            <Input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Their name" autoFocus required maxLength={80} autoComplete="off" className="h-11 text-[15px]" />
           </Field>
-          <Field label="Due back">
-            <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} className="h-9 text-sm" />
-          </Field>
+          <div className="flex flex-col gap-2">
+            <Field label="Due back (optional)">
+              <Input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} className="h-10 text-sm" />
+            </Field>
+            <DueChips today={today} value={due} onPick={setDue} />
+          </div>
           <div className="flex gap-2">
             <Button size="sm" disabled={pending}>
               Lend
@@ -201,6 +243,55 @@ export function CopyCard({ workId, copy, places }: { workId: string; copy: CopyV
       </div>
       <ErrorText>{error}</ErrorText>
     </li>
+  );
+}
+
+const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** One-tap due dates, counted from today. */
+function DueChips({ today, value, onPick }: { today: string; value: string; onPick: (v: string) => void }) {
+  const options = [
+    ["In 2 weeks", addDays(today, 14)],
+    ["In a month", addDays(today, 30)],
+    ["In 3 months", addDays(today, 91)],
+    ["No date", ""],
+  ] as const;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map(([label, v]) => (
+        <button
+          key={label}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onPick(v)}
+          className="rounded-full border border-rule-strong px-3 py-1 text-[12px] text-ink-2 hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A friendly nudge to send the borrower: the share sheet on phones, the clipboard elsewhere. */
+function AskBack({ title, to, dueBackAt, overdue }: { title: string; to: string; dueBackAt: string | null; overdue: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const first = to.split(" ")[0];
+  const due = dueBackAt ? formatDate(dueBackAt, { year: false }) : null;
+  const ask = !due ? "could I have it back when you're done with it?" : overdue ? `it was due back on ${due}. Could I have it back soon?` : `could I have it back by ${due}?`;
+  const text = `Hi ${first}! Just a nudge about ${title}: ${ask} Thanks!`;
+  const share = async () => {
+    if (navigator.share) {
+      await navigator.share({ text }).catch(() => {});
+      return;
+    }
+    await navigator.clipboard?.writeText(text).catch(() => {});
+    setCopied(true);
+  };
+  return (
+    <button type="button" onClick={share} title={text} className={`underline-offset-4 hover:underline ${overdue ? "font-medium text-accent" : "text-ink-2 hover:text-ink"}`}>
+      {copied ? "Message copied. Paste it to them" : "Ask for it back"}
+    </button>
   );
 }
 

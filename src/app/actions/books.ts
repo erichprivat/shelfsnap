@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { db } from "@/db";
 import { readingStatuses, type CopyFormat, type ReadingStatus } from "@/db/schema";
 import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
-import { addCopy, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
+import { addCopy, changeDueDate, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
 import { invalid } from "@/domain/errors";
 import { finishSummary } from "@/domain/finish";
 import { createLocation } from "@/domain/locations";
@@ -121,6 +121,14 @@ export async function lendCopyAction(workId: string, copyId: string, input: { to
   const user = await requireUser();
   return run(async () => {
     await lendCopy(db, user.id, copyId, input);
+    touched(workId);
+  });
+}
+
+export async function changeDueDateAction(workId: string, copyId: string, dueBack: string | null) {
+  const user = await requireUser();
+  return run(async () => {
+    await changeDueDate(db, user.id, copyId, dueBack);
     touched(workId);
   });
 }

@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { copies, editions, listItems, lists, works } from "@/db/schema";
 import { bookInChallenges } from "@/domain/challenges";
 import { isOverdue } from "@/domain/copies";
+import { todayUtc } from "@/domain/dates";
 import { shelvesFor } from "@/domain/library";
 import { notesFor } from "@/domain/notes";
 import { getStatus, readThroughsFor } from "@/domain/reading";
@@ -80,6 +81,18 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
             <p className="text-lg text-ink-2">{work.authors.join(", ") || "Unknown author"}</p>
           </div>
           <StatusControl workId={work.id} status={status} hasReads={reads.length > 0} />
+          {myCopies
+            .filter(({ copy }) => copy.lentTo)
+            .map(({ copy }) => (
+              <a
+                key={copy.id}
+                href="#copies"
+                className={`-mt-2 self-start rounded-full border px-3 py-1 text-[13px] hover:border-ink ${isOverdue(copy) ? "border-accent text-accent" : "border-ochre/60 text-ochre"}`}
+              >
+                With {copy.lentTo}
+                {copy.dueBackAt && ` · ${isOverdue(copy) ? "was due" : "due"} ${formatDate(copy.dueBackAt, { year: false })}`} ↓
+              </a>
+            ))}
           <TopRating workId={work.id} readId={lastRead?.id ?? null} rating={lastRead?.rating ?? null} notes={notes.length} />
           {meta.length > 0 && (
             <dl className="flex flex-wrap gap-x-10 gap-y-4 border-t border-rule pt-5">
@@ -100,7 +113,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
 
       <section className="grid gap-12 lg:grid-cols-[1.2fr_1fr]">
         <div className="flex flex-col gap-4">
-          <h2 className="flex items-baseline justify-between border-b border-rule pb-2">
+          <h2 id="copies" className="flex scroll-mt-8 items-baseline justify-between border-b border-rule pb-2">
             <span className="font-serif text-2xl">Your copies</span>
             <span className="label">{myCopies.length || "None"}</span>
           </h2>
@@ -110,6 +123,8 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
               <CopyCard
                 key={copy.id}
                 workId={work.id}
+                title={lead?.title || work.title}
+                today={todayUtc()}
                 copy={{
                   id: copy.id,
                   format: copy.format,
