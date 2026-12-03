@@ -7,7 +7,7 @@ import { placeBookAction } from "@/app/actions/challenges";
 import type { FinishChallenge, FinishSummary } from "@/domain/finish";
 import { Cover } from "@/components/cover";
 import { Rating } from "@/components/rating";
-import { Button, ErrorText, Field, Input } from "@/components/ui";
+import { Button, ErrorText, Field, Input, ProgressBar } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 
@@ -147,15 +147,6 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
   );
 }
 
-function Bar({ done, goal }: { done: number; goal: number }) {
-  const pct = goal > 0 ? Math.min(100, (done / goal) * 100) : 0;
-  return (
-    <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink/[0.08]" role="progressbar" aria-valuenow={done} aria-valuemin={0} aria-valuemax={goal}>
-      <div className={`h-full rounded-full transition-[width] duration-700 ${done >= goal ? "bg-moss" : "bg-accent"}`} style={{ width: `${pct}%` }} />
-    </div>
-  );
-}
-
 function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
   const [placed, setPlaced] = useState<string | null>(null);
   const { pending, error, go } = useAction();
@@ -174,7 +165,7 @@ function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
             {c.progress.done} of {plural(c.progress.goal, "book")}
           </span>
         </div>
-        <Bar done={c.progress.done} goal={c.progress.goal} />
+        <ProgressBar done={c.progress.done} goal={c.progress.goal} />
         {c.justCompleted && <span className="text-sm font-medium text-moss">Goal reached. Well read!</span>}
       </li>
     );

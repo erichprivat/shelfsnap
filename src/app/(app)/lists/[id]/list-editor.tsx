@@ -6,13 +6,15 @@ import { useState, useTransition } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
 import { addToListAction, deleteListAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
-import { Button, ErrorText, Input } from "@/components/ui";
+import { Button, ErrorText, Input, ProgressBar } from "@/components/ui";
+import { StatusMenu } from "@/components/status-menu";
+import type { ListBook, ListProgress } from "@/domain/lists";
 import { useAction } from "@/lib/use-action";
 import { plural } from "@/lib/labels";
 
-type Item = { workId: string; title: string; authors: string[]; year: number | null; coverUrl: string | null };
+type Item = { workId: string; title: string; authors: string[]; year: number | null; coverUrl: string | null } & ListBook;
 
-export function ListEditor({ list, items }: { list: { id: string; name: string; description: string | null; shareSlug: string | null }; items: Item[] }) {
+export function ListEditor({ list, items, progress }: { list: { id: string; name: string; description: string | null; shareSlug: string | null }; items: Item[]; progress: ListProgress }) {
   const router = useRouter();
   const { pending, error, go } = useAction();
   const [editing, setEditing] = useState(false);
@@ -41,6 +43,7 @@ export function ListEditor({ list, items }: { list: { id: string; name: string; 
             {list.description && <p className="max-w-xl text-[15px] text-ink-2">{list.description}</p>}
           </div>
         )}
+        {progress.total > 0 && <ProgressLine progress={progress} />}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
           {!editing && <button className="text-ink-2 hover:text-ink" onClick={() => setEditing(true)}>Rename</button>}
           {list.shareSlug ? (
@@ -77,13 +80,25 @@ export function ListEditor({ list, items }: { list: { id: string; name: string; 
           {items.map((it, i) => (
             <li key={it.workId} className="flex items-center gap-4 border-b border-rule py-3">
               <span className="num w-6 text-right font-mono text-xs text-ink-3">{i + 1}</span>
-              <Link href={`/book/${it.workId}`} className="w-10 shrink-0">
+              <Link href={`/book/${it.workId}`} className={`relative w-10 shrink-0 ${it.read ? "" : "opacity-95"}`}>
                 <Cover seed={it.workId} title={it.title} authors={it.authors} url={it.coverUrl} size="sm" />
+                {it.read && (
+                  <span className="absolute -right-2 -bottom-1.5 -rotate-12 rounded-[2px] border border-moss bg-paper px-1 text-[9px] font-bold tracking-[0.1em] text-moss" aria-hidden>
+                    READ
+                  </span>
+                )}
               </Link>
-              <Link href={`/book/${it.workId}`} className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-serif text-[17px] hover:underline">{it.title}</span>
-                <span className="truncate text-sm text-ink-3">{it.authors[0]}{it.year ? ` · ${it.year}` : ""}</span>
-              </Link>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <Link href={`/book/${it.workId}`} className="flex min-w-0 flex-col">
+                  <span className={`truncate font-serif text-[17px] hover:underline ${it.read ? "text-ink-2" : ""}`}>{it.title}</span>
+                  <span className="truncate text-sm text-ink-3">{it.authors[0]}{it.year ? ` · ${it.year}` : ""}</span>
+                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusMenu key={it.status} workId={it.workId} status={it.status} />
+                  {progress.next === it.workId && <span className="text-[11px] font-semibold tracking-[0.08em] text-accent uppercase">Up next</span>}
+                  {!it.owned && !it.read && <span className="text-[11px] text-ink-3">Not on your shelves</span>}
+                </div>
+              </div>
               <div className="flex shrink-0 items-center gap-1 text-ink-3">
                 <button aria-label="Move up" disabled={pending || i === 0} onClick={() => go(() => moveInListAction(list.id, it.workId, i >= 2 ? items[i - 2]!.workId : null))} className="h-8 w-8 rounded-[3px] hover:bg-ink/5 hover:text-ink disabled:opacity-30">↑</button>
                 <button aria-label="Move down" disabled={pending || i === items.length - 1} onClick={() => go(() => moveInListAction(list.id, it.workId, items[i + 1]!.workId))} className="h-8 w-8 rounded-[3px] hover:bg-ink/5 hover:text-ink disabled:opacity-30">↓</button>
@@ -94,6 +109,23 @@ export function ListEditor({ list, items }: { list: { id: string; name: string; 
         </ol>
       )}
       <AddToThisList listId={list.id} existing={items.map((i) => i.workId)} />
+    </div>
+  );
+}
+
+function ProgressLine({ progress: p }: { progress: ListProgress }) {
+  const left = p.total - p.read;
+  const toFind = p.total - p.owned;
+  const extras = [p.reading > 0 && `${p.reading} reading`, toFind > 0 && left > 0 && `${toFind} not on your shelves`].filter(Boolean);
+  return (
+    <div className="flex max-w-md flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="num text-[15px]">
+          <span className="font-medium">{p.read}</span> of {plural(p.total, "book")} read
+        </span>
+        <span className="text-sm text-ink-3">{left === 0 ? "All read. Well read!" : extras.join(" · ")}</span>
+      </div>
+      <ProgressBar done={p.read} goal={p.total} label="Books read on this list" />
     </div>
   );
 }

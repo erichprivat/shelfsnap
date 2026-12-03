@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { listItems, lists, works } from "@/db/schema";
+import { copies, editions, listItems, lists, readingStatus, readThroughs, works, type ReadingStatus } from "@/db/schema";
 import { conflict, invalid, notFound } from "./errors";
 import { needsRebalance, positionBetween } from "./ordering";
 
@@ -154,4 +154,53 @@ export async function listsFor(db: DbLike, userId: string) {
     orderBy: [desc(lists.updatedAt)],
     with: { items: { orderBy: [asc(listItems.position)], with: { work: { with: { editions: true } } } } },
   });
+}
+
+/** Where the list's owner stands with one of its books. */
+export type ListBook = { status: ReadingStatus | null; read: boolean; owned: boolean };
+
+export type ListProgress = {
+  total: number;
+  read: number;
+  reading: number;
+  owned: number;
+  /** The first book on the list not yet read, started or given up on. */
+  next: string | null;
+};
+
+/** For each work: its status, whether it was ever finished, and whether a copy is on hand. */
+export async function listBooks(db: DbLike, userId: string, workIds: string[]): Promise<Map<string, ListBook>> {
+  const out = new Map<string, ListBook>(workIds.map((w) => [w, { status: null, read: false, owned: false }]));
+  if (workIds.length === 0) return out;
+  const [statuses, finished, owned] = await Promise.all([
+    db
+      .select({ workId: readingStatus.workId, status: readingStatus.status })
+      .from(readingStatus)
+      .where(and(eq(readingStatus.userId, userId), inArray(readingStatus.workId, workIds))),
+    db
+      .selectDistinct({ workId: readThroughs.workId })
+      .from(readThroughs)
+      .where(and(eq(readThroughs.userId, userId), eq(readThroughs.outcome, "finished"), inArray(readThroughs.workId, workIds))),
+    db
+      .selectDistinct({ workId: editions.workId })
+      .from(copies)
+      .innerJoin(editions, eq(copies.editionId, editions.id))
+      .where(and(eq(copies.userId, userId), inArray(editions.workId, workIds))),
+  ]);
+  for (const s of statuses) out.get(s.workId)!.status = s.status;
+  for (const f of finished) out.get(f.workId)!.read = true;
+  for (const o of owned) out.get(o.workId)!.owned = true;
+  for (const b of out.values()) if (b.status === "read") b.read = true;
+  return out;
+}
+
+export function listProgress(workIds: string[], books: Map<string, ListBook>): ListProgress {
+  const all = workIds.map((w) => [w, books.get(w)] as const);
+  return {
+    total: workIds.length,
+    read: all.filter(([, b]) => b?.read).length,
+    reading: all.filter(([, b]) => b?.status === "reading").length,
+    owned: all.filter(([, b]) => b?.owned).length,
+    next: all.find(([, b]) => !b || (!b.read && b.status !== "reading" && b.status !== "paused" && b.status !== "dnf"))?.[0] ?? null,
+  };
 }
