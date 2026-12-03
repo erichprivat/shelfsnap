@@ -27,7 +27,7 @@ export default async function PublicList({ params }: PageProps<"/l/[slug]">) {
     <div className="grain min-h-dvh">
       <header className="mx-auto flex max-w-4xl items-center justify-between px-4 py-6 sm:px-8">
         <Link href="/"><Wordmark /></Link>
-        <Link href="/sign-in" className="text-sm text-ink-2 hover:text-ink">Make your own</Link>
+        <Link href="/" className="text-sm text-ink-2 hover:text-ink">What is Readmoth?</Link>
       </header>
       <main className="mx-auto flex max-w-4xl flex-col gap-10 px-4 pt-6 pb-20 sm:px-8">
         <header className="flex flex-col gap-2 border-b border-rule pb-6">
