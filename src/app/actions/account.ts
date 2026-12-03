@@ -9,6 +9,7 @@ import { user as userTable } from "@/db/schema";
 import { deleteAccount } from "@/domain/account";
 import { submitFeedback } from "@/domain/feedback";
 import { applyImport, type ImportReport } from "@/domain/import/apply";
+import { parseKindleClippings } from "@/domain/import/kindle";
 import { MAX_IMPORT_BYTES, parseImportCsv } from "@/domain/import/parse";
 import { DomainError, invalid } from "@/domain/errors";
 import { run } from "@/server/action";
@@ -53,7 +54,10 @@ export async function importAction(_: unknown, form: FormData) {
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) throw invalid("Choose your export file first");
     if (file.size > MAX_IMPORT_BYTES) throw invalid("That file is too large (15 MB max)");
-    const report = await applyImport(db, user.id, parseImportCsv(await file.text()));
+    const text = await file.text();
+    // Kindle's My Clippings.txt, or a Goodreads/StoryGraph CSV.
+    const kindle = /\.txt$/i.test(file.name) || (/^={10}\s*$/m.test(text) && !/^\uFEFF?[^\n]*,/.test(text));
+    const report = await applyImport(db, user.id, kindle ? parseKindleClippings(text) : parseImportCsv(text));
     revalidatePath("/library");
     after(enrichLibraryBooks);
     return report;

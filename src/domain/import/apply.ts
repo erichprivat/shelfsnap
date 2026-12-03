@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import type { Db } from "@/db";
+import type { Db, DbLike } from "@/db";
 import { bookNotes, copies, editions, importRecords, readingStatus, readThroughs } from "@/db/schema";
 import { MAX_NOTE } from "../notes";
 import { upsertBook } from "../catalogue";
@@ -11,11 +11,27 @@ export type ImportReport = {
   imported: number;
   alreadyImported: number;
   copiesAdded: number;
+  notesAdded: number;
   statusesKept: number;
   failed: { line: number; title: string; reason: string }[];
   skipped: { line: number; reason: string }[];
   warnings: { line: number; title: string; message: string }[];
 };
+
+/** Adds the row's notes to the book, skipping any the reader already has word for word. */
+async function addNotes(tx: DbLike, userId: string, workId: string, row: ImportRow, report: ImportReport) {
+  if (row.notes.length === 0) return;
+  const have = new Set(
+    (await tx.select({ body: bookNotes.body }).from(bookNotes).where(and(eq(bookNotes.userId, userId), eq(bookNotes.workId, workId)))).map((n) => n.body),
+  );
+  for (const n of row.notes) {
+    const body = n.body.slice(0, MAX_NOTE);
+    if (have.has(body)) continue;
+    have.add(body);
+    await tx.insert(bookNotes).values({ userId, workId, body, page: n.page, ...(n.addedAt ? { createdAt: n.addedAt, updatedAt: n.addedAt } : {}) });
+    report.notesAdded++;
+  }
+}
 
 async function applyRow(db: Db, userId: string, source: ImportSource, row: ImportRow, report: ImportReport) {
   await db.transaction(async (tx) => {
@@ -24,6 +40,8 @@ async function applyRow(db: Db, userId: string, source: ImportSource, row: Impor
     });
     if (seen) {
       report.alreadyImported++;
+      // A clippings file grows over time: a book seen before can still bring new highlights.
+      if (seen.workId) await addNotes(tx, userId, seen.workId, row, report);
       return;
     }
 
@@ -66,7 +84,7 @@ async function applyRow(db: Db, userId: string, source: ImportSource, row: Impor
       );
     }
 
-    if (row.note) await tx.insert(bookNotes).values({ userId, workId, body: row.note.slice(0, MAX_NOTE) });
+    await addNotes(tx, userId, workId, row, report);
 
     if (row.ownedCopies > 0) {
       const ownsWork = await tx
@@ -105,6 +123,7 @@ export async function applyImport(db: Db, userId: string, parsed: ParseResult): 
     imported: 0,
     alreadyImported: 0,
     copiesAdded: 0,
+    notesAdded: 0,
     statusesKept: 0,
     failed: [],
     skipped: parsed.skipped,

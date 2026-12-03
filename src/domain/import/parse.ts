@@ -134,7 +134,7 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
     reads: readsFor(status, dateRead, readCount),
     rating: toHalfStars(int(get(r, "My Rating"))),
     review: review || null,
-    note: note || null,
+    notes: note ? [{ body: note, page: null, addedAt: null }] : [],
     warnings,
   };
 }
@@ -205,7 +205,7 @@ function parseStoryGraphRow(r: Raw, line: number): ImportRow | string {
     reads,
     rating: toHalfStars(Number.parseFloat(get(r, "Star Rating")) || null),
     review: get(r, "Review") || null,
-    note: null,
+    notes: [],
     warnings,
   };
 }
