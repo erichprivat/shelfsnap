@@ -27,9 +27,12 @@ import {
   type ThemeId,
 } from "./bingo-categories";
 import { parseDate, todayUtc } from "./dates";
+import { getStatus, setStatus, startReread } from "./reading";
 import { conflict, DomainError, invalid, notFound } from "./errors";
 
 export type Challenge = typeof challenges.$inferSelect;
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || "Reader";
 
 const MAX_TITLE = 80;
 const MAX_TARGET = 1000;
@@ -84,6 +87,31 @@ export async function challengeByCode(db: DbLike, code: string) {
   const c = await db.query.challenges.findFirst({ where: eq(challenges.joinCode, code.trim().toLowerCase()) });
   if (!c) throw notFound("Challenge");
   return c;
+}
+
+/** New accounts one private challenge's invite link can bring in while sign-ups are invite-only. */
+export const INVITE_SEATS = 30;
+
+export type Invite = { challengeId: string; title: string; kind: Challenge["kind"]; inviter: string | null; members: number; seatsLeft: boolean };
+
+/**
+ * What a challenge invite link is for, shown on sign-in. Featured and ended challenges aren't
+ * invitations; a private one is, until it has INVITE_SEATS members.
+ */
+export async function inviteFor(db: DbLike, code: string | null | undefined, today: string = todayUtc()): Promise<Invite | null> {
+  if (!code) return null;
+  const c = await db.query.challenges.findFirst({ where: eq(challenges.joinCode, code.trim().toLowerCase()) });
+  if (!c || c.featuredSlug || c.endsOn < today) return null;
+  const [members, owner] = await Promise.all([
+    db.$count(challengeMembers, eq(challengeMembers.challengeId, c.id)),
+    c.ownerId ? db.query.user.findFirst({ where: eq(user.id, c.ownerId), columns: { name: true } }) : undefined,
+  ]);
+  return { challengeId: c.id, title: c.title, kind: c.kind, inviter: owner?.name ? firstName(owner.name) : null, members, seatsLeft: members < INVITE_SEATS };
+}
+
+/** Whether an invite link lets someone new create an account. */
+export async function inviteAdmits(db: DbLike, code: string | null | undefined, today: string = todayUtc()) {
+  return Boolean((await inviteFor(db, code, today))?.seatsLeft);
 }
 
 /** Joining twice is fine: it just lands you in the challenge again. */
@@ -176,6 +204,7 @@ async function ownedSince(db: DbLike, userIds: string[], workIds: string[]) {
 }
 
 const startMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 
 export type Progress = {
   done: number;
@@ -185,9 +214,8 @@ export type Progress = {
   lines: number;
 };
 
-export type MemberProgress = { userId: string; name: string; progress: Progress };
+export type MemberProgress = { userId: string; name: string; progress: Progress; joinedOn: string };
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0] || "Reader";
 
 async function squaresFor(db: DbLike, challengeId: string, userIds: string[]) {
   if (userIds.length === 0) return [];
@@ -219,22 +247,24 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
 
 export async function membersWithProgress(db: DbLike, c: Challenge): Promise<MemberProgress[]> {
   const rows = await db
-    .select({ userId: challengeMembers.userId, name: user.name })
+    .select({ userId: challengeMembers.userId, name: user.name, joinedAt: challengeMembers.joinedAt })
     .from(challengeMembers)
     .innerJoin(user, eq(challengeMembers.userId, user.id))
     .where(eq(challengeMembers.challengeId, c.id))
     .orderBy(asc(challengeMembers.joinedAt));
   const progress = await progressOf(db, c, rows.map((r) => r.userId));
   return rows
-    .map((r) => ({ userId: r.userId, name: firstName(r.name), progress: progress.get(r.userId)! }))
+    .map((r) => ({ userId: r.userId, name: firstName(r.name), progress: progress.get(r.userId)!, joinedOn: isoDay(r.joinedAt) }))
     .sort((a, b) => b.progress.lines - a.progress.lines || b.progress.done - a.progress.done);
 }
 
 /** How far along the reader should be by today to finish on time, as a count of books or squares. */
-export function expectedByNow(c: Pick<Challenge, "startsOn" | "endsOn">, goal: number, today: string) {
-  const start = startMs(c.startsOn);
+export function expectedByNow(c: Pick<Challenge, "startsOn" | "endsOn"> & { joinedOn?: string | null }, goal: number, today: string) {
+  // Someone who joins late is paced from the day they joined, not from a start they missed.
+  const start = startMs(c.joinedOn && c.joinedOn > c.startsOn ? c.joinedOn : c.startsOn);
   const end = startMs(c.endsOn) + 86_400_000;
-  const now = Math.min(Math.max(startMs(today) + 86_400_000, start), end);
+  // Counted at the start of today, so nobody is behind on the day they begin.
+  const now = Math.min(Math.max(startMs(today), start), end);
   return (goal * (now - start)) / (end - start);
 }
 
@@ -242,17 +272,17 @@ export function daysLeft(c: Pick<Challenge, "endsOn">, today: string) {
   return Math.max(0, Math.round((startMs(c.endsOn) - startMs(today)) / 86_400_000) + 1);
 }
 
-export type ChallengeCard = Challenge & { progress: Progress; members: number; joined: boolean };
+export type ChallengeCard = Challenge & { progress: Progress; members: number; joined: boolean; joinedOn: string | null };
 
 /** The reader's challenges, newest first, with their own progress. */
 export async function challengesFor(db: DbLike, userId: string): Promise<ChallengeCard[]> {
   const rows = await db
-    .select({ c: challenges })
+    .select({ c: challenges, joinedAt: challengeMembers.joinedAt })
     .from(challengeMembers)
     .innerJoin(challenges, eq(challengeMembers.challengeId, challenges.id))
     .where(eq(challengeMembers.userId, userId))
     .orderBy(asc(challenges.endsOn));
-  return Promise.all(rows.map(async ({ c }) => ({ ...c, ...(await summary(db, c, userId)), joined: true })));
+  return Promise.all(rows.map(async ({ c, joinedAt }) => ({ ...c, ...(await summary(db, c, userId)), joined: true, joinedOn: isoDay(joinedAt) })));
 }
 
 async function summary(db: DbLike, c: Challenge, userId: string) {
@@ -269,7 +299,12 @@ export async function featuredFor(db: DbLike, userId: string, today: string = to
     where: and(isNotNull(challenges.featuredSlug), isNull(challenges.ownerId), gte(challenges.endsOn, today)),
     orderBy: [asc(challenges.startsOn), asc(challenges.kind)],
   });
-  return Promise.all(rows.map(async (c) => ({ ...c, ...(await summary(db, c, userId)), joined: await isMember(db, userId, c.id) })));
+  return Promise.all(
+    rows.map(async (c) => {
+      const m = await db.query.challengeMembers.findFirst({ where: and(eq(challengeMembers.challengeId, c.id), eq(challengeMembers.userId, userId)) });
+      return { ...c, ...(await summary(db, c, userId)), joined: Boolean(m), joinedOn: m ? isoDay(m.joinedAt) : null };
+    }),
+  );
 }
 
 // ─── Bingo ───────────────────────────────────────────────────────────────────
@@ -389,7 +424,7 @@ export async function bingoBoard(db: DbLike, userId: string, c: Challenge, today
  * Puts a book on a square. Any book will do: one finished in the window counts straight away,
  * anything else is pencilled in until it's finished.
  */
-export async function placeBook(db: DbLike, userId: string, challengeId: string, square: number, workId: string) {
+export async function placeBook(db: DbLike, userId: string, challengeId: string, square: number, workId: string, opts: { readOn?: string | null; now?: Date } = {}) {
   const { challenge: c, member } = await visibleChallenge(db, userId, challengeId);
   if (!member) throw invalid("Join the challenge first");
   if (c.kind !== "bingo" || !c.card) throw invalid("That isn't a bingo challenge");
@@ -400,10 +435,26 @@ export async function placeBook(db: DbLike, userId: string, challengeId: string,
     where: and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId), eq(bingoSquares.workId, workId)),
   });
   if (elsewhere && elsewhere.square !== square) throw conflict(`That book is already on “${category(c.card[elsewhere.square]!)?.label ?? "another square"}”`);
+  if (opts.readOn) await recordReadIn(db, userId, c, workId, opts.readOn, opts.now);
   await db
     .insert(bingoSquares)
     .values({ challengeId: c.id, userId, square, workId })
     .onConflictDoUpdate({ target: [bingoSquares.challengeId, bingoSquares.userId, bingoSquares.square], set: { workId } });
+}
+
+/**
+ * "I've read it already": logs a finished read on the given day so a book placed on the card counts.
+ * A book already finished in the window is left alone; one read before gets a fresh read.
+ */
+async function recordReadIn(db: DbLike, userId: string, c: Challenge, workId: string, readOn: string, now = new Date()) {
+  const day = parseDate(readOn);
+  if (!day) throw invalid("Pick the day you finished it");
+  if (day < c.startsOn || day > c.endsOn) throw invalid("Only books finished during the challenge count. Pick a day inside it, or pencil the book in instead");
+  const already = (await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.has(workId);
+  if (already) return;
+  const status = await getStatus(db, userId, workId);
+  if (status === "read" || status === "dnf") await startReread(db, userId, workId, { date: day, now });
+  await setStatus(db, userId, workId, "read", { date: day, now });
 }
 
 export async function clearSquare(db: DbLike, userId: string, challengeId: string, square: number) {

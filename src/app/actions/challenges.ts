@@ -61,12 +61,14 @@ export async function deleteChallengeAction(id: string) {
   redirect("/challenges");
 }
 
-export async function placeBookAction(challengeId: string, square: number, workId: string) {
+/** Puts a book on a square; with readOn, also records that it was finished that day so it counts. */
+export async function placeBookAction(challengeId: string, square: number, workId: string, readOn?: string | null) {
   const user = await requireUser();
   return run(async () => {
-    await placeBook(db, user.id, challengeId, square, workId);
+    await placeBook(db, user.id, challengeId, square, workId, { readOn });
     touched(challengeId);
     revalidatePath(`/book/${workId}`);
+    if (readOn) revalidatePath("/library");
   });
 }
 

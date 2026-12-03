@@ -7,8 +7,14 @@ export function isAdmin(email: string) {
 
 export const signupsAreInviteOnly = () => process.env.SIGNUPS?.trim().toLowerCase() === "invite";
 
-/** With SIGNUPS=invite, only INVITED_EMAILS (comma-separated) and admins can create an account. Existing readers can always sign in. */
-export function canSignUp(email: string) {
-  if (!signupsAreInviteOnly()) return true;
+/**
+ * With SIGNUPS=invite, only INVITED_EMAILS (comma-separated), admins and people arriving on a
+ * friend's challenge invite link can create an account. Existing readers can always sign in.
+ */
+export function canSignUp(email: string, viaChallengeInvite = false) {
+  if (!signupsAreInviteOnly() || viaChallengeInvite) return true;
   return isAdmin(email) || emailList(process.env.INVITED_EMAILS).includes(email.toLowerCase());
 }
+
+/** Remembers a challenge invite through a Google or Apple sign-in, which can't carry it in a link. */
+export const INVITE_COOKIE = "readmoth_invite";
