@@ -5,9 +5,10 @@ import { after } from "next/server";
 import { db } from "@/db";
 import { readingStatuses, type CopyFormat, type ReadingStatus } from "@/db/schema";
 import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
-import { addCopy, lendCopy, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
+import { addCopy, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
 import { invalid } from "@/domain/errors";
 import { finishSummary } from "@/domain/finish";
+import { createLocation } from "@/domain/locations";
 import { clearStatus, deleteReadThrough, setStatus, startReread, updateReadThrough } from "@/domain/reading";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
@@ -91,6 +92,19 @@ export async function moveCopyAction(workId: string, copyId: string, locationId:
   return run(async () => {
     await moveCopy(db, user.id, copyId, locationId);
     touched(workId);
+  });
+}
+
+/** Shelves several books at once, onto an existing place or a new one made on the spot. */
+export async function moveCopiesAction(copyIds: string[], to: { locationId: string | null } | { newPlace: string; parentId: string | null }) {
+  const user = await requireUser();
+  return run(async () => {
+    if (!Array.isArray(copyIds) || copyIds.some((id) => typeof id !== "string")) throw invalid("Pick at least one book");
+    const locationId = "newPlace" in to ? (await createLocation(db, user.id, { name: to.newPlace, parentId: to.parentId })).id : to.locationId;
+    const moved = await moveCopies(db, user.id, copyIds, locationId);
+    touched();
+    revalidatePath("/places");
+    return { moved, locationId };
   });
 }
 
