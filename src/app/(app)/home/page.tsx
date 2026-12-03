@@ -68,6 +68,7 @@ function Section({ title, action, children }: { title: string; action?: ReactNod
 
 const NEED_TONE: Record<NeedsYou["kind"], string> = {
   overdue: "border-l-accent",
+  due: "border-l-ochre",
   rate: "border-l-moss",
   bingo: "border-l-moss",
   unshelved: "border-l-ochre",

@@ -200,6 +200,16 @@ export async function lendCopy(
   return row!;
 }
 
+/** Moves a loan's due date, or clears it with null. */
+export async function changeDueDate(db: DbLike, userId: string, copyId: string, dueBack: string | null) {
+  const copy = await getOwnedCopy(db, userId, copyId);
+  if (!copy.lentTo) throw invalid("This copy isn't lent out");
+  const dueBackAt = requireDate(dueBack, "Due date");
+  if (dueBackAt && copy.lentAt && dueBackAt < copy.lentAt) throw invalid("The due date must be after the day you lent it");
+  const [row] = await db.update(copies).set({ dueBackAt }).where(eq(copies.id, copyId)).returning();
+  return row!;
+}
+
 export async function returnCopy(db: DbLike, userId: string, copyId: string) {
   const copy = await getOwnedCopy(db, userId, copyId);
   if (!copy.lentTo) return copy;

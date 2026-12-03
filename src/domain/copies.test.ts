@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { copies } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { upsertBook } from "./catalogue";
-import { addCopy, findDuplicates, isOverdue, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy } from "./copies";
+import { addCopy, changeDueDate, findDuplicates, isOverdue, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy } from "./copies";
 import { createLocation } from "./locations";
 import { setStatus } from "./reading";
 import type { IsoDate } from "./dates";
@@ -130,6 +130,16 @@ describe("lending", () => {
     await expect(lendCopy(db, me, c.id, { to: " " }, now)).rejects.toMatchObject({ code: "invalid_input" });
     await expect(lendCopy(db, me, c.id, { to: "Ola", on: "2026-06-10", dueBack: "2026-06-01" }, now)).rejects.toMatchObject({ code: "invalid_input" });
     await expect(lendCopy(db, me, c.id, { to: "Ola", on: "2027-01-01" }, now)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+  it("moves or clears the due date of a loan", async () => {
+    const c = await addCopy(db, me, { editionId: (await addBook(db, "A", "X")).editionId });
+    await expect(changeDueDate(db, me, c.id, "2026-07-01")).rejects.toThrow(/isn't lent/);
+    await lendCopy(db, me, c.id, { to: "Ola", on: "2026-06-10", dueBack: "2026-06-20" }, now);
+    expect((await changeDueDate(db, me, c.id, "2026-07-01")).dueBackAt).toBe("2026-07-01");
+    await expect(changeDueDate(db, me, c.id, "2026-06-01")).rejects.toThrow(/after the day you lent/);
+    expect((await changeDueDate(db, me, c.id, null)).dueBackAt).toBeNull();
+    const other = await makeUser(db, "Someone Else");
+    await expect(changeDueDate(db, other, c.id, "2026-07-01")).rejects.toThrow(/not found/i);
   });
   it("won't lend an ebook", async () => {
     const { editionId } = await upsertBook(db, { title: "E", authors: ["X"], edition: { binding: "ebook" } });
