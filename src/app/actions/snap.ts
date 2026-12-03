@@ -1,10 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { db } from "@/db";
-import { invalid } from "@/domain/errors";
 import {
   addMissedBook,
   correctSpine,
@@ -12,61 +10,31 @@ import {
   commitSnap,
   confirmAllMatched,
   confirmSpine,
-  createSnapSession,
-  getOwnedSession,
-  PHOTO_GONE,
-  processSnap,
   rejectSpine,
   rematchSnap,
-  validateSnapUpload,
 } from "@/domain/snap";
-import { assertCanSnap, assertDailyBudget, dailyBudgetFromEnv, snapLimitFromEnv } from "@/domain/usage";
 import { run } from "@/server/action";
-import { isAdmin, requireUser } from "@/server/auth";
-import { catalogueSource, discardUploads, enrichLibraryBooks, readUpload, saveUpload, snapsAreMetered, spineReader } from "@/server/services";
-import { prepareImage } from "@/sources/spine-reader";
+import { requireUser } from "@/server/auth";
+import { catalogueSource, discardUploads, enrichLibraryBooks } from "@/server/services";
+import { readSnapPhoto } from "@/server/snaps";
 
-/** Every model read checks the reader's monthly snaps (admins have none) and the day's budget across all readers. */
-async function assertCanRead(user: { id: string; email: string }) {
-  if (!snapsAreMetered) return;
-  if (!isAdmin(user.email)) await assertCanSnap(db, user.id, snapLimitFromEnv());
-  await assertDailyBudget(db, dailyBudgetFromEnv());
-}
-
-/** Reads the photo, then deletes it if the read decided it isn't worth keeping. */
-async function readSnap(userId: string, sessionId: string, imagePath: string, image: Uint8Array) {
-  const session = await processSnap(db, spineReader, catalogueSource, userId, sessionId, image);
-  if (session.photoDeletedAt) await discardUploads([imagePath]);
-}
-
-export async function createSnapAction(_: unknown, form: FormData) {
+/**
+ * Reads an uploaded snap's photo. The page calls this per photo after uploading, so it can show
+ * "reading" separately from "uploading" and read several shelves in turn.
+ */
+export async function readSnapAction(sessionId: string) {
   const user = await requireUser();
-  const result = await run(async () => {
-    const file = form.get("photo");
-    if (!(file instanceof File)) throw invalid("Choose a photo of your shelf");
-    validateSnapUpload(file);
-    await assertCanRead(user);
-    const locationId = (form.get("locationId") as string) || null;
-    // Normalise once on upload: fixes rotation and makes HEIC viewable in every browser.
-    const { data } = await prepareImage(new Uint8Array(await file.arrayBuffer())).catch(() => {
-      throw invalid("We couldn't open that image. Try a JPEG or PNG.");
-    });
-    const imagePath = await saveUpload(user.id, data, "jpg");
-    const session = await createSnapSession(db, user.id, { imagePath, locationId });
-    await readSnap(user.id, session.id, imagePath, data);
-    return session.id;
+  return run(async () => {
+    const outcome = await readSnapPhoto(user, sessionId);
+    revalidatePath("/snap");
+    return outcome;
   });
-  if (!result.ok) return result;
-  redirect(`/snap/${result.data}`);
 }
 
 export async function retrySnapAction(sessionId: string) {
   const user = await requireUser();
   return run(async () => {
-    const session = await getOwnedSession(db, user.id, sessionId);
-    if (session.photoDeletedAt) throw invalid(PHOTO_GONE);
-    await assertCanRead(user);
-    await readSnap(user.id, sessionId, session.imagePath, await readUpload(session.imagePath));
+    await readSnapPhoto(user, sessionId);
     revalidatePath(`/snap/${sessionId}`);
   });
 }
