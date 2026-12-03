@@ -10,6 +10,7 @@ const touched = () => {
   revalidatePath("/places");
   revalidatePath("/library");
   revalidatePath("/home");
+  revalidatePath("/snap");
 };
 
 export async function createPlaceAction(name: string, parentId: string | null) {

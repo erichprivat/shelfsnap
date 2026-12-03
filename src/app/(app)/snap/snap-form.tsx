@@ -3,13 +3,16 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { createPlaceAction } from "@/app/actions/places";
 import { readSnapAction } from "@/app/actions/snap";
-import { Button, Select } from "@/components/ui";
+import { Button, ErrorText, Input, Select } from "@/components/ui";
 import { plural } from "@/lib/labels";
+import { useAction } from "@/lib/use-action";
 import { shrinkForUpload, uploadWithProgress } from "@/lib/shrink-image";
 import type { ReadOutcome } from "@/server/snaps";
 
 const MAX_BYTES = 20 * 1024 * 1024;
+const NEW_SHELF = "__new";
 const ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif";
 /** Two shelves are read at once: quicker than one by one, without piling up model calls. */
 const PARALLEL_READS = 2;
@@ -38,8 +41,12 @@ const mb = (n: number) => `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 
  * Shelf photos in, one snap per photo. Photos show up the moment they're dropped or picked; each then
  * says what it's doing (shrinking, uploading with progress, reading with a timer) until it's ready to review.
  */
-export function SnapForm({ places, defaultPlace, remaining }: { places: { id: string; label: string }[]; defaultPlace: string; remaining: number | null }) {
+export function SnapForm({ places: saved, defaultPlace, remaining }: { places: { id: string; label: string }[]; defaultPlace: string; remaining: number | null }) {
   const router = useRouter();
+  // Shelves made here show up straight away, before the page refreshes with them.
+  const [made, setMade] = useState<{ id: string; label: string }[]>([]);
+  const places = [...saved, ...made.filter((m) => !saved.some((p) => p.id === m.id))];
+  const [creating, setCreating] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
   const [shelf, setShelf] = useState(defaultPlace);
   const [dragging, setDragging] = useState(false);
@@ -250,23 +257,49 @@ export function SnapForm({ places, defaultPlace, remaining }: { places: { id: st
       </div>
 
       <div className="flex flex-col gap-6">
-        <label className="flex flex-col gap-1.5">
-          <span className="label">Which shelf is this?</span>
-          <Select value={shelf} onChange={(e) => setShelf(e.target.value)}>
+        <div className="flex flex-col gap-1.5">
+          <span className="label" id="snap-shelf">
+            Which shelf is this?
+          </span>
+          <Select
+            aria-labelledby="snap-shelf"
+            value={creating ? NEW_SHELF : shelf}
+            onChange={(e) => {
+              if (e.target.value === NEW_SHELF) return setCreating(true);
+              setCreating(false);
+              setShelf(e.target.value);
+            }}
+          >
             <option value="">Decide later</option>
             {places.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
               </option>
             ))}
+            <option value={NEW_SHELF}>New shelf…</option>
           </Select>
+          {creating && (
+            <NewShelf
+              rooms={places}
+              onCancel={() => setCreating(false)}
+              onMade={(place) => {
+                setMade((m) => [...m, place]);
+                setShelf(place.id);
+                setCreating(false);
+                // Photos already added that had no shelf yet go on the new one too.
+                setItems((list) => list.map((i) => (i.phase === "ready" && !i.locationId ? { ...i, locationId: place.id } : i)));
+                router.refresh();
+              }}
+            />
+          )}
           <span className="text-xs text-ink-3">
             {places.length === 0 ? (
               <>
+                Pick <span className="text-ink-2">New shelf…</span> to place books as you go, or{" "}
                 <Link href="/places" className="underline underline-offset-4">
-                  Set up rooms and shelves
-                </Link>{" "}
-                to place books as you go.
+                  set up all your rooms
+                </Link>
+                .
               </>
             ) : items.length ? (
               "For photos you add next. Each photo can have its own shelf."
@@ -274,7 +307,7 @@ export function SnapForm({ places, defaultPlace, remaining }: { places: { id: st
               "Books are added in the order they stand, after anything already there."
             )}
           </span>
-        </label>
+        </div>
         <ol className="flex flex-col gap-2 border-t border-rule pt-5 text-sm text-ink-2">
           {["Hold the phone level, square to the shelf.", "Get close enough that spine text is readable.", "Avoid glare from lamps and windows."].map((t, i) => (
             <li key={t} className="flex gap-3">
@@ -302,6 +335,60 @@ export function SnapForm({ places, defaultPlace, remaining }: { places: { id: st
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Names a shelf without leaving the snap page; it can sit inside an existing room. */
+function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: string }[]; onMade: (place: { id: string; label: string }) => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [parent, setParent] = useState("");
+  const { pending, error, go } = useAction();
+  const save = () =>
+    go(async () => {
+      const res = await createPlaceAction(name, parent || null);
+      if (res.ok) {
+        const room = rooms.find((r) => r.id === parent);
+        onMade({ id: res.data, label: room ? `${room.label} / ${name.trim()}` : name.trim() });
+      }
+      return res;
+    });
+  return (
+    <div className="flex flex-col gap-2 rounded-[3px] border border-rule bg-paper-raised p-3">
+      <Input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            if (name.trim() && !pending) save();
+          }
+        }}
+        placeholder="Name it, e.g. Hallway, top shelf"
+        aria-label="New shelf name"
+        maxLength={60}
+        autoFocus
+        className="h-9 text-sm"
+      />
+      {rooms.length > 0 && (
+        <Select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Inside" className="h-9 text-sm">
+          <option value="">On its own</option>
+          {rooms.map((r) => (
+            <option key={r.id} value={r.id}>
+              Inside {r.label}
+            </option>
+          ))}
+        </Select>
+      )}
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" disabled={pending || !name.trim()} onClick={save}>
+          Add shelf
+        </Button>
+        <Button type="button" size="sm" variant="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      <ErrorText>{error}</ErrorText>
     </div>
   );
 }
