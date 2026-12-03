@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import {
   clearSquare,
+  countForTheme,
   createChallenge,
   deleteChallenge,
   joinByCode,
@@ -77,5 +78,15 @@ export async function clearSquareAction(challengeId: string, square: number) {
   return run(async () => {
     await clearSquare(db, user.id, challengeId, square);
     touched(challengeId);
+  });
+}
+
+export async function countForThemeAction(challengeId: string, workId: string, fits: boolean) {
+  const user = await requireUser();
+  return run(async () => {
+    await countForTheme(db, user.id, challengeId, workId, Boolean(fits));
+    touched(challengeId);
+    revalidatePath("/home");
+    revalidatePath("/badges");
   });
 }

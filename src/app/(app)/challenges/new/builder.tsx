@@ -14,7 +14,7 @@ const KINDS: { kind: ChallengeKind; title: string; body: string }[] = [
   { kind: "shelf", title: "Read your shelf", body: "Read books you already owned when it started. No buying your way out." },
 ];
 
-const DEFAULT_TARGET = { books: 24, shelf: 12, bingo: 0 } as const;
+const DEFAULT_TARGET = { books: 24, shelf: 12, bingo: 0, theme: 2 } as const;
 
 function defaultTitle(kind: ChallengeKind, target: number, year: number, themeName: string) {
   if (kind === "books") return `Read ${target} books in ${year}`;

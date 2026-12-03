@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { readThroughs, works } from "@/db/schema";
+import { BADGE_BY_ID, badgeProgress, finishedBooks, newlyEarned, TIERS } from "./badges";
 import { bookInChallenges, challengesFor, finishedIn, type Progress } from "./challenges";
 import { todayUtc } from "./dates";
 import { notFound } from "./errors";
@@ -27,6 +28,8 @@ export type FinishSummary = {
   /** Books finished in the finish date's year, this one included. */
   yearCount: number | null;
   challenges: FinishChallenge[];
+  /** Badges this finish earned, or moved up a tier. */
+  badges: { id: string; tier: number; art: string; genre: string; tierName: string }[];
 };
 
 /**
@@ -58,6 +61,17 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
     }
   }
 
+  // Only a first finish can earn a badge; a re-read doesn't add to the count.
+  const books = await finishedBooks(db, userId);
+  const mine = books.find((b) => b.workId === workId);
+  const badges =
+    mine && mine.finishedOn === read.finishedAt
+      ? newlyEarned(badgeProgress(books), mine.facts).map(({ id, tier }) => {
+          const def = BADGE_BY_ID.get(id)!;
+          return { id, tier, art: def.art, genre: def.genre, tierName: TIERS[tier - 1]!.name };
+        })
+      : [];
+
   const edition = work.editions.find((e) => e.coverUrl) ?? work.editions[0];
   return {
     workId,
@@ -67,5 +81,6 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
     read: { id: read.id, startedAt: read.startedAt, finishedAt: read.finishedAt, rating: read.rating, review: read.review },
     yearCount,
     challenges: out,
+    badges,
   };
 }

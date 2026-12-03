@@ -324,7 +324,8 @@ export const snapSpines = sqliteTable(
 
 // ─── Goals & challenges ──────────────────────────────────────────────────────
 
-export const challengeKinds = ["books", "bingo", "shelf"] as const;
+// "theme": Readmoth's monthly challenge, N books of one genre; `theme` holds the badge id.
+export const challengeKinds = ["books", "bingo", "shelf", "theme"] as const;
 export type ChallengeKind = (typeof challengeKinds)[number];
 
 export const challenges = sqliteTable("challenges", {

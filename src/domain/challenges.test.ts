@@ -206,9 +206,10 @@ describe("featured challenges", () => {
   it("are created once per year, with next year's from November", async () => {
     await ensureFeaturedChallenges(db, "2027-06-01");
     await ensureFeaturedChallenges(db, "2027-06-02");
-    expect((await db.select().from(challenges)).map((c) => c.featuredSlug).sort()).toEqual(["bingo-2027", "books-2027", "shelf-2027"]);
+    expect((await db.select().from(challenges)).map((c) => c.featuredSlug).sort()).toEqual(["bingo-2027", "books-2027", "month-2027-06", "shelf-2027"]);
     await ensureFeaturedChallenges(db, "2027-11-01");
-    expect(await db.$count(challenges)).toBe(6);
+    // Next year's three, and November's monthly challenge.
+    expect(await db.$count(challenges)).toBe(8);
     const bingo = (await db.select().from(challenges)).find((c) => c.featuredSlug === "bingo-2028")!;
     // Seeded by year, so the card is the same everywhere and on every boot.
     expect(bingo.card).toEqual(randomCard("classic", 5, seededRng(2028)));
