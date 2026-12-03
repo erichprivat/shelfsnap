@@ -26,6 +26,7 @@ import {
   type BookFacts,
   type ThemeId,
 } from "./bingo-categories";
+import { BADGE_BY_ID, badgeMatches, monthlyFor } from "./badges";
 import { parseDate, todayUtc } from "./dates";
 import { getStatus, setStatus, startReread } from "./reading";
 import { conflict, DomainError, invalid, notFound } from "./errors";
@@ -64,6 +65,7 @@ function validated(input: NewChallenge) {
   const endsOn = parseDate(input.endsOn);
   if (!startsOn || !endsOn) throw invalid("Pick when the challenge starts and ends");
   if (endsOn < startsOn) throw invalid("The challenge has to end after it starts");
+  if (input.kind === "theme") throw invalid("Monthly challenges are Readmoth's own");
   if (input.kind === "bingo") {
     if (!isValidCard(input.card)) throw invalid("That bingo card isn't complete");
     return { kind: input.kind, title, startsOn, endsOn, target: null, card: input.card, theme: themeById(input.theme).id };
@@ -236,6 +238,16 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
     return out;
   }
   const allWorks = [...new Set([...finished.values()].flatMap((m) => [...m.keys()]))];
+  if (c.kind === "theme") {
+    const [fits, picks] = await Promise.all([worksFitting(db, c, allWorks), squaresFor(db, c.id, userIds)]);
+    for (const id of userIds) {
+      const mine = finished.get(id) ?? new Map<string, string>();
+      const counted = new Set([...mine.keys()].filter((w) => fits.has(w)));
+      for (const p of picks) if (p.userId === id && mine.has(p.workId)) counted.add(p.workId);
+      out.set(id, { done: Math.min(counted.size, c.target ?? 0), goal: c.target ?? 0, lines: 0 });
+    }
+    return out;
+  }
   const owned = c.kind === "shelf" ? await ownedSince(db, userIds, allWorks) : new Map<string, number>();
   for (const id of userIds) {
     const works = [...(finished.get(id)?.keys() ?? [])];
@@ -491,6 +503,10 @@ export async function bookInChallenges(db: DbLike, userId: string, workId: strin
     if (book.finished && c.kind === "shelf" && book.facts.ownedSince !== null && book.facts.ownedSince < startMs(c.startsOn)) {
       notes.push({ kind: "counts", challengeId: c.id, title: c.title });
     }
+    if (book.finished && c.kind === "theme" && c.theme) {
+      const picked = (await squaresFor(db, c.id, [userId])).some((s) => s.workId === workId);
+      if (picked || (await worksFitting(db, c, [workId])).has(workId)) notes.push({ kind: "counts", challengeId: c.id, title: c.title });
+    }
     if (c.kind === "bingo" && c.card) {
       const squares = await squaresFor(db, c.id, [userId]);
       const placed = squares.find((s) => s.workId === workId);
@@ -509,6 +525,99 @@ export async function bookInChallenges(db: DbLike, userId: string, workId: strin
     }
   }
   return notes;
+}
+
+// ─── Monthly (theme) challenges ──────────────────────────────────────────────
+
+const themeBadge = (c: Challenge) => {
+  const badge = c.theme ? BADGE_BY_ID.get(c.theme) : undefined;
+  if (c.kind !== "theme" || !badge) throw invalid("That isn't a monthly challenge");
+  return badge;
+};
+
+/** Which of these works fit the challenge's genre by their details, judged as finished today. */
+async function worksFitting(db: DbLike, c: Challenge, workIds: string[]) {
+  const badge = themeBadge(c);
+  if (workIds.length === 0) return new Set<string>();
+  const ws = await db.query.works.findMany({ where: inArray(works.id, workIds), with: { editions: true } });
+  return new Set(
+    ws
+      .filter((w) => {
+        const edition = w.editions.find((e) => e.pageCount) ?? w.editions[0];
+        return badgeMatches(badge, {
+          title: edition?.title || w.title,
+          pages: edition?.pageCount ?? null,
+          year: w.firstPublishYear,
+          subjects: w.subjects,
+          language: edition?.language ?? null,
+          ownedSince: null,
+          finishedOn: c.startsOn,
+        });
+      })
+      .map((w) => w.id),
+  );
+}
+
+export type ThemeBook = { workId: string; title: string; author: string | null; coverUrl: string | null };
+
+export type ThemeBoard = {
+  /** Finished this month and counting: by genre, or because the reader said it fits. */
+  counted: (ThemeBook & { byReader: boolean })[];
+  /** Finished this month but not counted: the reader can say it fits. */
+  others: ThemeBook[];
+  /** Unread books in the library that fit the genre. */
+  suggestions: ThemeBook[];
+};
+
+export async function themeBoard(db: DbLike, userId: string, c: Challenge): Promise<ThemeBoard> {
+  themeBadge(c);
+  const finishedIds = [...((await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.keys() ?? [])];
+  const [picks, ownedRows, statuses] = await Promise.all([
+    squaresFor(db, c.id, [userId]),
+    db.selectDistinct({ workId: editions.workId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(copies.userId, userId)),
+    db.select({ workId: readingStatus.workId, status: readingStatus.status }).from(readingStatus).where(eq(readingStatus.userId, userId)),
+  ]);
+  const done = new Set(statuses.filter((s) => s.status === "read" || s.status === "dnf").map((s) => s.workId));
+  const finishedSet = new Set(finishedIds);
+  const unread = [...new Set([...ownedRows.map((r) => r.workId), ...statuses.filter((s) => s.status === "want_to_read" || s.status === "reading" || s.status === "paused").map((s) => s.workId)])].filter(
+    (w) => !done.has(w) && !finishedSet.has(w),
+  );
+  const fits = await worksFitting(db, c, [...finishedIds, ...unread]);
+  const picked = new Set(picks.map((p) => p.workId));
+  const ids = [...new Set([...finishedIds, ...unread.filter((w) => fits.has(w))])];
+  const ws = ids.length ? await db.query.works.findMany({ where: inArray(works.id, ids), with: { editions: true } }) : [];
+  const info = new Map(
+    ws.map((w) => [
+      w.id,
+      { workId: w.id, title: w.title, author: w.authors[0] ?? null, coverUrl: w.editions.find((e) => e.coverUrl)?.coverUrl ?? null } satisfies ThemeBook,
+    ]),
+  );
+  const byTitle = (a: ThemeBook, b: ThemeBook) => a.title.localeCompare(b.title);
+  return {
+    counted: finishedIds
+      .filter((w) => info.has(w) && (fits.has(w) || picked.has(w)))
+      .map((w) => ({ ...info.get(w)!, byReader: !fits.has(w) }))
+      .sort(byTitle),
+    others: finishedIds.filter((w) => info.has(w) && !fits.has(w) && !picked.has(w)).map((w) => info.get(w)!).sort(byTitle),
+    suggestions: unread.filter((w) => fits.has(w) && info.has(w)).map((w) => info.get(w)!).sort(byTitle).slice(0, 8),
+  };
+}
+
+/** "It fits": counts a book finished this month that the genre rules missed. */
+export async function countForTheme(db: DbLike, userId: string, challengeId: string, workId: string, fits: boolean) {
+  const { challenge: c, member } = await visibleChallenge(db, userId, challengeId);
+  if (!member) throw invalid("Join the challenge first");
+  themeBadge(c);
+  const mine = and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId));
+  if (!fits) {
+    await db.delete(bingoSquares).where(and(mine, eq(bingoSquares.workId, workId)));
+    return;
+  }
+  if (!(await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.has(workId)) throw invalid("Only books finished this month can count");
+  const existing = await db.select().from(bingoSquares).where(mine);
+  if (existing.some((p) => p.workId === workId)) return;
+  const square = existing.reduce((m, p) => Math.max(m, p.square + 1), 0);
+  await db.insert(bingoSquares).values({ challengeId: c.id, userId, square, workId });
 }
 
 // ─── Featured challenges ─────────────────────────────────────────────────────
@@ -534,6 +643,15 @@ export async function ensureFeaturedChallenges(db: DbLike, today: string = today
         .values({ ...f, ...window, ownerId: null, joinCode: newJoinCode() })
         .onConflictDoNothing({ target: challenges.featuredSlug });
     }
+  }
+  // This month's challenge, and from the 20th next month's, so people can sign up ahead.
+  const month = today.slice(0, 7);
+  const next = new Date(Date.UTC(year, Number(today.slice(5, 7)), 1)).toISOString().slice(0, 7);
+  for (const ym of Number(today.slice(8, 10)) >= 20 ? [month, next] : [month]) {
+    await db
+      .insert(challenges)
+      .values({ ...monthlyFor(ym), kind: "theme", card: null, ownerId: null, joinCode: newJoinCode() })
+      .onConflictDoNothing({ target: challenges.featuredSlug });
   }
 }
 

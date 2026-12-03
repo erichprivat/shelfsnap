@@ -4,7 +4,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { cardSize } from "@/domain/bingo-categories";
-import { bingoBoard, membersWithProgress, visibleChallenge } from "@/domain/challenges";
+import { BADGE_BY_ID } from "@/domain/badges";
+import { bingoBoard, membersWithProgress, themeBoard, visibleChallenge } from "@/domain/challenges";
+import { BadgeArt } from "@/components/badge-art";
 import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
 import { requireUser } from "@/server/auth";
@@ -12,6 +14,7 @@ import { JoinFeatured } from "../join-button";
 import { KIND_LABEL, paceText, ProgressBar, progressText } from "../parts";
 import { BingoCard } from "./bingo-card";
 import { InviteLink, LeaveOrDelete } from "./controls";
+import { ThemeBooks } from "./theme-books";
 
 export const metadata: Metadata = { title: "Challenge" };
 
@@ -28,9 +31,11 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
     throw e;
   });
   const today = todayUtc();
-  const [members, board] = await Promise.all([
+  const badge = c.kind === "theme" && c.theme ? BADGE_BY_ID.get(c.theme) : undefined;
+  const [members, board, theme] = await Promise.all([
     membersWithProgress(db, c),
     member && c.kind === "bingo" ? bingoBoard(db, user.id, c) : Promise.resolve(null),
+    badge ? themeBoard(db, user.id, c) : Promise.resolve(null),
   ]);
   const me = members.find((m) => m.userId === user.id);
   const h = await headers();
@@ -43,11 +48,19 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
       </Link>
 
       <header className="flex flex-col gap-5 border-b border-rule pb-6">
-        <div className="flex flex-col gap-2">
-          <span className="label">
-            {KIND_LABEL[c.kind]} · {dateRange(c.startsOn, c.endsOn)}
-          </span>
-          <h1 className="font-serif text-[2.2rem] leading-[1.05] text-balance sm:text-[2.8rem]">{c.title}</h1>
+        <div className="flex items-center gap-5">
+          {badge && <BadgeArt id={badge.id} tier={me && me.progress.done >= me.progress.goal ? 3 : 1} size={88} className="hidden sm:block" />}
+          <div className="flex flex-col gap-2">
+            <span className="label">
+              {KIND_LABEL[c.kind]} · {dateRange(c.startsOn, c.endsOn)}
+            </span>
+            <h1 className="font-serif text-[2.2rem] leading-[1.05] text-balance sm:text-[2.8rem]">{c.title}</h1>
+            {badge && (
+              <p className="max-w-xl text-[15px] text-ink-2">
+                Read {c.target} {badge.reads} this month and collect the {badge.art} stamp.
+              </p>
+            )}
+          </div>
         </div>
         {me ? (
           <div className="flex max-w-xl flex-col gap-2">
@@ -61,11 +74,12 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
         ) : (
           <div className="flex items-center gap-4">
             <JoinFeatured id={c.id} size="md" />
-            <span className="text-sm text-ink-3">Your reads in {c.startsOn.slice(0, 4)} count from the start, even ones before you join.</span>
+            <span className="text-sm text-ink-3">Your reads {c.kind === "theme" ? "this month" : `in ${c.startsOn.slice(0, 4)}`} count from the start, even ones before you join.</span>
           </div>
         )}
       </header>
 
+      {theme && badge && <ThemeBooks challengeId={c.id} board={theme} reads={badge.reads} member={member} />}
       {board && <BingoCard challengeId={c.id} board={board} window={{ startsOn: c.startsOn, endsOn: c.endsOn, today }} />}
       {!member && c.kind === "bingo" && c.card && <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [] }} window={{ startsOn: c.startsOn, endsOn: c.endsOn, today }} readOnly />}
 

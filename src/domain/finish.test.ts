@@ -4,7 +4,7 @@ import { randomCard, seededRng } from "./bingo-categories";
 import { upsertBook } from "./catalogue";
 import { createChallenge, placeBook } from "./challenges";
 import { finishSummary } from "./finish";
-import { setStatus, updateReadThrough } from "./reading";
+import { setStatus, startReread, updateReadThrough } from "./reading";
 
 let db: TestDb;
 let me: string;
@@ -72,6 +72,15 @@ describe("finish summary", () => {
     const s = await finishSummary(db, me, a.workId, today);
     expect(s.challenges).toEqual([]);
     expect(s.yearCount).toBe(1);
+  });
+
+  it("announces a badge earned by the finish, but not on a re-read", async () => {
+    const whodunnit = await upsertBook(db, book("The Lamp Murders", "Bo Ferren", undefined, { subjects: ["Detective and mystery stories"] }));
+    await finish(whodunnit.workId, "2027-02-02");
+    expect((await finishSummary(db, me, whodunnit.workId, today)).badges).toEqual([{ id: "noir", tier: 1, art: "Noir", genre: "Crime & mystery", tierName: "Sketch" }]);
+    await startReread(db, me, whodunnit.workId, { date: "2027-03-01", now });
+    await finish(whodunnit.workId, "2027-03-03");
+    expect((await finishSummary(db, me, whodunnit.workId, today)).badges).toEqual([]);
   });
 
   it("refuses a book with no finished read", async () => {

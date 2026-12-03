@@ -2,7 +2,7 @@ import type { ChallengeCard, Progress } from "@/domain/challenges";
 import { daysLeft, expectedByNow } from "@/domain/challenges";
 import { plural } from "@/lib/labels";
 
-export const KIND_LABEL = { books: "Reading goal", bingo: "Book bingo", shelf: "Read your shelf" } as const;
+export const KIND_LABEL = { books: "Reading goal", bingo: "Book bingo", shelf: "Read your shelf", theme: "Monthly challenge" } as const;
 
 export function ProgressBar({ done, goal }: { done: number; goal: number }) {
   const pct = goal > 0 ? Math.min(100, (done / goal) * 100) : 0;

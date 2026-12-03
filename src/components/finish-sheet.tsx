@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { updateReadAction } from "@/app/actions/books";
 import { placeBookAction } from "@/app/actions/challenges";
 import type { FinishChallenge, FinishSummary } from "@/domain/finish";
+import { BadgeArt } from "@/components/badge-art";
 import { Cover } from "@/components/cover";
 import { Rating } from "@/components/rating";
 import { Button, ErrorText, Field, Input, ProgressBar } from "@/components/ui";
@@ -108,6 +109,27 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
           <span className="font-serif text-lg">How was it?</span>
           <Rating value={rating} onChange={rate} large />
         </section>
+
+        {s.badges.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <span className="label">{s.badges.length === 1 ? "New badge" : "New badges"}</span>
+            <ul className="flex flex-col gap-3">
+              {s.badges.map((b) => (
+                <li key={b.id}>
+                  <Link href="/badges" onClick={closeFinishSheet} className="group flex items-center gap-4">
+                    <BadgeArt id={b.id} tier={b.tier} size={64} className="finish-badge-in" />
+                    <span className="flex flex-col">
+                      <span className="font-serif text-lg leading-tight group-hover:underline">
+                        {b.art} · {b.tierName}
+                      </span>
+                      <span className="text-sm text-ink-2">{b.tier === 1 ? `Your first ${b.genre.toLowerCase()} book.` : `${b.genre}: ${b.tier === 2 ? "five" : "fifteen"} books read.`}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {s.challenges.length > 0 && (
           <section className="flex flex-col gap-3">
