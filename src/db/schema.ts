@@ -390,7 +390,7 @@ export const importRecords = sqliteTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    source: text("source", { enum: ["goodreads", "storygraph"] }).notNull(),
+    source: text("source", { enum: ["goodreads", "storygraph", "kindle"] }).notNull(),
     externalId: text("external_id").notNull(),
     workId: text("work_id")
       .notNull()

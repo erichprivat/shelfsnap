@@ -13,7 +13,7 @@ import type { Guide, GuideStepId } from "@/domain/onboarding";
 import { useAction } from "@/lib/use-action";
 
 const COPY: Record<GuideStepId, { title: string; body: string }> = {
-  books: { title: "Bring in your first books", body: "Snap a shelf, import your Goodreads or StoryGraph history, or look a book up." },
+  books: { title: "Bring in your first books", body: "Snap a shelf, import from Goodreads, StoryGraph or your Kindle, or look a book up." },
   shelf: { title: "Name your first shelf", body: "Rooms and shelves are how you'll find any copy later. One is enough to start." },
   reading: { title: "What are you reading now?", body: "Tap the book. Readmoth keeps track of when you started." },
   goal: { title: "Pick something to aim for", body: "A goal makes every finished book count for something." },
@@ -111,7 +111,7 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
           Snap a shelf
         </LinkButton>
         <LinkButton href="/import" variant="line" size="sm">
-          Import a CSV
+          Import
         </LinkButton>
         <LinkButton href="/add" variant="line" size="sm">
           Find a book

@@ -31,8 +31,8 @@ describe("parseImportCsv", () => {
     expect(dune!.status).toBe("read");
     expect(dune!.rating).toBe(10);
     expect(dune!.review).toBe("Spice!\n\nLoved it & will reread.");
-    expect(dune!.note).toBeNull();
-    expect(rows.find((r) => r.record.title === "Piranesi")!.note).toBe("Gift from Mum");
+    expect(dune!.notes).toEqual([]);
+    expect(rows.find((r) => r.record.title === "Piranesi")!.notes).toEqual([{ body: "Gift from Mum", page: null, addedAt: null }]);
     expect(dune!.reads).toEqual([
       { outcome: "finished", startedAt: null, finishedAt: "2024-03-02" },
       { outcome: "finished", startedAt: null, finishedAt: null },

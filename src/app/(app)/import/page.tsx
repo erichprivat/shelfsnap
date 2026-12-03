@@ -10,7 +10,7 @@ export default async function ImportPage() {
   return (
     <div className="flex flex-col gap-10">
       <PageHead eyebrow="Add books" title="Bring your reading history">
-        Upload the CSV export from Goodreads or The StoryGraph. Ratings, read dates, reviews and owned books come with it. Re-importing later only adds what&apos;s new.
+        Upload your export from Goodreads or The StoryGraph, or the clippings file from your Kindle. Ratings, read dates, reviews, highlights and owned books come with it. Re-importing later only adds what&apos;s new.
       </PageHead>
       <div className="grid gap-10 lg:grid-cols-[1.3fr_1fr]">
         <ImportForm />
@@ -22,6 +22,14 @@ export default async function ImportPage() {
           <div className="flex flex-col gap-2">
             <h2 className="font-serif text-lg text-ink">From The StoryGraph</h2>
             <p>Manage account → Manage your data → Export StoryGraph library.</p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <h2 className="font-serif text-lg text-ink">From a Kindle</h2>
+            <p>
+              Connect your Kindle to a computer by USB and open its <span className="font-mono text-[12px]">documents</span> folder. Upload{" "}
+              <span className="font-mono text-[12px]">My Clippings.txt</span>: every book you highlighted comes in as an ebook, with its highlights and notes on the book&apos;s page.
+            </p>
+            <p className="text-ink-3">Only books you&apos;ve highlighted or noted in are in that file. The Kindle phone apps don&apos;t write one.</p>
           </div>
           <div className="flex flex-col gap-2 border-t border-rule pt-5">
             <h2 className="label">What happens to what</h2>

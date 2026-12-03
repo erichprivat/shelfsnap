@@ -2,13 +2,15 @@ import type { CopyFormat, ReadingStatus } from "@/db/schema";
 import type { BookRecord } from "../catalogue";
 import type { IsoDate } from "../dates";
 
-export type ImportSource = "goodreads" | "storygraph";
+export type ImportSource = "goodreads" | "storygraph" | "kindle";
 
 export type ImportedRead = {
   outcome: "in_progress" | "finished" | "dnf";
   startedAt: IsoDate | null;
   finishedAt: IsoDate | null;
 };
+
+export type ImportedNote = { body: string; page: number | null; addedAt: Date | null };
 
 export type ImportRow = {
   line: number;
@@ -20,8 +22,8 @@ export type ImportRow = {
   reads: ImportedRead[];
   rating: number | null;
   review: string | null;
-  /** Private notes that aren't a review (Goodreads "Private Notes"). */
-  note: string | null;
+  /** Notes that aren't a review: Goodreads "Private Notes", Kindle highlights and notes. */
+  notes: ImportedNote[];
   warnings: string[];
 };
 
