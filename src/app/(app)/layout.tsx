@@ -1,4 +1,5 @@
 import { signOutAction } from "@/app/actions/account";
+import { FinishSheetHost } from "@/components/finish-sheet";
 import { MobileNav, SideNav } from "@/components/nav";
 import { requireUser } from "@/server/auth";
 
@@ -11,6 +12,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <MobileNav email={user.email} />
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-28 sm:px-8 lg:px-12 lg:pt-12 lg:pb-16">{children}</main>
       </div>
+      <FinishSheetHost />
     </div>
   );
 }

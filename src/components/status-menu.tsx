@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { clearStatusAction, setStatusAction } from "@/app/actions/books";
+import { showFinishSheet } from "@/components/finish-sheet";
 import type { ReadingStatus } from "@/db/schema";
 import { STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
@@ -75,6 +76,7 @@ export function StatusMenu({ workId, status, className = "" }: { workId: string;
     go(async () => {
       const res = await changeStatus(workId, next);
       if (!res.ok) setPicked(null);
+      else showFinishSheet(res.data);
       return res;
     });
   };

@@ -15,6 +15,8 @@ import {
   updateReadAction,
 } from "@/app/actions/books";
 import { addToListAction, createListAction, removeFromListAction } from "@/app/actions/lists";
+import { showFinishSheet } from "@/components/finish-sheet";
+import { Rating } from "@/components/rating";
 import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
 import type { CopyFormat, ReadingStatus } from "@/db/schema";
 import { useAction } from "@/lib/use-action";
@@ -34,7 +36,14 @@ export function StatusControl({ workId, status, hasReads }: { workId: string; st
             aria-checked={status === s}
             title={status === s ? "Tap again to stop tracking" : undefined}
             disabled={pending}
-            onClick={() => go(() => (status === s ? clearStatusAction(workId) : setStatusAction(workId, s)))}
+            onClick={() =>
+              go(async () => {
+                if (status === s) return clearStatusAction(workId);
+                const res = await setStatusAction(workId, s);
+                if (res.ok) showFinishSheet(res.data);
+                return res;
+              })
+            }
             className="rounded-full border border-rule-strong px-3.5 py-1.5 text-[13px] text-ink-2 transition-colors hover:border-ink hover:text-ink disabled:opacity-60 aria-checked:border-ink aria-checked:bg-ink aria-checked:text-paper"
           >
             {STATUS_LABEL[s]}
@@ -325,40 +334,6 @@ function ReadRow({ workId, read }: { workId: string; read: Read }) {
       )}
       <ErrorText>{error}</ErrorText>
     </li>
-  );
-}
-
-/** Five stars, each split into halves; tapping the current value clears it. */
-function Rating({ value, onChange, disabled }: { value: number | null; onChange: (v: number | null) => void; disabled?: boolean }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const shown = hover ?? value ?? 0;
-  return (
-    <div className="flex items-center gap-2" onMouseLeave={() => setHover(null)}>
-      <div className="flex" role="radiogroup" aria-label="Rating">
-        {[1, 2, 3, 4, 5].map((star) => (
-          <span key={star} className="relative h-5 w-5 text-[18px] leading-5">
-            <span className="absolute inset-0 text-rule-strong">★</span>
-            <span className="absolute inset-0 overflow-hidden text-ochre" style={{ width: shown >= star * 2 ? "100%" : shown === star * 2 - 1 ? "50%" : "0%" }}>
-              ★
-            </span>
-            {[star * 2 - 1, star * 2].map((v, i) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={value === v}
-                aria-label={`${v / 2} stars`}
-                disabled={disabled}
-                onMouseEnter={() => setHover(v)}
-                onClick={() => onChange(value === v ? null : v)}
-                className={`absolute inset-y-0 w-1/2 ${i === 0 ? "left-0" : "right-0"}`}
-              />
-            ))}
-          </span>
-        ))}
-      </div>
-      <span className="num text-xs text-ink-3">{value ? `${value / 2} / 5` : "Not rated"}</span>
-    </div>
   );
 }
 

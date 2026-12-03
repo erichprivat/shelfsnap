@@ -7,6 +7,7 @@ import { readingStatuses, type CopyFormat, type ReadingStatus } from "@/db/schem
 import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
 import { addCopy, lendCopy, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
 import { invalid } from "@/domain/errors";
+import { finishSummary } from "@/domain/finish";
 import { clearStatus, deleteReadThrough, setStatus, startReread, updateReadThrough } from "@/domain/reading";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
@@ -14,6 +15,7 @@ import { catalogueSource, enrichBook } from "@/server/services";
 
 const touched = (workId?: string) => {
   revalidatePath("/library");
+  revalidatePath("/home");
   if (workId) revalidatePath(`/book/${workId}`);
 };
 
@@ -25,8 +27,12 @@ function asStatus(s: string): ReadingStatus {
 export async function setStatusAction(workId: string, status: string, opts: { date?: string | null; dateUnknown?: boolean } = {}) {
   const user = await requireUser();
   return run(async () => {
-    await setStatus(db, user.id, workId, asStatus(status), opts);
+    const next = asStatus(status);
+    await setStatus(db, user.id, workId, next, opts);
     touched(workId);
+    if (next === "read") revalidatePath("/challenges", "layout");
+    // What finishing meant, for the finish sheet. The status change stands even if this fails.
+    return next === "read" ? finishSummary(db, user.id, workId).catch(() => null) : null;
   });
 }
 
@@ -55,6 +61,7 @@ export async function updateReadAction(
   return run(async () => {
     await updateReadThrough(db, user.id, id, patch);
     touched(workId);
+    revalidatePath("/challenges", "layout");
   });
 }
 

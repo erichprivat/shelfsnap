@@ -135,7 +135,7 @@ export async function deleteChallenge(db: DbLike, userId: string, id: string) {
 // ─── Progress ────────────────────────────────────────────────────────────────
 
 /** Works the reader finished inside the window, with the date of their last finish there. */
-async function finishedIn(db: DbLike, userIds: string[], from: string, to: string) {
+export async function finishedIn(db: DbLike, userIds: string[], from: string, to: string) {
   if (userIds.length === 0) return new Map<string, Map<string, string>>();
   const rows = await db
     .select({ userId: readThroughs.userId, workId: readThroughs.workId, finishedAt: readThroughs.finishedAt })
