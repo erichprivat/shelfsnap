@@ -79,7 +79,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
           <Stat label="print copies" value={stats.physical} />
           {stats.digital > 0 && <Stat label="digital" value={stats.digital} />}
           {stats.unplaced > 0 && (
-            <Link href={href({ show: "owned", view: "shelves" })} className="hover:text-ink">
+            <Link href="/library/shelve" className="hover:text-ink">
               <Stat label="not yet shelved" value={stats.unplaced} tone="ochre" />
             </Link>
           )}
@@ -213,7 +213,15 @@ function ShelvesView({ items, order, paths }: { items: LibraryItem[]; order: { i
                   <span className="text-ochre">Not yet shelved</span>
                 )}
               </h2>
-              <span className="label num">{plural(books.length, "book")}</span>
+              <span className="flex items-baseline gap-4">
+                <span className="label num">{plural(books.length, "book")}</span>
+                <Link
+                  href={id ? `/library/shelve?from=${id}` : "/library/shelve"}
+                  className={`text-sm underline-offset-4 hover:underline ${id ? "text-ink-3 hover:text-ink" : "font-medium text-ochre"}`}
+                >
+                  {id ? "Move books" : "Shelve them"}
+                </Link>
+              </span>
             </div>
             <div className="relative">
               <div className="flex h-52 items-end gap-[3px] overflow-x-auto px-2 pt-3 [scrollbar-width:none] sm:h-60">
@@ -224,7 +232,7 @@ function ShelvesView({ items, order, paths }: { items: LibraryItem[]; order: { i
               <div className="shelf-board" />
               <div className="shelf-shade" />
             </div>
-            {!path && <p className="text-sm text-ink-3">Open a book to give it a place, or snap the shelf it stands on.</p>}
+            {!path && <p className="text-sm text-ink-3">Pick several at once with Shelve them, or snap the shelf they stand on.</p>}
           </section>
         );
       })}

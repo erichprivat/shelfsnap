@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { copies, editions, type CopyFormat } from "@/db/schema";
 import { conflict, invalid, notFound } from "./errors";
@@ -104,6 +104,33 @@ export async function moveCopy(db: DbLike, userId: string, copyId: string, locat
     .where(eq(copies.id, copyId))
     .returning();
   return row!;
+}
+
+export const MAX_BULK_MOVE = 500;
+
+/**
+ * Moves several copies to the end of one shelf, standing in the order given (the order they were
+ * picked, or the order they stood). Copies already on that shelf stay where they are.
+ */
+export async function moveCopies(db: DbLike, userId: string, copyIds: string[], locationId: string | null) {
+  const ids = [...new Set(copyIds)];
+  if (ids.length === 0) throw invalid("Pick at least one book");
+  if (ids.length > MAX_BULK_MOVE) throw invalid(`Move at most ${MAX_BULK_MOVE} books at a time`);
+  if (locationId) await getOwnedLocation(db, userId, locationId);
+  const owned = await db.query.copies.findMany({ where: and(eq(copies.userId, userId), inArray(copies.id, ids)) });
+  if (owned.length !== ids.length) throw notFound("Copy");
+  if (locationId && owned.some((c) => c.format !== "physical")) throw invalid("Only physical books go on a shelf");
+  const byId = new Map(owned.map((c) => [c.id, c]));
+  const moving = ids.map((id) => byId.get(id)!).filter((c) => c.locationId !== locationId);
+  if (moving.length === 0) return 0;
+  await db.transaction(async (tx) => {
+    let end = await endPosition(tx, userId, locationId);
+    for (const c of moving) {
+      end = positionBetween(end, null);
+      await tx.update(copies).set({ locationId, position: end }).where(eq(copies.id, c.id));
+    }
+  });
+  return moving.length;
 }
 
 /**

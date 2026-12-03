@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { copies } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { upsertBook } from "./catalogue";
-import { addCopy, findDuplicates, isOverdue, lendCopy, moveCopy, removeCopy, reorderCopy, returnCopy } from "./copies";
+import { addCopy, findDuplicates, isOverdue, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy } from "./copies";
 import { createLocation } from "./locations";
 import { setStatus } from "./reading";
 import type { IsoDate } from "./dates";
@@ -158,5 +158,53 @@ describe("removeCopy", () => {
     const c = await addCopy(db, other, { editionId: (await addBook(db, "A", "X")).editionId });
     await expect(removeCopy(db, me, c.id)).rejects.toMatchObject({ code: "not_found" });
     await expect(lendCopy(db, me, c.id, { to: "Me" })).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("moveCopies", () => {
+  const book = async (title: string, locationId: string | null = null) =>
+    addCopy(db, me, { editionId: (await addBook(db, title, "X")).editionId, locationId });
+
+  it("stands the books at the end of the shelf in the order picked", async () => {
+    const shelf = await createLocation(db, me, { name: "Shelf" });
+    const first = await book("Already there", shelf.id);
+    const [a, b, c] = [await book("A"), await book("B"), await book("C")];
+    expect(await moveCopies(db, me, [c.id, a.id, b.id, a.id], shelf.id)).toBe(3);
+    expect(await shelfOrder(shelf.id)).toEqual([first.id, c.id, a.id, b.id]);
+  });
+
+  it("leaves books already on that shelf where they stand", async () => {
+    const shelf = await createLocation(db, me, { name: "Shelf" });
+    const a = await book("A", shelf.id);
+    const b = await book("B", shelf.id);
+    const c = await book("C");
+    expect(await moveCopies(db, me, [a.id, c.id], shelf.id)).toBe(1);
+    expect(await shelfOrder(shelf.id)).toEqual([a.id, b.id, c.id]);
+  });
+
+  it("can take books off their shelves again", async () => {
+    const shelf = await createLocation(db, me, { name: "Shelf" });
+    const a = await book("A", shelf.id);
+    await moveCopies(db, me, [a.id], null);
+    expect(await shelfOrder(shelf.id)).toEqual([]);
+  });
+
+  it("moves nothing when any book isn't yours, or isn't on paper", async () => {
+    const shelf = await createLocation(db, me, { name: "Shelf" });
+    const a = await book("A");
+    const other = await makeUser(db, "Someone Else");
+    const theirs = await addCopy(db, other, { editionId: (await addBook(db, "Theirs", "Y")).editionId });
+    await expect(moveCopies(db, me, [a.id, theirs.id], shelf.id)).rejects.toThrow(/not found/i);
+    const ebook = await addCopy(db, me, { editionId: (await addBook(db, "E", "X")).editionId, format: "ebook" });
+    await expect(moveCopies(db, me, [a.id, ebook.id], shelf.id)).rejects.toThrow(/physical/);
+    expect(await shelfOrder(shelf.id)).toEqual([]);
+    await expect(moveCopies(db, me, [], shelf.id)).rejects.toThrow(/at least one/);
+  });
+
+  it("refuses someone else's shelf", async () => {
+    const other = await makeUser(db, "Someone Else");
+    const theirShelf = await createLocation(db, other, { name: "Theirs" });
+    const a = await book("A");
+    await expect(moveCopies(db, me, [a.id], theirShelf.id)).rejects.toThrow(/not found/i);
   });
 });

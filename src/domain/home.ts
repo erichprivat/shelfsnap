@@ -87,7 +87,7 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
       kind: "unshelved",
       title: unshelved === 1 ? "1 book needs a place" : `${unshelved} books need a place`,
       body: "Give them a shelf so you can always find them.",
-      href: "/library?show=owned",
+      href: "/library/shelve",
       cta: "Shelve them",
     });
   }
