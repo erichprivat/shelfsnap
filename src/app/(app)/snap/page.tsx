@@ -47,7 +47,7 @@ export default async function SnapPage({ searchParams }: PageProps<"/snap">) {
       ) : paused ? (
         <Paused />
       ) : (
-        <SnapForm places={options} defaultPlace={typeof place === "string" ? place : ""} />
+        <SnapForm places={options} defaultPlace={typeof place === "string" ? place : ""} remaining={allowance?.remaining ?? null} />
       )}
       {allowance && allowance.remaining !== null && !outOfSnaps && !paused && (
         <p className="-mt-4 text-sm text-ink-3">
@@ -80,6 +80,7 @@ export default async function SnapPage({ searchParams }: PageProps<"/snap">) {
 
 function snapSummary(status: string, spines: number) {
   if (status === "failed") return "Couldn't read";
+  if (status === "processing") return "Not read yet";
   return `${spines} spines · ${status === "committed" ? "added" : "to review"}`;
 }
 
