@@ -76,6 +76,7 @@ const NEED_TONE: Record<NeedsYou["kind"], string> = {
   overdue: "border-l-accent",
   due: "border-l-ochre",
   list: "border-l-ochre",
+  shared: "border-l-moss",
   rate: "border-l-moss",
   bingo: "border-l-moss",
   unshelved: "border-l-ochre",

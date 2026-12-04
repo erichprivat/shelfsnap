@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { addToList, clearListGoal, createList, deleteList, moveInList, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
+import { copySharedList, leaveSharedList, shareListWith, unshareListWith } from "@/domain/list-shares";
+import { redirect } from "next/navigation";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
 
@@ -95,4 +97,39 @@ export async function clearListGoalAction(id: string) {
     await clearListGoal(db, user.id, id);
     touched(id);
   });
+}
+
+export async function shareWithFriendAction(id: string, email: string) {
+  const user = await requireUser();
+  return run(async () => {
+    const added = await shareListWith(db, user.id, id, String(email ?? ""));
+    touched(id);
+    return added;
+  });
+}
+
+export async function unshareWithFriendAction(id: string, email: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await unshareListWith(db, user.id, id, String(email ?? ""));
+    touched(id);
+  });
+}
+
+export async function leaveSharedListAction(id: string) {
+  const user = await requireUser();
+  const res = await run(async () => {
+    await leaveSharedList(db, user.id, id);
+    touched();
+  });
+  if (!res.ok) return res;
+  redirect("/lists");
+}
+
+export async function copySharedListAction(id: string) {
+  const user = await requireUser();
+  const res = await run(async () => (await copySharedList(db, user.id, id)).id);
+  if (!res.ok) return res;
+  touched();
+  redirect(`/lists/${res.data}`);
 }

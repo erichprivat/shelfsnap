@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
-import { addToListAction, clearListGoalAction, deleteListAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
+import { addToListAction, clearListGoalAction, copySharedListAction, deleteListAction, leaveSharedListAction, shareWithFriendAction, unshareWithFriendAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
 import { Button, ErrorText, Input, ProgressBar } from "@/components/ui";
 import { StatusMenu } from "@/components/status-menu";
@@ -24,6 +24,7 @@ export function ListEditor({
   goal,
   goalInput,
   today,
+  shares,
 }: {
   list: { id: string; name: string; description: string | null; shareSlug: string | null };
   items: Item[];
@@ -31,6 +32,7 @@ export function ListEditor({
   goal: ListGoal | null;
   goalInput: GoalInput;
   today: string;
+  shares: string[];
 }) {
   const router = useRouter();
   const { pending, error, go } = useAction();
@@ -75,11 +77,12 @@ export function ListEditor({
               >
                 {copied ? "Link copied" : "Copy public link"}
               </button>
-              <button className="text-ink-3 hover:text-ink" disabled={pending} onClick={() => go(() => unshareListAction(list.id))}>Stop sharing</button>
+              <button className="text-ink-3 hover:text-ink" disabled={pending} onClick={() => go(() => unshareListAction(list.id))}>Turn off link</button>
             </>
           ) : (
             <button className="text-ink-2 hover:text-ink" disabled={pending} onClick={() => go(() => shareListAction(list.id))}>Share with a link</button>
           )}
+          <FriendShares listId={list.id} shares={shares} />
           {confirmDelete ? (
             <span className="flex gap-3">
               <span className="text-ink-2">Delete this list? The books stay in your library.</span>
@@ -301,5 +304,129 @@ function AddToThisList({ listId, existing }: { listId: string; existing: string[
         </ul>
       )}
     </section>
+  );
+}
+
+/** Who the list is shared with inside Readmoth, and a way to add someone. */
+function FriendShares({ listId, shares }: { listId: string; shares: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const { pending, error, go } = useAction();
+  if (!open) {
+    return (
+      <button className="text-ink-2 hover:text-ink" onClick={() => setOpen(true)}>
+        {shares.length ? `Shared with ${plural(shares.length, "friend")}` : "Share with a friend"}
+      </button>
+    );
+  }
+  return (
+    <div className="flex basis-full flex-col gap-3 rounded-[3px] border border-rule bg-paper-raised p-4 text-sm">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="label">Share with a friend</span>
+        <button className="text-[13px] text-ink-3 hover:text-ink" onClick={() => setOpen(false)}>
+          Close
+        </button>
+      </div>
+      <form
+        className="flex max-w-md gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(() => shareWithFriendAction(listId, email), () => setEmail(""));
+        }}
+      >
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Their email address" aria-label="Friend's email address" className="h-9 text-sm" autoComplete="off" />
+        <Button size="sm" variant="line" disabled={pending || !email.trim()} className="h-9">
+          Share
+        </Button>
+      </form>
+      <p className="text-xs text-ink-3">
+        It shows under Lists for whoever signs in to Readmoth with that address, now or once they join. They see which books they&apos;ve read and can copy it. Nothing is emailed.
+      </p>
+      {shares.length > 0 && (
+        <ul className="flex flex-col border-t border-rule">
+          {shares.map((s) => (
+            <li key={s} className="flex items-center justify-between gap-3 border-b border-rule py-2">
+              <span className="truncate text-ink-2">{s}</span>
+              <button disabled={pending} onClick={() => go(() => unshareWithFriendAction(listId, s))} className="shrink-0 text-[13px] text-ink-3 hover:text-accent">
+                Stop sharing
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/** A list a friend shared: their books, the reader's own progress, and copy or remove. */
+export function FriendView({ list, items, progress, from }: { list: { id: string; name: string; description: string | null }; items: Item[]; progress: ListProgress; from: string }) {
+  const { pending, error, go } = useAction();
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <div className="flex flex-col gap-10">
+      <header className="flex flex-col gap-5 border-b border-rule pb-6">
+        <div className="flex flex-col gap-2">
+          <span className="label">
+            From <span className="normal-case">{from}</span> · {plural(items.length, "book")}
+          </span>
+          <h1 className="font-serif text-[2.4rem] leading-tight">{list.name}</h1>
+          {list.description && <p className="max-w-xl text-[15px] whitespace-pre-line text-ink-2">{list.description}</p>}
+        </div>
+        {progress.total > 0 && <ProgressLine progress={progress} goal={null} />}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+          <Button size="sm" variant="line" disabled={pending} onClick={() => go(() => copySharedListAction(list.id))}>
+            Copy to my lists
+          </Button>
+          {confirm ? (
+            <span className="flex gap-3">
+              <span className="text-ink-2">Remove it from your Lists? {from}&apos;s list stays as it is.</span>
+              <button className="font-medium text-accent" disabled={pending} onClick={() => go(() => leaveSharedListAction(list.id))}>
+                Remove
+              </button>
+              <button className="text-ink-3" onClick={() => setConfirm(false)}>
+                Keep
+              </button>
+            </span>
+          ) : (
+            <button className="text-ink-3 hover:text-accent" onClick={() => setConfirm(true)}>
+              Remove from my lists
+            </button>
+          )}
+        </div>
+        <ErrorText>{error}</ErrorText>
+      </header>
+      {items.length > 0 && (
+        <ol className="flex flex-col border-t border-rule">
+          {items.map((it, i) => (
+            <li key={it.workId} className="flex items-center gap-4 border-b border-rule py-3">
+              <span className="num w-6 text-right font-mono text-xs text-ink-3">{i + 1}</span>
+              <Link href={`/book/${it.workId}`} className="relative w-10 shrink-0">
+                <Cover seed={it.workId} title={it.title} authors={it.authors} url={it.coverUrl} size="sm" />
+                {it.read && (
+                  <span className="absolute -right-2 -bottom-1.5 -rotate-12 rounded-[2px] border border-moss bg-paper px-1 text-[9px] font-bold tracking-[0.1em] text-moss" aria-hidden>
+                    READ
+                  </span>
+                )}
+              </Link>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <Link href={`/book/${it.workId}`} className="flex min-w-0 flex-col">
+                  <span className={`truncate font-serif text-[17px] hover:underline ${it.read ? "text-ink-2" : ""}`}>{it.title}</span>
+                  <span className="truncate text-sm text-ink-3">
+                    {it.authors[0]}
+                    {it.year ? ` · ${it.year}` : ""}
+                  </span>
+                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusMenu key={it.status} workId={it.workId} status={it.status} />
+                  {progress.next === it.workId && <span className="text-[11px] font-semibold tracking-[0.08em] text-accent uppercase">Up next</span>}
+                  {!it.owned && !it.read && <span className="text-[11px] text-ink-3">Not on your shelves</span>}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
