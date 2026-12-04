@@ -39,6 +39,9 @@ export const user = sqliteTable("user", {
   plateEmblem: text("plate_emblem"),
   plateColour: text("plate_colour"),
   bio: text("bio"),
+  // The reader's personal invite link is /i/<inviteCode>; invitedBy is who brought them in.
+  inviteCode: text("invite_code").unique(),
+  invitedBy: text("invited_by").references((): AnySQLiteColumn => user.id, { onDelete: "set null" }),
   onboardedAt: integer("onboarded_at", { mode: "timestamp_ms" }),
   // Email the reader when a book they lent is due back.
   loanReminders: integer("loan_reminders", { mode: "boolean" }).notNull().default(true),

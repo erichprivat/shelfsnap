@@ -3,7 +3,10 @@ import { redirect } from "next/navigation";
 import { Bookplate } from "@/components/bookplate";
 import { db } from "@/db";
 import { inviteFor } from "@/domain/challenges";
-import { inviteCodeFromPath, safeNext } from "@/lib/next-path";
+import { inviteCodeFromPath, personalInviteFromPath, safeNext } from "@/lib/next-path";
+import { invitesLeft, personalInvite } from "@/domain/personal-invites";
+import { ReaderPlate } from "@/components/reader-plate";
+import { isAdmin } from "@/server/access";
 import { KIND_LABEL } from "@/app/(app)/challenges/parts";
 import { signupsAreInviteOnly } from "@/server/access";
 import { enabledSocialProviders, getSession } from "@/server/auth";
@@ -22,9 +25,23 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   // Arriving from a friend's challenge link: say so, and say they can join without a separate invite.
   const invite = await inviteFor(db, inviteCodeFromPath(next));
   const welcomesNewcomers = invite && (invite.seatsLeft || !signupsAreInviteOnly());
+  // Or from a reader's personal link.
+  const personal = invite ? null : await personalInvite(db, personalInviteFromPath(next));
+  const personalOpen = personal && (!signupsAreInviteOnly() || invitesLeft(personal, isAdmin(personal.inviterEmail)) > 0);
   return (
     <Bookplate>
-      {invite ? (
+      {personal ? (
+        <div className="flex flex-col items-center gap-3 text-center">
+          <ReaderPlate plate={personal.plate} size={56} />
+          <p className="font-serif text-sm text-ink-3 italic">{personal.name} invited you</p>
+          <h1 className="font-serif text-3xl leading-tight">Join Readmoth</h1>
+          <p className="text-sm text-ink-2">
+            {personalOpen
+              ? "Enter your email and we'll send a link. It makes your account, and you'll start with a short guide."
+              : `${personal.name}'s invites are all used for now. Already on Readmoth? Sign in as usual.`}
+          </p>
+        </div>
+      ) : invite ? (
         <>
           <p className="text-center font-serif text-sm italic text-ink-3">{invite.inviter ? `${invite.inviter} invited you` : "You're invited"}</p>
           <p className="label mt-4 text-center">{KIND_LABEL[invite.kind]}</p>

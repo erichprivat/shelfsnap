@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteCodeFromPath, safeNext } from "./next-path";
+import { inviteCodeFromPath, personalInviteFromPath, safeNext } from "./next-path";
 
 describe("safeNext", () => {
   it("keeps paths on this site", () => {
@@ -21,6 +21,18 @@ describe("inviteCodeFromPath", () => {
   it("ignores everything else", () => {
     for (const other of ["/home", "/join/", "/join/a/b", "/join/abc234xyz9?x=1", "/join/../admin", undefined, 3]) {
       expect(inviteCodeFromPath(other)).toBeNull();
+    }
+  });
+});
+
+describe("personalInviteFromPath", () => {
+  it("reads the code from a personal invite path", () => {
+    expect(personalInviteFromPath("/i/K3F9X2AB")).toBe("k3f9x2ab");
+    expect(personalInviteFromPath("/i/k3f9x2ab/")).toBe("k3f9x2ab");
+  });
+  it("ignores everything else", () => {
+    for (const other of ["/i/", "/i/abc", "/join/k3f9x2ab", "/i/k3f9x2ab/x", "/i/k3f9x2ab?x=1", null]) {
+      expect(personalInviteFromPath(other)).toBeNull();
     }
   });
 });
