@@ -4,12 +4,13 @@ import { lists, readThroughs, works } from "@/db/schema";
 import { category } from "./bingo-categories";
 import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard } from "./challenges";
 import { libraryItems, type LibraryItem } from "./library";
+import { friendsOverview } from "./friends";
 import { listsSharedWith } from "./list-shares";
 import { listBooks, listGoal, listProgress } from "./lists";
 
 /** One thing on Home that wants the reader's attention, with where to go about it. */
 export type NeedsYou = {
-  kind: "overdue" | "due" | "list" | "shared" | "rate" | "bingo" | "unshelved" | "behind";
+  kind: "overdue" | "due" | "friend" | "list" | "shared" | "rate" | "bingo" | "unshelved" | "behind";
   title: string;
   body: string;
   href: string;
@@ -104,6 +105,19 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
         cta: "Open the list",
       });
     }
+  }
+
+  // Someone asking to be friends.
+  const { received } = await friendsOverview(db, userId);
+  if (received[0]) {
+    const first = received[0];
+    needs.push({
+      kind: "friend",
+      title: received.length === 1 ? `${first.name} wants to be friends` : `${first.name} and ${received.length - 1} more want to be friends`,
+      body: "Friends see what each other is reading and has just finished.",
+      href: "/friends",
+      cta: "Answer",
+    });
   }
 
   // A list a friend shared that the reader hasn't opened yet.

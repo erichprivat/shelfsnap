@@ -253,6 +253,26 @@ export const bookNotes = sqliteTable(
   (t) => [index("book_notes_user_work_idx").on(t.userId, t.workId)],
 );
 
+/**
+ * Reading friends: a request from one reader to another, a friendship once accepted. Mutual, so one
+ * row per pair; joining through someone's invite link makes the pair friends straight away.
+ */
+export const friendships = sqliteTable(
+  "friendships",
+  {
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    addresseeId: text("addressee_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["pending", "accepted"] }).notNull(),
+    createdAt: createdAt(),
+    acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [primaryKey({ columns: [t.requesterId, t.addresseeId] }), index("friendships_addressee_idx").on(t.addresseeId)],
+);
+
 export const lists = sqliteTable(
   "lists",
   {

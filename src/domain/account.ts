@@ -1,8 +1,9 @@
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import type { DbLike } from "@/db";
 import {
   bookNotes,
+  friendships,
   listShares,
   account,
   copies,
@@ -123,6 +124,7 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.delete(copies).where(eq(copies.userId, userId));
   await db.update(locations).set({ parentId: null }).where(eq(locations.userId, userId));
   await db.delete(locations).where(eq(locations.userId, userId));
+  await db.delete(friendships).where(or(eq(friendships.requesterId, userId), eq(friendships.addresseeId, userId)));
   // People this reader invited keep their accounts; they just no longer point here.
   await db.update(user).set({ invitedBy: null }).where(eq(user.invitedBy, userId));
   await db.delete(session).where(eq(session.userId, userId));

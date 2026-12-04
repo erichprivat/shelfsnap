@@ -2,6 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { user } from "@/db/schema";
 import { notFound } from "./errors";
+import { befriend } from "./friends";
 import { plateOf, readerName, type Plate } from "./profile";
 
 /**
@@ -73,6 +74,8 @@ export async function acceptInvite(db: DbLike, userId: string, invite: Pick<Pers
   if (me.invitedBy) return me.invitedBy === invite.inviterId ? "accepted" : "existing";
   if (now.getTime() - me.createdAt.getTime() > ACCEPT_WITHIN_MS) return "existing";
   await db.update(user).set({ invitedBy: invite.inviterId }).where(and(eq(user.id, userId), isNull(user.invitedBy)));
+  // Joining through someone's link makes you friends.
+  await befriend(db, invite.inviterId, userId, now);
   return "accepted";
 }
 

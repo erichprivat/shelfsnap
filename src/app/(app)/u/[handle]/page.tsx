@@ -6,6 +6,9 @@ import { db } from "@/db";
 import { user as userTable } from "@/db/schema";
 import { DomainError } from "@/domain/errors";
 import { profileByHandle } from "@/domain/profile";
+import { readingOf, relationTo } from "@/domain/friends";
+import { FriendButton } from "@/components/friend-button";
+import { formatDate } from "@/lib/labels";
 import { BadgeArt } from "@/components/badge-art";
 import { BookplateCard } from "@/components/reader-plate";
 import { LinkButton } from "@/components/ui";
@@ -25,6 +28,9 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
   });
   const me = await db.query.user.findFirst({ where: eq(userTable.id, session.id), columns: { handle: true } });
   const mine = me?.handle === p.handle;
+  const relation = await relationTo(db, session.id, p.userId);
+  // What they're reading is for their friends (and themselves) only.
+  const reading = relation === "friends" || mine ? await readingOf(db, p.userId) : null;
   return (
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-8 border-b border-rule pb-10 sm:flex-row sm:items-center">
@@ -43,18 +49,55 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
               ))}
             </ul>
           )}
+          {!mine && <FriendButton otherId={p.userId} relation={relation} name={p.name} />}
           {mine && (
             <div className="flex flex-wrap gap-2">
               <LinkButton href="/profile" variant="line" size="sm">
                 Edit your bookplate
               </LinkButton>
-              <LinkButton href="/invite" variant="line" size="sm">
-                Invite friends
+              <LinkButton href="/friends" variant="line" size="sm">
+                Friends
               </LinkButton>
             </div>
           )}
         </div>
       </section>
+
+      {reading && (reading.now.length > 0 || reading.finished.length > 0) && (
+        <section className="grid gap-8 sm:grid-cols-2">
+          <div className="flex flex-col gap-3">
+            <h2 className="border-b border-rule pb-2 font-serif text-2xl">Reading now</h2>
+            {reading.now.length === 0 ? (
+              <p className="text-[15px] text-ink-3">Between books.</p>
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {reading.now.map((b) => (
+                  <li key={b.workId}>
+                    <Link href={`/book/${b.workId}`} className="font-serif text-[17px] hover:underline">
+                      {b.title}
+                    </Link>
+                    {b.author && <span className="text-sm text-ink-3"> · {b.author}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="flex flex-col gap-3">
+            <h2 className="border-b border-rule pb-2 font-serif text-2xl">Just finished</h2>
+            <ul className="flex flex-col gap-1.5">
+              {reading.finished.map((b) => (
+                <li key={b.workId}>
+                  <Link href={`/book/${b.workId}`} className="font-serif text-[17px] hover:underline">
+                    {b.title}
+                  </Link>
+                  <span className="text-sm text-ink-3"> · {formatDate(b.finishedAt, { year: false })}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {mine && <p className="text-sm text-ink-3 sm:col-span-2">Only your friends see these two.</p>}
+        </section>
+      )}
 
       <section className="flex flex-col gap-4">
         <h2 className="border-b border-rule pb-2 font-serif text-2xl">Badges</h2>
@@ -73,7 +116,7 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
         )}
         {mine && (
           <p className="text-sm text-ink-3">
-            Others see your bookplate and badges, never your library.{" "}
+            Everyone sees your bookplate and badges; friends also see what you&apos;re reading. Never your library.{" "}
             <Link href="/badges" className="underline underline-offset-4 hover:text-ink">
               All your badges
             </Link>
