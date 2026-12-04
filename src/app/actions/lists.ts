@@ -2,12 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { addToList, createList, deleteList, moveInList, removeFromList, shareList, unshareList, updateList } from "@/domain/lists";
+import { addToList, clearListGoal, createList, deleteList, moveInList, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
 
 const touched = (id?: string) => {
   revalidatePath("/lists");
+  revalidatePath("/home");
   if (id) revalidatePath(`/lists/${id}`);
 };
 
@@ -75,6 +76,23 @@ export async function unshareListAction(id: string) {
   const user = await requireUser();
   return run(async () => {
     await unshareList(db, user.id, id);
+    touched(id);
+  });
+}
+
+export async function setListGoalAction(id: string, goal: { target: number | null; dueOn: string | null }) {
+  const user = await requireUser();
+  return run(async () => {
+    const target = goal.target === null || goal.target === undefined ? null : Number(goal.target);
+    await setListGoal(db, user.id, id, { target, dueOn: goal.dueOn || null });
+    touched(id);
+  });
+}
+
+export async function clearListGoalAction(id: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await clearListGoal(db, user.id, id);
     touched(id);
   });
 }

@@ -1,13 +1,14 @@
-import { and, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Db } from "@/db";
-import { readThroughs, works } from "@/db/schema";
+import { lists, readThroughs, works } from "@/db/schema";
 import { category } from "./bingo-categories";
 import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard } from "./challenges";
 import { libraryItems, type LibraryItem } from "./library";
+import { listBooks, listGoal, listProgress } from "./lists";
 
 /** One thing on Home that wants the reader's attention, with where to go about it. */
 export type NeedsYou = {
-  kind: "overdue" | "due" | "rate" | "bingo" | "unshelved" | "behind";
+  kind: "overdue" | "due" | "list" | "rate" | "bingo" | "unshelved" | "behind";
   title: string;
   body: string;
   href: string;
@@ -29,6 +30,9 @@ export type Home = {
 export const MAX_NEEDS = 3;
 const RECENT_FINISH_DAYS = 30;
 const DUE_SOON_DAYS = 3;
+const LIST_SOON_DAYS = 7;
+const LIST_GRACE_DAYS = 7;
+const daysBefore = (today: string, days: number) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 const book = (i: LibraryItem): HomeBook => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, coverUrl: i.coverUrl });
 const weekday = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
@@ -73,6 +77,32 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
       href: `/book/${item.workId}#copies`,
       cta: "Ask for it back",
     });
+  }
+
+  // A reading list whose deadline is within a week (or just passed) with books still to read.
+  const weekOut = new Date(Date.parse(`${today}T00:00:00Z`) + LIST_SOON_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const dueLists = await db.query.lists.findMany({
+    where: and(eq(lists.userId, userId), eq(lists.hasGoal, true), isNotNull(lists.dueOn), lte(lists.dueOn, weekOut), gte(lists.dueOn, daysBefore(today, LIST_GRACE_DAYS))),
+    with: { items: { columns: { workId: true } } },
+  });
+  if (dueLists.length) {
+    const ids = dueLists.flatMap((l) => l.items.map((i) => i.workId));
+    const states = await listBooks(db, userId, ids);
+    const pending = dueLists
+      .map((l) => ({ l, goal: listGoal(l, listProgress(l.items.map((i) => i.workId), states), today)! }))
+      .filter((x) => x.goal.left > 0)
+      .sort((a, b) => a.l.dueOn!.localeCompare(b.l.dueOn!));
+    const first = pending[0];
+    if (first) {
+      const late = first.goal.status === "overdue";
+      needs.push({
+        kind: "list",
+        title: late ? `${first.l.name} was due ${shortDate(first.l.dueOn!)}` : `${first.l.name} is due ${first.l.dueOn === today ? "today" : `on ${weekday(first.l.dueOn!)}`}`,
+        body: `${first.goal.left} ${first.goal.left === 1 ? "book" : "books"} to go. ${late ? "Move the deadline, or keep going." : "Nearly there."}`,
+        href: `/lists/${first.l.id}`,
+        cta: "Open the list",
+      });
+    }
   }
 
   // A book finished recently and not rated yet: the moment to say how it was.

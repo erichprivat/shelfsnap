@@ -8,6 +8,7 @@ import { createChallenge } from "./challenges";
 import { addCopy, lendCopy } from "./copies";
 import { homeFor, MAX_NEEDS } from "./home";
 import { createLocation } from "./locations";
+import { addToList, createList, setListGoal } from "./lists";
 import { setStatus, updateReadThrough, readThroughsFor } from "./reading";
 
 let db: TestDb;
@@ -81,6 +82,22 @@ describe("Home", () => {
     });
     await lend("Today Book", "Ed", today);
     expect((await homeFor(db, me, today)).needs[0]).toMatchObject({ title: "Today Book is due back today" });
+  });
+
+  it("nudges about a reading list due within a week, until it's done", async () => {
+    const l = await createList(db, me, { name: "Summer list" });
+    const a = await addBook(db, "Mothwing", "Ada Quill");
+    const b = await addBook(db, "Lantern Harbour", "Bo Ferren");
+    for (const w of [a, b]) await addToList(db, me, l.id, w.workId);
+    await setListGoal(db, me, l.id, { target: null, dueOn: "2027-06-30" }, today);
+    expect((await homeFor(db, me, today)).needs.map((n) => n.kind)).not.toContain("list");
+    await setListGoal(db, me, l.id, { target: null, dueOn: "2027-06-18" }, today);
+    expect((await homeFor(db, me, today)).needs).toContainEqual(
+      expect.objectContaining({ kind: "list", title: "Summer list is due on Friday", body: "2 books to go. Nearly there.", href: `/lists/${l.id}` }),
+    );
+    await setStatus(db, me, a.workId, "read", { date: today, now });
+    await setStatus(db, me, b.workId, "read", { date: today, now });
+    expect((await homeFor(db, me, today)).needs.map((n) => n.kind)).not.toContain("list");
   });
 
   it("stops asking for a rating once there is one", async () => {

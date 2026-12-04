@@ -250,6 +250,10 @@ export const lists = sqliteTable(
     name: text("name").notNull(),
     description: text("description"),
     shareSlug: text("share_slug").unique(),
+    // An optional goal: read this many of the list's books (null: all of them), by this day (null: no deadline).
+    goalTarget: integer("goal_target"),
+    dueOn: text("due_on"),
+    hasGoal: integer("has_goal", { mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

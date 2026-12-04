@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/db";
-import { listBooks, listProgress, listsFor } from "@/domain/lists";
+import { todayUtc } from "@/domain/dates";
+import { listBooks, listGoal, listProgress, listsFor, type ListGoal } from "@/domain/lists";
+import { formatDate } from "@/lib/labels";
 import { Cover } from "@/components/cover";
 import { PageHead, ProgressBar } from "@/components/ui";
 import { plural } from "@/lib/labels";
@@ -14,6 +16,8 @@ export default async function ListsPage() {
   const user = await requireUser();
   const lists = await listsFor(db, user.id);
   const books = await listBooks(db, user.id, [...new Set(lists.flatMap((l) => l.items.map((it) => it.workId)))]);
+  const progressOf = (l: (typeof lists)[number]) => listProgress(l.items.map((it) => it.workId), books);
+  const today = todayUtc();
   return (
     <div className="flex flex-col gap-10">
       <PageHead eyebrow="Lists" title="Lists" actions={<NewList />}>
@@ -34,7 +38,7 @@ export default async function ListsPage() {
                   ))}
                   {l.items.length === 0 && <span className="pb-3 text-sm text-ink-3">Empty</span>}
                 </div>
-                <ListCaption name={l.name} shared={Boolean(l.shareSlug)} progress={listProgress(l.items.map((it) => it.workId), books)} />
+                <ListCaption name={l.name} shared={Boolean(l.shareSlug)} progress={progressOf(l)} goal={listGoal(l, progressOf(l), today)} />
               </Link>
             </li>
           ))}
@@ -44,7 +48,7 @@ export default async function ListsPage() {
   );
 }
 
-function ListCaption({ name, shared, progress: p }: { name: string; shared: boolean; progress: ReturnType<typeof listProgress> }) {
+function ListCaption({ name, shared, progress: p, goal }: { name: string; shared: boolean; progress: ReturnType<typeof listProgress>; goal: ListGoal | null }) {
   return (
     <div className="flex flex-col gap-1.5">
       <span className="font-serif text-xl group-hover:underline">{name}</span>
@@ -53,7 +57,13 @@ function ListCaption({ name, shared, progress: p }: { name: string; shared: bool
         {p.reading > 0 && ` · ${p.reading} reading`}
         {shared && " · shared"}
       </span>
-      {p.total > 0 && <ProgressBar done={p.read} goal={p.total} className="h-1" />}
+      {goal && goal.status !== "done" && (
+        <span className={`text-sm ${goal.status === "overdue" ? "text-accent" : "text-ink-2"}`}>
+          {goal.target < p.total ? `Goal: ${goal.target}` : "Goal: all"}
+          {goal.dueOn ? ` by ${formatDate(goal.dueOn, { year: false })}` : ""} · {goal.left} to go
+        </span>
+      )}
+      {p.total > 0 && <ProgressBar done={goal ? goal.done : p.read} goal={goal ? goal.target : p.total} className="h-1" />}
     </div>
   );
 }
