@@ -7,6 +7,7 @@ import { cardSize } from "@/domain/bingo-categories";
 import { BADGE_BY_ID } from "@/domain/badges";
 import { bingoBoard, membersWithProgress, themeBoard, visibleChallenge } from "@/domain/challenges";
 import { BadgeArt } from "@/components/badge-art";
+import { ReaderPlate } from "@/components/reader-plate";
 import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
 import { requireUser } from "@/server/auth";
@@ -93,7 +94,14 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
             {members.map((m, i) => (
               <li key={m.userId} className="flex items-center gap-4 border-b border-rule py-3">
                 <span className="num w-5 text-sm text-ink-3">{i + 1}</span>
-                <span className={`w-24 shrink-0 truncate ${m.userId === user.id ? "font-medium" : ""}`}>{m.userId === user.id ? "You" : m.name}</span>
+                <ReaderPlate plate={m.plate} size={24} />
+                {m.handle && m.userId !== user.id ? (
+                  <Link href={`/u/${m.handle}`} className="w-24 shrink-0 truncate hover:underline">
+                    {m.name}
+                  </Link>
+                ) : (
+                  <span className={`w-24 shrink-0 truncate ${m.userId === user.id ? "font-medium" : ""}`}>{m.userId === user.id ? "You" : m.name}</span>
+                )}
                 <div className="flex-1">
                   <ProgressBar done={m.progress.done} goal={m.progress.goal} />
                 </div>

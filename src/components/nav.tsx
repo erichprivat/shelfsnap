@@ -3,6 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Wordmark } from "./logo";
+import { ReaderPlate } from "./reader-plate";
+import type { Plate } from "@/lib/plates";
+
+export type Self = { email: string; name: string; handle: string | null; plate: Plate | null };
 
 import { HOME } from "@/lib/next-path";
 
@@ -24,7 +28,7 @@ const ADD = [
 const under = (path: string, href: string) => path === href || path.startsWith(href + "/");
 const isActive = (path: string, l: NavItem) => under(path, l.href) || (l.also ?? []).some((h) => under(path, h));
 
-export function SideNav({ email, signOut }: { email: string; signOut: () => Promise<void> }) {
+export function SideNav({ self, signOut }: { self: Self; signOut: () => Promise<void> }) {
   const path = usePathname();
   const item = (l: NavItem) => (
     <Link
@@ -45,8 +49,15 @@ export function SideNav({ email, signOut }: { email: string; signOut: () => Prom
       <span className="label mt-10 mb-2">Add books</span>
       <nav className="flex flex-col gap-0.5">{ADD.map(item)}</nav>
       <div className="mt-auto flex flex-col gap-1 border-t border-rule pt-5 text-[13px]">
-        <Link href="/account" className="truncate text-ink-3 hover:text-ink" title={`${email} · account settings`}>
-          {email}
+        <Link href={self.handle ? `/u/${self.handle}` : "/profile"} className="mb-2 flex items-center gap-2.5 text-ink-2 hover:text-ink" title="Your bookplate">
+          {self.plate && <ReaderPlate plate={self.plate} size={28} />}
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate text-[14px] text-ink">{self.handle ? self.name : "Make your bookplate"}</span>
+            {self.handle && <span className="truncate text-[12px] text-ink-3">@{self.handle}</span>}
+          </span>
+        </Link>
+        <Link href="/account" className="truncate text-ink-3 hover:text-ink" title={`${self.email} · account settings`}>
+          Account
         </Link>
         <Link href={`/feedback?from=${encodeURIComponent(path)}`} className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           Send feedback
@@ -59,7 +70,7 @@ export function SideNav({ email, signOut }: { email: string; signOut: () => Prom
   );
 }
 
-export function MobileNav({ email }: { email: string }) {
+export function MobileNav({ self }: { self: Self }) {
   const path = usePathname();
   const tab = (l: NavItem) => (
     <Link
@@ -82,13 +93,12 @@ export function MobileNav({ email }: { email: string }) {
           <Link href="/add" className="text-sm text-ink-2">
             Find a book
           </Link>
-          <Link
-            href="/account"
-            aria-label="Account"
-            aria-current={under(path, "/account") ? "page" : undefined}
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-rule-strong font-serif text-sm text-ink-2 uppercase aria-[current=page]:border-ink aria-[current=page]:text-ink"
-          >
-            {email.slice(0, 1)}
+          <Link href="/account" aria-label="Account" aria-current={under(path, "/account") ? "page" : undefined} className="flex items-center">
+            {self.plate ? (
+              <ReaderPlate plate={self.plate} size={26} title="Account" />
+            ) : (
+              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-rule-strong font-serif text-sm text-ink-2 uppercase">{self.email.slice(0, 1)}</span>
+            )}
           </Link>
         </div>
       </header>

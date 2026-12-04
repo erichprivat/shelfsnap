@@ -6,7 +6,9 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { account, user as userTable } from "@/db/schema";
 import { libraryItems } from "@/domain/library";
-import { Button, PageHead } from "@/components/ui";
+import { Button, LinkButton, PageHead } from "@/components/ui";
+import { ReaderPlate } from "@/components/reader-plate";
+import { plateOf, readerName } from "@/domain/profile";
 import { plural } from "@/lib/labels";
 import { enabledSocialProviders, requireUser } from "@/server/auth";
 import { DeleteAccount } from "./delete-account";
@@ -33,10 +35,31 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
     : [];
   const connected = enabledSocialProviders.flatMap((provider) => linked.filter((a) => a.providerId === provider).map((a) => ({ provider, id: a.id })));
   const connectFailed = (await searchParams).connect === "failed";
-  const prefs = await db.query.user.findFirst({ where: eq(userTable.id, user.id), columns: { loanReminders: true } });
+  const prefs = await db.query.user.findFirst({ where: eq(userTable.id, user.id) });
   return (
     <div className="flex flex-col">
       <PageHead eyebrow="Account" title="Your account" />
+      <Row
+        title="Your bookplate"
+        aside={
+          <LinkButton href="/profile" variant="line">
+            {prefs?.handle ? "Edit" : "Make it"}
+          </LinkButton>
+        }
+      >
+        <div className="flex items-center gap-3">
+          {prefs && <ReaderPlate plate={plateOf(prefs)} size={40} />}
+          <div className="flex flex-col">
+            <span className="text-ink">{prefs?.handle ? readerName(prefs) : "Not made yet"}</span>
+            {prefs?.handle && (
+              <Link href={`/u/${prefs.handle}`} className="text-sm text-ink-3 hover:text-ink">
+                @{prefs.handle} · see your profile
+              </Link>
+            )}
+          </div>
+        </div>
+        <p>Your name, handle and stamp: how friends recognise you. Your library stays private.</p>
+      </Row>
       <Row
         title="Signed in"
         aside={
