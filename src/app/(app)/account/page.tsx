@@ -61,14 +61,19 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         <p>Your name, handle and stamp: how friends recognise you. Your library stays private.</p>
       </Row>
       <Row
-        title="Invite friends"
+        title="Friends"
         aside={
-          <LinkButton href="/invite" variant="line">
-            Your invite link
-          </LinkButton>
+          <div className="flex gap-2">
+            <LinkButton href="/friends" variant="line">
+              Friends
+            </LinkButton>
+            <LinkButton href="/invite" variant="line">
+              Invite link
+            </LinkButton>
+          </div>
         }
       >
-        <p>Your personal link lets friends join Readmoth, and shows them your bookplate.</p>
+        <p>Friends see what you&apos;re reading and have just finished. Your personal link lets new friends join Readmoth.</p>
       </Row>
       <Row
         title="Signed in"

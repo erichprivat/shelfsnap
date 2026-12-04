@@ -59,8 +59,8 @@ export function SideNav({ self, signOut }: { self: Self; signOut: () => Promise<
         <Link href="/account" className="truncate text-ink-3 hover:text-ink" title={`${self.email} · account settings`}>
           Account
         </Link>
-        <Link href="/invite" className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
-          Invite friends
+        <Link href="/friends" className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
+          Friends
         </Link>
         <Link href={`/feedback?from=${encodeURIComponent(path)}`} className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           Send feedback

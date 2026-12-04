@@ -23,7 +23,7 @@ export default async function InvitePage() {
   return (
     <div className="flex flex-col gap-10">
       <PageHead eyebrow="Friends" title="Invite friends">
-        Send your link to someone who&apos;d like Readmoth. It shows them your bookplate, and lets them make an account{signupsAreInviteOnly() ? " while the beta is invite-only" : ""}.
+        Send your link to someone who&apos;d like Readmoth. It shows them your bookplate and lets them make an account{signupsAreInviteOnly() ? " while the beta is invite-only" : ""}. Once they join, you&apos;re friends.
       </PageHead>
 
       <section className="flex max-w-xl flex-col gap-4">

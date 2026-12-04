@@ -119,6 +119,7 @@ export async function updateProfile(db: DbLike, userId: string, input: ProfileIn
 }
 
 export type PublicProfile = {
+  userId: string;
   name: string;
   handle: string;
   plate: Plate;
@@ -143,6 +144,7 @@ export async function profileByHandle(db: DbLike, raw: string): Promise<PublicPr
       return { id: b.id, tier: b.tier, tierName: TIERS[b.tier - 1]!.name, art: def.art, genre: def.genre };
     });
   return {
+    userId: u.id,
     name: readerName(u),
     handle: u.handle,
     plate: plateOf(u),

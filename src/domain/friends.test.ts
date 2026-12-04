@@ -1,0 +1,79 @@
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import { friendships } from "@/db/schema";
+import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
+import { deleteAccount } from "./account";
+import { friendsOverview, readingOf, relationTo, removeFriendship, respondToRequest, sendFriendRequest, sendFriendRequestByHandle } from "./friends";
+import { acceptInvite, inviteCodeOf, personalInvite } from "./personal-invites";
+import { updateProfile } from "./profile";
+import { setStatus } from "./reading";
+
+let db: TestDb;
+let ada: string;
+let bo: string;
+beforeEach(async () => {
+  db = await testDb();
+  ada = await makeUser(db, "Ada Quill");
+  bo = await makeUser(db, "Bo Ferren");
+});
+
+describe("friends", () => {
+  it("asks, accepts, and shows both sides", async () => {
+    expect(await relationTo(db, ada, bo)).toBe("none");
+    expect(await sendFriendRequest(db, ada, bo)).toBe("sent");
+    expect(await sendFriendRequest(db, ada, bo)).toBe("sent");
+    expect(await relationTo(db, ada, bo)).toBe("sent");
+    expect(await relationTo(db, bo, ada)).toBe("received");
+    expect((await friendsOverview(db, bo)).received.map((r) => r.name)).toEqual(["Ada Quill"]);
+    expect((await friendsOverview(db, ada)).sent.map((r) => r.name)).toEqual(["Bo Ferren"]);
+
+    await respondToRequest(db, bo, ada, true);
+    expect(await relationTo(db, ada, bo)).toBe("friends");
+    const overview = await friendsOverview(db, ada);
+    expect(overview.friends.map((f) => f.name)).toEqual(["Bo Ferren"]);
+    expect(overview.sent).toEqual([]);
+  });
+
+  it("makes two requests to each other a friendship, and lets either side decline or leave", async () => {
+    await sendFriendRequest(db, ada, bo);
+    expect(await sendFriendRequest(db, bo, ada)).toBe("friends");
+    await removeFriendship(db, bo, ada);
+    expect(await relationTo(db, ada, bo)).toBe("none");
+    await sendFriendRequest(db, ada, bo);
+    await respondToRequest(db, bo, ada, false);
+    expect(await relationTo(db, ada, bo)).toBe("none");
+    await expect(respondToRequest(db, bo, ada, true)).rejects.toThrow(/not found/i);
+    await expect(sendFriendRequest(db, ada, ada)).rejects.toThrow(/That's you/);
+  });
+
+  it("finds a reader by handle", async () => {
+    await updateProfile(db, bo, { name: "Bo Ferren", handle: "bo_f", emblem: "key", colour: "navy" });
+    expect(await sendFriendRequestByHandle(db, ada, "@BO_F")).toEqual({ id: bo, relation: "sent" });
+    await expect(sendFriendRequestByHandle(db, ada, "@nobody")).rejects.toThrow(/not found/i);
+  });
+
+  it("makes an inviter and the reader they brought in friends", async () => {
+    const cy = await makeUser(db, "Cy");
+    await acceptInvite(db, cy, (await personalInvite(db, await inviteCodeOf(db, ada)))!);
+    expect(await relationTo(db, ada, cy)).toBe("friends");
+  });
+
+  it("shares what a friend is reading and just finished", async () => {
+    const now = new Date("2026-12-04T12:00:00Z");
+    const a = await addBook(db, "Mothwing", "Ada Quill");
+    const b = await addBook(db, "Lantern Harbour", "Bo Ferren");
+    await setStatus(db, ada, a.workId, "reading", { date: "2026-12-01", now });
+    await setStatus(db, ada, b.workId, "read", { date: "2026-11-20", now });
+    expect(await readingOf(db, ada)).toEqual({
+      now: [{ workId: a.workId, title: "Mothwing", author: "Ada Quill" }],
+      finished: [{ workId: b.workId, title: "Lantern Harbour", author: "Bo Ferren", finishedAt: "2026-11-20" }],
+    });
+  });
+
+  it("goes when an account is deleted", async () => {
+    await sendFriendRequest(db, ada, bo);
+    await respondToRequest(db, bo, ada, true);
+    await deleteAccount(db, ada);
+    expect(await db.select().from(friendships).where(eq(friendships.addresseeId, bo))).toEqual([]);
+  });
+});
