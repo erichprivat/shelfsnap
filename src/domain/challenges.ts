@@ -6,6 +6,7 @@ import {
   challenges,
   copies,
   editions,
+  genreTags,
   readingStatus,
   readThroughs,
   user,
@@ -26,7 +27,7 @@ import {
   type BookFacts,
   type ThemeId,
 } from "./bingo-categories";
-import { BADGE_BY_ID, badgeMatches, monthlyFor } from "./badges";
+import { BADGE_BY_ID, badgeMatches, monthlyFor, setGenreTag } from "./badges";
 import { parseDate, todayUtc } from "./dates";
 import { plateOf, shortName, type Plate } from "./profile";
 import { getStatus, setStatus, startReread } from "./reading";
@@ -239,12 +240,10 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
   }
   const allWorks = [...new Set([...finished.values()].flatMap((m) => [...m.keys()]))];
   if (c.kind === "theme") {
-    const [fits, picks] = await Promise.all([worksFitting(db, c, allWorks), squaresFor(db, c.id, userIds)]);
+    const counts = await themeCounter(db, c, userIds, allWorks);
     for (const id of userIds) {
-      const mine = finished.get(id) ?? new Map<string, string>();
-      const counted = new Set([...mine.keys()].filter((w) => fits.has(w)));
-      for (const p of picks) if (p.userId === id && mine.has(p.workId)) counted.add(p.workId);
-      out.set(id, { done: Math.min(counted.size, c.target ?? 0), goal: c.target ?? 0, lines: 0 });
+      const counted = [...(finished.get(id)?.keys() ?? [])].filter((w) => counts(id, w));
+      out.set(id, { done: Math.min(counted.length, c.target ?? 0), goal: c.target ?? 0, lines: 0 });
     }
     return out;
   }
@@ -514,8 +513,7 @@ export async function bookInChallenges(db: DbLike, userId: string, workId: strin
       notes.push({ kind: "counts", challengeId: c.id, title: c.title });
     }
     if (book.finished && c.kind === "theme" && c.theme) {
-      const picked = (await squaresFor(db, c.id, [userId])).some((s) => s.workId === workId);
-      if (picked || (await worksFitting(db, c, [workId])).has(workId)) notes.push({ kind: "counts", challengeId: c.id, title: c.title });
+      if ((await themeCounter(db, c, [userId], [workId]))(userId, workId)) notes.push({ kind: "counts", challengeId: c.id, title: c.title });
     }
     if (c.kind === "bingo" && c.card) {
       const squares = await squaresFor(db, c.id, [userId]);
@@ -568,6 +566,29 @@ async function worksFitting(db: DbLike, c: Challenge, workIds: string[]) {
   );
 }
 
+/**
+ * Whether a book counts toward a monthly challenge for a reader: their own say on the book's genre
+ * (from the book page or "It fits") wins; otherwise its details decide. Books counted with "It fits"
+ * before genres could be set keep counting.
+ */
+async function themeCounter(db: DbLike, c: Challenge, userIds: string[], workIds: string[]) {
+  const badge = themeBadge(c);
+  const [fits, picks, tags] = await Promise.all([
+    worksFitting(db, c, workIds),
+    squaresFor(db, c.id, userIds),
+    userIds.length && workIds.length
+      ? db
+          .select()
+          .from(genreTags)
+          .where(and(inArray(genreTags.userId, userIds), inArray(genreTags.workId, workIds), eq(genreTags.badgeId, badge.id)))
+      : Promise.resolve([] as (typeof genreTags.$inferSelect)[]),
+  ]);
+  const tagOf = new Map(tags.map((t) => [`${t.userId}:${t.workId}`, t.fits]));
+  const picked = new Set(picks.map((p) => `${p.userId}:${p.workId}`));
+  const counts = (userId: string, workId: string) => tagOf.get(`${userId}:${workId}`) ?? (fits.has(workId) || picked.has(`${userId}:${workId}`));
+  return Object.assign(counts, { auto: (workId: string) => fits.has(workId) });
+}
+
 export type ThemeBook = { workId: string; title: string; author: string | null; coverUrl: string | null };
 
 export type ThemeBoard = {
@@ -582,8 +603,7 @@ export type ThemeBoard = {
 export async function themeBoard(db: DbLike, userId: string, c: Challenge): Promise<ThemeBoard> {
   themeBadge(c);
   const finishedIds = [...((await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.keys() ?? [])];
-  const [picks, ownedRows, statuses] = await Promise.all([
-    squaresFor(db, c.id, [userId]),
+  const [ownedRows, statuses] = await Promise.all([
     db.selectDistinct({ workId: editions.workId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(copies.userId, userId)),
     db.select({ workId: readingStatus.workId, status: readingStatus.status }).from(readingStatus).where(eq(readingStatus.userId, userId)),
   ]);
@@ -592,9 +612,9 @@ export async function themeBoard(db: DbLike, userId: string, c: Challenge): Prom
   const unread = [...new Set([...ownedRows.map((r) => r.workId), ...statuses.filter((s) => s.status === "want_to_read" || s.status === "reading" || s.status === "paused").map((s) => s.workId)])].filter(
     (w) => !done.has(w) && !finishedSet.has(w),
   );
-  const fits = await worksFitting(db, c, [...finishedIds, ...unread]);
-  const picked = new Set(picks.map((p) => p.workId));
-  const ids = [...new Set([...finishedIds, ...unread.filter((w) => fits.has(w))])];
+  const counts = await themeCounter(db, c, [userId], [...finishedIds, ...unread]);
+  const fits = (w: string) => counts(userId, w);
+  const ids = [...new Set([...finishedIds, ...unread.filter(fits)])];
   const ws = ids.length ? await db.query.works.findMany({ where: inArray(works.id, ids), with: { editions: true } }) : [];
   const info = new Map(
     ws.map((w) => [
@@ -605,11 +625,11 @@ export async function themeBoard(db: DbLike, userId: string, c: Challenge): Prom
   const byTitle = (a: ThemeBook, b: ThemeBook) => a.title.localeCompare(b.title);
   return {
     counted: finishedIds
-      .filter((w) => info.has(w) && (fits.has(w) || picked.has(w)))
-      .map((w) => ({ ...info.get(w)!, byReader: !fits.has(w) }))
+      .filter((w) => info.has(w) && fits(w))
+      .map((w) => ({ ...info.get(w)!, byReader: !counts.auto(w) }))
       .sort(byTitle),
-    others: finishedIds.filter((w) => info.has(w) && !fits.has(w) && !picked.has(w)).map((w) => info.get(w)!).sort(byTitle),
-    suggestions: unread.filter((w) => fits.has(w) && info.has(w)).map((w) => info.get(w)!).sort(byTitle).slice(0, 8),
+    others: finishedIds.filter((w) => info.has(w) && !fits(w)).map((w) => info.get(w)!).sort(byTitle),
+    suggestions: unread.filter((w) => fits(w) && info.has(w)).map((w) => info.get(w)!).sort(byTitle).slice(0, 8),
   };
 }
 
@@ -617,17 +637,14 @@ export async function themeBoard(db: DbLike, userId: string, c: Challenge): Prom
 export async function countForTheme(db: DbLike, userId: string, challengeId: string, workId: string, fits: boolean) {
   const { challenge: c, member } = await visibleChallenge(db, userId, challengeId);
   if (!member) throw invalid("Join the challenge first");
-  themeBadge(c);
-  const mine = and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId));
-  if (!fits) {
-    await db.delete(bingoSquares).where(and(mine, eq(bingoSquares.workId, workId)));
-    return;
-  }
-  if (!(await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.has(workId)) throw invalid("Only books finished this month can count");
-  const existing = await db.select().from(bingoSquares).where(mine);
-  if (existing.some((p) => p.workId === workId)) return;
-  const square = existing.reduce((m, p) => Math.max(m, p.square + 1), 0);
-  await db.insert(bingoSquares).values({ challengeId: c.id, userId, square, workId });
+  const badge = themeBadge(c);
+  if (fits && !(await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.has(workId)) throw invalid("Only books finished this month can count");
+  // "It fits" and "Doesn't fit" are the reader's say on the book's genre, the same as on the book
+  // page, so the badge follows too. Saying what the details already say clears the override.
+  const auto = (await worksFitting(db, c, [workId])).has(workId);
+  await setGenreTag(db, userId, workId, badge.id, fits === auto ? null : fits);
+  // Counts made before genres could be set are folded into the genre.
+  await db.delete(bingoSquares).where(and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId), eq(bingoSquares.workId, workId)));
 }
 
 // ─── Featured challenges ─────────────────────────────────────────────────────

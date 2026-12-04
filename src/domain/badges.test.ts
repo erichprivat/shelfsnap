@@ -129,3 +129,30 @@ describe("the reader's say on a book's genres", () => {
     await expect(setGenreTag(db, me, thin.workId, "dragons", true)).rejects.toThrow(/badge genre/);
   });
 });
+
+describe("your genres and the monthly challenge", () => {
+  it("counts a book you marked as the month's genre, drops one you said doesn't fit, and moves the badge with it", async () => {
+    await ensureFeaturedChallenges(db, "2026-04-02");
+    const april = (await featuredFor(db, me, "2026-04-02")).find((c) => c.kind === "theme")!;
+    await joinFeatured(db, me, april.id);
+    const progress = async () => (await challengesFor(db, me)).find((c) => c.id === april.id)!.progress.done;
+
+    const thin = await upsertBook(db, book("A quiet novel", "X"));
+    await read(thin.workId, "2026-04-10");
+    expect(await progress()).toBe(0);
+    await setGenreTag(db, me, thin.workId, "noir", true);
+    expect(await progress()).toBe(1);
+
+    const tagged = await crime("Case in April");
+    await read(tagged.workId, "2026-04-11");
+    expect(await progress()).toBe(2);
+    // "Doesn't fit" from the challenge page: the details said crime, the reader says no.
+    await countForTheme(db, me, april.id, tagged.workId, false);
+    expect(await progress()).toBe(1);
+    expect((await badgesFor(db, me)).find((b) => b.id === "noir")!.count).toBe(1);
+    // And "It fits" there is the same as marking it on the book page.
+    await countForTheme(db, me, april.id, tagged.workId, true);
+    expect((await genresOfBook(db, me, tagged.workId)).find((g) => g.id === "noir")).toMatchObject({ tag: null, counts: true });
+    expect(await progress()).toBe(2);
+  });
+});

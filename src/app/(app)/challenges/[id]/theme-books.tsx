@@ -41,7 +41,14 @@ export function ThemeBooks({ challengeId, board, reads, member }: { challengeId:
                     Don&apos;t count
                   </button>
                 ) : (
-                  <span className="shrink-0 text-[13px] text-moss">Counts</span>
+                  <span className="flex shrink-0 items-baseline gap-3">
+                    <span className="text-[13px] text-moss">Counts</span>
+                    {member && (
+                      <button disabled={pending} onClick={() => toggle(b.workId, false)} className="text-[12px] text-ink-3 hover:text-accent">
+                        Doesn&apos;t fit
+                      </button>
+                    )}
+                  </span>
                 )}
               </Row>
             ))}
@@ -50,7 +57,7 @@ export function ThemeBooks({ challengeId, board, reads, member }: { challengeId:
         {member && board.others.length > 0 && (
           <div className="mt-4 flex flex-col gap-2">
             <span className="label">Also finished this month</span>
-            <p className="text-sm text-ink-3">If one of these fits but its details don&apos;t say so, count it yourself.</p>
+            <p className="text-sm text-ink-3">If one of these fits but its details don&apos;t say so, count it yourself. It counts toward the badge too.</p>
             <ul className="flex flex-col">
               {board.others.map((b) => (
                 <Row key={b.workId} b={b}>
