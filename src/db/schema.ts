@@ -34,6 +34,8 @@ export const user = sqliteTable("user", {
   image: text("image"),
   favoriteGenres: text("favorite_genres", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
   onboardedAt: integer("onboarded_at", { mode: "timestamp_ms" }),
+  // Email the reader when a book they lent is due back.
+  loanReminders: integer("loan_reminders", { mode: "boolean" }).notNull().default(true),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -175,6 +177,8 @@ export const copies = sqliteTable(
     lentTo: text("lent_to"),
     lentAt: text("lent_at"),
     dueBackAt: text("due_back_at"),
+    // The due date a reminder email went out for; a new due date gets a new reminder.
+    remindedFor: text("reminded_for"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

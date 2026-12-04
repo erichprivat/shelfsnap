@@ -71,6 +71,13 @@
       "when": 1796371293670,
       "tag": "0009_list_shares",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796371556304,
+      "tag": "0010_loan_reminders",
+      "breakpoints": true
     }
   ]
 }
