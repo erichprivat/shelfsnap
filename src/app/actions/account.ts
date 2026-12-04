@@ -19,8 +19,8 @@ import { enrichLibraryBooks } from "@/server/services";
 import { deleteUploads } from "@/server/services";
 import { headers } from "next/headers";
 import { finishGuide } from "@/domain/onboarding";
-import { HOME, inviteCodeFromPath, safeNext } from "@/lib/next-path";
-import { inviteAdmits } from "@/domain/challenges";
+import { HOME, safeNext } from "@/lib/next-path";
+import { invitePathAdmits, isInvitePath } from "@/server/invites";
 import { INVITE_COOKIE } from "@/server/access";
 import { cookies } from "next/headers";
 
@@ -29,7 +29,7 @@ export async function sendMagicLinkAction(_: unknown, form: FormData) {
   const next = safeNext(form.get("next"));
   const result = await run(async () => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid("Enter a valid email address");
-    const invited = await inviteAdmits(db, inviteCodeFromPath(next));
+    const invited = await invitePathAdmits(next);
     if (!canSignUp(email, invited) && !(await db.query.user.findFirst({ where: eq(userTable.email, email), columns: { id: true } }))) {
       throw new DomainError("forbidden", "Readmoth is invite-only during the beta. If you were invited, use the address the invite went to.");
     }
@@ -92,9 +92,9 @@ export async function deleteAccountAction(_: unknown, form: FormData) {
 
 /** Before a Google or Apple sign-in from an invite, so a brand-new account is let in on the way back. */
 export async function rememberInviteAction(next: string) {
-  const code = inviteCodeFromPath(next);
-  if (!code || !(await inviteAdmits(db, code))) return;
-  (await cookies()).set(INVITE_COOKIE, code, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30, path: "/" });
+  const path = safeNext(next, "");
+  if (!isInvitePath(path) || !(await invitePathAdmits(path))) return;
+  (await cookies()).set(INVITE_COOKIE, path, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30, path: "/" });
 }
 
 export async function setLoanRemindersAction(on: boolean) {

@@ -44,9 +44,14 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
             </ul>
           )}
           {mine && (
-            <LinkButton href="/profile" variant="line" size="sm" className="self-start">
-              Edit your bookplate
-            </LinkButton>
+            <div className="flex flex-wrap gap-2">
+              <LinkButton href="/profile" variant="line" size="sm">
+                Edit your bookplate
+              </LinkButton>
+              <LinkButton href="/invite" variant="line" size="sm">
+                Invite friends
+              </LinkButton>
+            </div>
           )}
         </div>
       </section>

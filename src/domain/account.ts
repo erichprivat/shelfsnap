@@ -123,6 +123,8 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.delete(copies).where(eq(copies.userId, userId));
   await db.update(locations).set({ parentId: null }).where(eq(locations.userId, userId));
   await db.delete(locations).where(eq(locations.userId, userId));
+  // People this reader invited keep their accounts; they just no longer point here.
+  await db.update(user).set({ invitedBy: null }).where(eq(user.invitedBy, userId));
   await db.delete(session).where(eq(session.userId, userId));
   await db.delete(account).where(eq(account.userId, userId));
   // Pending sign-in links keep the address inside a JSON value, keyed by token.

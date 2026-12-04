@@ -8,8 +8,7 @@ import { cache } from "react";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { canSignUp, INVITE_COOKIE } from "./access";
-import { inviteAdmits } from "@/domain/challenges";
-import { inviteCodeFromPath } from "@/lib/next-path";
+import { invitePathAdmits, isInvitePath } from "./invites";
 import { sendMagicLinkEmail } from "./email";
 
 export { canSignUp, isAdmin } from "./access";
@@ -27,10 +26,18 @@ export const enabledSocialProviders = Object.keys(socialProviders) as ("google" 
 
 type HookContext = { query?: Record<string, unknown>; getCookie?: (name: string) => string | null | undefined } | null | undefined;
 
-/** A new account made from a friend's challenge invite: the email link carries it, social sign-in a cookie. */
+/**
+ * A new account made from an invite (a friend's challenge, or a reader's personal link): the email
+ * link carries it, social sign-in a cookie holding the invite path.
+ */
 async function viaInvite(ctx: HookContext) {
-  const code = inviteCodeFromPath(ctx?.query?.newUserCallbackURL) ?? inviteCodeFromPath(ctx?.query?.callbackURL) ?? inviteCodeFromPath(`/join/${ctx?.getCookie?.(INVITE_COOKIE) ?? ""}`);
-  return code ? inviteAdmits(db, code) : false;
+  const cookie = ctx?.getCookie?.(INVITE_COOKIE) ?? "";
+  // Cookies set before personal links held a bare challenge code.
+  const fromCookie = cookie.startsWith("/") ? cookie : `/join/${cookie}`;
+  for (const path of [ctx?.query?.newUserCallbackURL, ctx?.query?.callbackURL, fromCookie]) {
+    if (isInvitePath(path)) return invitePathAdmits(path);
+  }
+  return false;
 }
 
 export const auth = betterAuth({

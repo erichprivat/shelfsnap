@@ -61,6 +61,16 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         <p>Your name, handle and stamp: how friends recognise you. Your library stays private.</p>
       </Row>
       <Row
+        title="Invite friends"
+        aside={
+          <LinkButton href="/invite" variant="line">
+            Your invite link
+          </LinkButton>
+        }
+      >
+        <p>Your personal link lets friends join Readmoth, and shows them your bookplate.</p>
+      </Row>
+      <Row
         title="Signed in"
         aside={
           <form action={signOutAction}>

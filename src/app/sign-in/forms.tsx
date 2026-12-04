@@ -38,7 +38,7 @@ export function SocialButtons({ providers, next = HOME }: { providers: ("google"
           onClick={async () => {
             setBusy(p);
             setError(null);
-            if (next.startsWith("/join/")) await rememberInviteAction(next);
+            if (next.startsWith("/join/") || next.startsWith("/i/")) await rememberInviteAction(next);
             const res = await authClient.signIn.social({ provider: p, callbackURL: next, newUserCallbackURL: next === HOME ? "/welcome" : next, errorCallbackURL: "/sign-in" });
             if (res.error) {
               setError("That didn't work. Try again, or use your email instead.");

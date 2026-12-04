@@ -11,6 +11,12 @@ export function safeNext(raw: unknown, fallback = HOME): string {
   return raw;
 }
 
+/** The code in a personal invite path like "/i/k3f9x2ab". */
+export function personalInviteFromPath(path: unknown): string | null {
+  if (typeof path !== "string") return null;
+  return /^\/i\/([a-z0-9]{6,16})\/?$/i.exec(path)?.[1]?.toLowerCase() ?? null;
+}
+
 /** The challenge code in an invite path like "/join/abc123", if that's where someone is headed. */
 export function inviteCodeFromPath(path: unknown): string | null {
   if (typeof path !== "string") return null;
