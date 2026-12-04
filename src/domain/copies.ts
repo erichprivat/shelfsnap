@@ -194,7 +194,7 @@ export async function lendCopy(
 
   const [row] = await db
     .update(copies)
-    .set({ lentTo: to, lentAt, dueBackAt })
+    .set({ lentTo: to, lentAt, dueBackAt, remindedFor: null })
     .where(eq(copies.id, copyId))
     .returning();
   return row!;
@@ -215,7 +215,7 @@ export async function returnCopy(db: DbLike, userId: string, copyId: string) {
   if (!copy.lentTo) return copy;
   const [row] = await db
     .update(copies)
-    .set({ lentTo: null, lentAt: null, dueBackAt: null })
+    .set({ lentTo: null, lentAt: null, dueBackAt: null, remindedFor: null })
     .where(eq(copies.id, copyId))
     .returning();
   return row!;

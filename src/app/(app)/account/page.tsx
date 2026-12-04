@@ -4,12 +4,13 @@ import type { ReactNode } from "react";
 import { signOutAction } from "@/app/actions/account";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { account } from "@/db/schema";
+import { account, user as userTable } from "@/db/schema";
 import { libraryItems } from "@/domain/library";
 import { Button, PageHead } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { enabledSocialProviders, requireUser } from "@/server/auth";
 import { DeleteAccount } from "./delete-account";
+import { LoanReminders } from "./loan-reminders";
 import { SignInMethods } from "./sign-in-methods";
 
 export const metadata: Metadata = { title: "Account" };
@@ -32,6 +33,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
     : [];
   const connected = enabledSocialProviders.flatMap((provider) => linked.filter((a) => a.providerId === provider).map((a) => ({ provider, id: a.id })));
   const connectFailed = (await searchParams).connect === "failed";
+  const prefs = await db.query.user.findFirst({ where: eq(userTable.id, user.id), columns: { loanReminders: true } });
   return (
     <div className="flex flex-col">
       <PageHead eyebrow="Account" title="Your account" />
@@ -52,6 +54,9 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <SignInMethods providers={enabledSocialProviders} connected={connected} failed={connectFailed} />
         </Row>
       )}
+      <Row title="Loan reminders" aside={<LoanReminders on={prefs?.loanReminders ?? true} />}>
+        <p>When a book you lent has a due date, we email you the day before it&apos;s due, and once if it&apos;s late. Nothing goes to the person who has it.</p>
+      </Row>
       <Row
         title="Take it with you"
         aside={

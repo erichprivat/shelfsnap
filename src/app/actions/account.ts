@@ -96,3 +96,11 @@ export async function rememberInviteAction(next: string) {
   if (!code || !(await inviteAdmits(db, code))) return;
   (await cookies()).set(INVITE_COOKIE, code, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30, path: "/" });
 }
+
+export async function setLoanRemindersAction(on: boolean) {
+  const user = await requireUser();
+  return run(async () => {
+    await db.update(userTable).set({ loanReminders: Boolean(on) }).where(eq(userTable.id, user.id));
+    revalidatePath("/account");
+  });
+}

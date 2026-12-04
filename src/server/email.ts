@@ -36,6 +36,17 @@ export async function sendFeedbackEmail(from: { email: string; name: string }, m
   return true;
 }
 
+/** A loan reminder. Without an email provider (development), it's logged instead. */
+export async function sendLoanReminderEmail(to: string, mail: { subject: string; text: string }) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) {
+    if (process.env.NODE_ENV === "production") throw new Error("RESEND_API_KEY is required to send reminders");
+    console.info(`[readmoth] loan reminder for ${to}: ${mail.subject}\n${mail.text}`);
+    return;
+  }
+  await send(key, { to, subject: mail.subject, text: mail.text });
+}
+
 async function send(key: string, mail: { to: string; subject: string; text: string; replyTo?: string }) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
