@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { book, makeUser, testDb, type TestDb } from "@/test/db";
-import { BADGES, badgesFor, monthlyFor, MONTHLY, newlyEarned } from "./badges";
+import { BADGES, badgesFor, genresOfBook, monthlyFor, MONTHLY, newlyEarned, setGenreTag } from "./badges";
 import { upsertBook } from "./catalogue";
 import { bingoBoard, challengesFor, countForTheme, createChallenge, ensureFeaturedChallenges, featuredFor, joinFeatured, themeBoard, visibleChallenge } from "./challenges";
 import { addCopy } from "./copies";
@@ -39,9 +39,9 @@ describe("badges", () => {
     const first = await crime("Case 1");
     await read(first.workId, "2026-01-05");
     const facts = { title: "Case 1", pages: null, year: 1990, subjects: ["Detective and mystery stories"], language: null, ownedSince: null, finishedOn: "2026-01-05" };
-    expect(newlyEarned(await badgesFor(db, me), facts)).toEqual([{ id: "noir", tier: 1 }]);
+    expect(newlyEarned(await badgesFor(db, me), { facts, tags: {} })).toEqual([{ id: "noir", tier: 1 }]);
     await read((await crime("Case 2")).workId, "2026-01-06");
-    expect(newlyEarned(await badgesFor(db, me), facts)).toEqual([]);
+    expect(newlyEarned(await badgesFor(db, me), { facts, tags: {} })).toEqual([]);
   });
 
   it("counts a classic by when it was written", async () => {
@@ -96,5 +96,36 @@ describe("monthly challenge", () => {
     expect((await challengesFor(db, me)).find((c) => c.id === april.id)!.progress.done).toBe(1);
     await expect(countForTheme(db, me, april.id, unread.workId, true)).rejects.toThrow(/finished this month/);
     await expect(bingoBoard(db, me, challenge)).rejects.toThrow(/bingo/);
+  });
+});
+
+describe("the reader's say on a book's genres", () => {
+  it("adds a genre the details miss, and removes one they got wrong", async () => {
+    const thin = await upsertBook(db, book("Untagged Thriller", "X"));
+    await read(thin.workId, "2026-03-01");
+    expect((await badgesFor(db, me)).find((b) => b.id === "constructivist")!.tier).toBe(0);
+    await setGenreTag(db, me, thin.workId, "constructivist", true);
+    expect((await badgesFor(db, me)).find((b) => b.id === "constructivist")).toMatchObject({ count: 1, tier: 1 });
+
+    const misdated = await upsertBook(db, book("Why the Whales Came", "Michael Morpurgo", undefined, { firstPublishYear: 1760 }));
+    await read(misdated.workId, "2026-03-02");
+    expect((await badgesFor(db, me)).find((b) => b.id === "neoclassical")!.count).toBe(1);
+    await setGenreTag(db, me, misdated.workId, "neoclassical", false);
+    expect((await badgesFor(db, me)).find((b) => b.id === "neoclassical")!.count).toBe(0);
+
+    const genres = await genresOfBook(db, me, misdated.workId);
+    expect(genres.find((g) => g.id === "neoclassical")).toMatchObject({ auto: true, tag: false, counts: false });
+    await setGenreTag(db, me, misdated.workId, "neoclassical", null);
+    expect((await genresOfBook(db, me, misdated.workId)).find((g) => g.id === "neoclassical")).toMatchObject({ tag: null, counts: true });
+  });
+
+  it("changes only that reader's badges", async () => {
+    const other = await makeUser(db, "Bo Ferren");
+    const thin = await upsertBook(db, book("Untagged Thriller", "X"));
+    await read(thin.workId, "2026-03-01");
+    await setStatus(db, other, thin.workId, "read", { date: "2026-03-01", now });
+    await setGenreTag(db, me, thin.workId, "constructivist", true);
+    expect((await badgesFor(db, other)).find((b) => b.id === "constructivist")!.count).toBe(0);
+    await expect(setGenreTag(db, me, thin.workId, "dragons", true)).rejects.toThrow(/badge genre/);
   });
 });

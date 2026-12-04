@@ -66,7 +66,7 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
   const mine = books.find((b) => b.workId === workId);
   const badges =
     mine && mine.finishedOn === read.finishedAt
-      ? newlyEarned(badgeProgress(books), mine.facts).map(({ id, tier }) => {
+      ? newlyEarned(badgeProgress(books), mine).map(({ id, tier }) => {
           const def = BADGE_BY_ID.get(id)!;
           return { id, tier, art: def.art, genre: def.genre, tierName: TIERS[tier - 1]!.name };
         })

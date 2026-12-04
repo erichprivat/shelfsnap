@@ -275,6 +275,25 @@ export const friendships = sqliteTable(
   (t) => [primaryKey({ columns: [t.requesterId, t.addresseeId] }), index("friendships_addressee_idx").on(t.addresseeId)],
 );
 
+/**
+ * A reader's own say on a book's genre, for badges: "fits" adds a genre its details miss,
+ * "doesn't fit" removes one they got wrong. Only that reader's badges change.
+ */
+export const genreTags = sqliteTable(
+  "genre_tags",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workId: text("work_id")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+    badgeId: text("badge_id").notNull(),
+    fits: integer("fits", { mode: "boolean" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workId, t.badgeId] })],
+);
+
 export const lists = sqliteTable(
   "lists",
   {
