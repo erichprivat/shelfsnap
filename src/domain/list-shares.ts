@@ -3,6 +3,7 @@ import type { DbLike } from "@/db";
 import { listItems, lists, listShares, user } from "@/db/schema";
 import { invalid, notFound } from "./errors";
 import { addToList, createList, getOwnedList, listWithItems } from "./lists";
+import { areFriends, friendsOverview, type Reader } from "./friends";
 import { plateOf, shortName } from "./profile";
 
 /** Friends one list can be shared with. */
@@ -44,11 +45,37 @@ export async function unshareListWith(db: DbLike, ownerId: string, listId: strin
   await db.delete(listShares).where(and(eq(listShares.listId, listId), eq(listShares.email, normalEmail(rawEmail))));
 }
 
-/** Who the owner shared a list with, oldest first. */
-export async function sharesOf(db: DbLike, ownerId: string, listId: string) {
+/** A share as the owner sees it: a friend (address kept back), or an address they typed. */
+export type ShareEntry = { email: string | null; friend: Reader | null };
+
+/**
+ * Who the owner shared a list with, oldest first. A share with a friend shows as that friend (their
+ * bookplate and name), never their address; one typed in by address shows that address.
+ */
+export async function sharesOf(db: DbLike, ownerId: string, listId: string): Promise<ShareEntry[]> {
   await getOwnedList(db, ownerId, listId);
   const rows = await db.select({ email: listShares.email }).from(listShares).where(eq(listShares.listId, listId)).orderBy(asc(listShares.createdAt));
-  return rows.map((r) => r.email);
+  const { friends } = await friendsOverview(db, ownerId);
+  const accounts = friends.length ? await db.query.user.findMany({ where: inArray(user.id, friends.map((f) => f.id)), columns: { id: true, email: true } }) : [];
+  const friendByEmail = new Map(accounts.map((a) => [a.email.toLowerCase(), friends.find((f) => f.id === a.id)!]));
+  return rows.map((r) => {
+    const friend = friendByEmail.get(r.email) ?? null;
+    return { email: friend ? null : r.email, friend };
+  });
+}
+
+/** Stops sharing a list with a friend. */
+export async function unshareListWithFriend(db: DbLike, ownerId: string, listId: string, friendId: string) {
+  const friend = await db.query.user.findFirst({ where: eq(user.id, friendId), columns: { email: true } });
+  if (friend) await unshareListWith(db, ownerId, listId, friend.email);
+}
+
+/** Shares a list with a friend, by their account rather than an address typed in. */
+export async function shareListWithFriend(db: DbLike, ownerId: string, listId: string, friendId: string) {
+  if (!(await areFriends(db, ownerId, friendId))) throw invalid("You can share with friends here. Type an address for anyone else");
+  const friend = await db.query.user.findFirst({ where: eq(user.id, friendId), columns: { email: true } });
+  if (!friend) throw notFound("Friend");
+  return shareListWith(db, ownerId, listId, friend.email);
 }
 
 /** Lists friends shared with this reader, with who shared them. */

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { addToList, clearListGoal, createList, deleteList, moveInList, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
-import { copySharedList, leaveSharedList, shareListWith, unshareListWith } from "@/domain/list-shares";
+import { copySharedList, leaveSharedList, shareListWith, shareListWithFriend, unshareListWith, unshareListWithFriend } from "@/domain/list-shares";
 import { redirect } from "next/navigation";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
@@ -132,4 +132,20 @@ export async function copySharedListAction(id: string) {
   if (!res.ok) return res;
   touched();
   redirect(`/lists/${res.data}`);
+}
+
+export async function shareWithFriendByIdAction(id: string, friendId: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await shareListWithFriend(db, user.id, id, String(friendId));
+    touched(id);
+  });
+}
+
+export async function unshareFriendAction(id: string, friendId: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await unshareListWithFriend(db, user.id, id, String(friendId));
+    touched(id);
+  });
 }

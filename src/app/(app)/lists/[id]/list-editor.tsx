@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
-import { addToListAction, clearListGoalAction, copySharedListAction, deleteListAction, leaveSharedListAction, shareWithFriendAction, unshareWithFriendAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
+import { addToListAction, clearListGoalAction, shareWithFriendByIdAction, unshareFriendAction, copySharedListAction, deleteListAction, leaveSharedListAction, shareWithFriendAction, unshareWithFriendAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
 import { ReaderPlate } from "@/components/reader-plate";
 import type { Plate } from "@/lib/plates";
 import { Button, ErrorText, Input, ProgressBar } from "@/components/ui";
 import { StatusMenu } from "@/components/status-menu";
 import type { ListBook, ListGoal, ListProgress } from "@/domain/lists";
+import type { ShareEntry } from "@/domain/list-shares";
+import type { Reader } from "@/domain/friends";
 import { formatDate } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 import { plural } from "@/lib/labels";
@@ -27,6 +29,7 @@ export function ListEditor({
   goalInput,
   today,
   shares,
+  friends,
 }: {
   list: { id: string; name: string; description: string | null; shareSlug: string | null };
   items: Item[];
@@ -34,7 +37,8 @@ export function ListEditor({
   goal: ListGoal | null;
   goalInput: GoalInput;
   today: string;
-  shares: string[];
+  shares: ShareEntry[];
+  friends: Reader[];
 }) {
   const router = useRouter();
   const { pending, error, go } = useAction();
@@ -84,7 +88,7 @@ export function ListEditor({
           ) : (
             <button className="text-ink-2 hover:text-ink" disabled={pending} onClick={() => go(() => shareListAction(list.id))}>Share with a link</button>
           )}
-          <FriendShares listId={list.id} shares={shares} />
+          <FriendShares listId={list.id} shares={shares} friends={friends} />
           {confirmDelete ? (
             <span className="flex gap-3">
               <span className="text-ink-2">Delete this list? The books stay in your library.</span>
@@ -310,7 +314,7 @@ function AddToThisList({ listId, existing }: { listId: string; existing: string[
 }
 
 /** Who the list is shared with inside Readmoth, and a way to add someone. */
-function FriendShares({ listId, shares }: { listId: string; shares: string[] }) {
+function FriendShares({ listId, shares, friends }: { listId: string; shares: ShareEntry[]; friends: Reader[] }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const { pending, error, go } = useAction();
@@ -329,6 +333,24 @@ function FriendShares({ listId, shares }: { listId: string; shares: string[] }) 
           Close
         </button>
       </div>
+      {friends.filter((f) => !shares.some((s) => s.friend?.id === f.id)).length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {friends
+            .filter((f) => !shares.some((s) => s.friend?.id === f.id))
+            .map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                disabled={pending}
+                onClick={() => go(() => shareWithFriendByIdAction(listId, f.id))}
+                className="flex items-center gap-1.5 rounded-full border border-rule-strong py-0.5 pr-3 pl-0.5 text-[13px] text-ink-2 hover:border-ink hover:text-ink disabled:opacity-60"
+              >
+                <ReaderPlate plate={f.plate} size={20} />
+                {f.name}
+              </button>
+            ))}
+        </div>
+      )}
       <form
         className="flex max-w-md gap-2"
         onSubmit={(e) => {
@@ -336,7 +358,7 @@ function FriendShares({ listId, shares }: { listId: string; shares: string[] }) 
           go(() => shareWithFriendAction(listId, email), () => setEmail(""));
         }}
       >
-        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Their email address" aria-label="Friend's email address" className="h-9 text-sm" autoComplete="off" />
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={friends.length ? "Or anyone else's email address" : "Their email address"} aria-label="Email address to share with" className="h-9 text-sm" autoComplete="off" />
         <Button size="sm" variant="line" disabled={pending || !email.trim()} className="h-9">
           Share
         </Button>
@@ -347,9 +369,20 @@ function FriendShares({ listId, shares }: { listId: string; shares: string[] }) 
       {shares.length > 0 && (
         <ul className="flex flex-col border-t border-rule">
           {shares.map((s) => (
-            <li key={s} className="flex items-center justify-between gap-3 border-b border-rule py-2">
-              <span className="truncate text-ink-2">{s}</span>
-              <button disabled={pending} onClick={() => go(() => unshareWithFriendAction(listId, s))} className="shrink-0 text-[13px] text-ink-3 hover:text-accent">
+            <li key={s.friend?.id ?? s.email} className="flex items-center justify-between gap-3 border-b border-rule py-2">
+              {s.friend ? (
+                <span className="flex min-w-0 items-center gap-2 text-ink-2">
+                  <ReaderPlate plate={s.friend.plate} size={20} />
+                  <span className="truncate">{s.friend.name}</span>
+                </span>
+              ) : (
+                <span className="truncate text-ink-2">{s.email}</span>
+              )}
+              <button
+                disabled={pending}
+                onClick={() => go(() => (s.friend ? unshareFriendAction(listId, s.friend.id) : unshareWithFriendAction(listId, s.email!)))}
+                className="shrink-0 text-[13px] text-ink-3 hover:text-accent"
+              >
                 Stop sharing
               </button>
             </li>

@@ -1,0 +1,1 @@
+ALTER TABLE `copies` ADD `lent_to_user` text REFERENCES user(id);
