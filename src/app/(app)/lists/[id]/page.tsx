@@ -3,7 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { DomainError } from "@/domain/errors";
-import { listBooks, listProgress, listWithItems } from "@/domain/lists";
+import { todayUtc } from "@/domain/dates";
+import { listBooks, listGoal, listProgress, listWithItems } from "@/domain/lists";
 import { requireUser } from "@/server/auth";
 import { ListEditor } from "./list-editor";
 
@@ -18,6 +19,8 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   });
   const ids = list.items.map((it) => it.workId);
   const books = await listBooks(db, user.id, ids);
+  const progress = listProgress(ids, books);
+  const today = todayUtc();
   return (
     <div className="flex flex-col gap-8">
       <Link href="/lists" className="text-sm text-ink-3 hover:text-ink">
@@ -33,7 +36,10 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
           coverUrl: it.work.editions.find((e) => e.coverUrl)?.coverUrl ?? null,
           ...books.get(it.workId)!,
         }))}
-        progress={listProgress(ids, books)}
+        progress={progress}
+        goal={listGoal(list, progress, today)}
+        goalInput={{ hasGoal: list.hasGoal, target: list.goalTarget, dueOn: list.dueOn }}
+        today={today}
       />
     </div>
   );

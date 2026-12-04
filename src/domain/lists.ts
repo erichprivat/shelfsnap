@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { copies, editions, listItems, lists, readingStatus, readThroughs, works, type ReadingStatus } from "@/db/schema";
+import { requireDate, todayUtc } from "./dates";
 import { conflict, invalid, notFound } from "./errors";
 import { needsRebalance, positionBetween } from "./ordering";
 
@@ -203,4 +204,50 @@ export function listProgress(workIds: string[], books: Map<string, ListBook>): L
     owned: all.filter(([, b]) => b?.owned).length,
     next: all.find(([, b]) => !b || (!b.read && b.status !== "reading" && b.status !== "paused" && b.status !== "dnf"))?.[0] ?? null,
   };
+}
+
+// ─── Goals ───────────────────────────────────────────────────────────────────
+
+export type ListGoal = {
+  /** Books to read from the list. */
+  target: number;
+  done: number;
+  left: number;
+  dueOn: string | null;
+  /** Days left including today; null without a deadline. */
+  daysLeft: number | null;
+  /** Roughly how often a book needs finishing to make it, in days. */
+  everyDays: number | null;
+  status: "done" | "open" | "overdue";
+};
+
+/** Sets a goal on a list: read `target` of its books (null: all of them), by `dueOn` (null: whenever). */
+export async function setListGoal(db: DbLike, userId: string, listId: string, input: { target: number | null; dueOn: string | null }, today: string = todayUtc()) {
+  await getOwnedList(db, userId, listId);
+  const target = input.target ?? null;
+  if (target !== null && (!Number.isInteger(target) || target < 1 || target > MAX_LIST_ITEMS)) throw invalid("Pick how many books, from 1 up");
+  const dueOn = requireDate(input.dueOn, "Deadline");
+  if (dueOn && dueOn < today) throw invalid("Pick a deadline from today on");
+  const [row] = await db.update(lists).set({ hasGoal: true, goalTarget: target, dueOn }).where(eq(lists.id, listId)).returning();
+  return row!;
+}
+
+export async function clearListGoal(db: DbLike, userId: string, listId: string) {
+  await getOwnedList(db, userId, listId);
+  await db.update(lists).set({ hasGoal: false, goalTarget: null, dueOn: null }).where(eq(lists.id, listId));
+}
+
+const dayMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+
+/** Where a list's goal stands, from its progress. Null when the list has no goal. */
+export function listGoal(list: Pick<List, "hasGoal" | "goalTarget" | "dueOn">, progress: Pick<ListProgress, "total" | "read">, today: string): ListGoal | null {
+  if (!list.hasGoal) return null;
+  // "All of them" follows the list as books are added; a number can't ask for more books than it holds.
+  const target = Math.max(1, Math.min(list.goalTarget ?? progress.total, Math.max(progress.total, 1)));
+  const done = Math.min(progress.read, target);
+  const left = target - done;
+  const daysLeft = list.dueOn ? Math.round((dayMs(list.dueOn) - dayMs(today)) / 86_400_000) + 1 : null;
+  const status = left === 0 ? "done" : daysLeft !== null && daysLeft <= 0 ? "overdue" : "open";
+  const everyDays = status === "open" && daysLeft !== null && left > 0 ? Math.max(1, Math.floor(daysLeft / left)) : null;
+  return { target, done, left, dueOn: list.dueOn, daysLeft, everyDays, status };
 }

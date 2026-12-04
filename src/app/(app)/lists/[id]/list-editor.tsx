@@ -4,17 +4,34 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
-import { addToListAction, deleteListAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
+import { addToListAction, clearListGoalAction, deleteListAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
 import { Button, ErrorText, Input, ProgressBar } from "@/components/ui";
 import { StatusMenu } from "@/components/status-menu";
-import type { ListBook, ListProgress } from "@/domain/lists";
+import type { ListBook, ListGoal, ListProgress } from "@/domain/lists";
+import { formatDate } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 import { plural } from "@/lib/labels";
 
 type Item = { workId: string; title: string; authors: string[]; year: number | null; coverUrl: string | null } & ListBook;
 
-export function ListEditor({ list, items, progress }: { list: { id: string; name: string; description: string | null; shareSlug: string | null }; items: Item[]; progress: ListProgress }) {
+type GoalInput = { hasGoal: boolean; target: number | null; dueOn: string | null };
+
+export function ListEditor({
+  list,
+  items,
+  progress,
+  goal,
+  goalInput,
+  today,
+}: {
+  list: { id: string; name: string; description: string | null; shareSlug: string | null };
+  items: Item[];
+  progress: ListProgress;
+  goal: ListGoal | null;
+  goalInput: GoalInput;
+  today: string;
+}) {
   const router = useRouter();
   const { pending, error, go } = useAction();
   const [editing, setEditing] = useState(false);
@@ -43,7 +60,8 @@ export function ListEditor({ list, items, progress }: { list: { id: string; name
             {list.description && <p className="max-w-xl text-[15px] text-ink-2">{list.description}</p>}
           </div>
         )}
-        {progress.total > 0 && <ProgressLine progress={progress} />}
+        {progress.total > 0 && <ProgressLine progress={progress} goal={goal} />}
+        {progress.total > 0 && <GoalControl listId={list.id} goal={goal} input={goalInput} total={progress.total} today={today} />}
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
           {!editing && <button className="text-ink-2 hover:text-ink" onClick={() => setEditing(true)}>Rename</button>}
           {list.shareSlug ? (
@@ -113,20 +131,141 @@ export function ListEditor({ list, items, progress }: { list: { id: string; name
   );
 }
 
-function ProgressLine({ progress: p }: { progress: ListProgress }) {
+function ProgressLine({ progress: p, goal }: { progress: ListProgress; goal: ListGoal | null }) {
   const left = p.total - p.read;
   const toFind = p.total - p.owned;
   const extras = [p.reading > 0 && `${p.reading} reading`, toFind > 0 && left > 0 && `${toFind} not on your shelves`].filter(Boolean);
+  const done = goal ? goal.done : p.read;
+  const of = goal ? goal.target : p.total;
   return (
     <div className="flex max-w-md flex-col gap-2">
       <div className="flex items-baseline justify-between gap-3">
         <span className="num text-[15px]">
-          <span className="font-medium">{p.read}</span> of {plural(p.total, "book")} read
+          <span className="font-medium">{done}</span> of {plural(of, "book")} read
+          {goal && goal.target < p.total && <span className="text-ink-3"> (of {p.total} on the list)</span>}
         </span>
-        <span className="text-sm text-ink-3">{left === 0 ? "All read. Well read!" : extras.join(" · ")}</span>
+        <span className="text-sm text-ink-3">{(goal ? goal.left === 0 : left === 0) ? "All read. Well read!" : extras.join(" · ")}</span>
       </div>
-      <ProgressBar done={p.read} goal={p.total} label="Books read on this list" />
+      <ProgressBar done={done} goal={of} label="Books read on this list" />
     </div>
+  );
+}
+
+const addDays = (iso: string, days: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const endOfMonth = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+};
+
+/** "Read all 8 by 31 Dec": what the goal asks, how it's going, and a way to change it. */
+function GoalControl({ listId, goal, input, total, today }: { listId: string; goal: ListGoal | null; input: GoalInput; total: number; today: string }) {
+  const [editing, setEditing] = useState(false);
+  const [all, setAll] = useState(input.target === null);
+  const [count, setCount] = useState(String(input.target ?? Math.min(total, 3)));
+  const [dueOn, setDueOn] = useState(input.dueOn ?? "");
+  const { pending, error, go } = useAction();
+  const year = today.slice(0, 4);
+  const DUE = [
+    ["End of the month", endOfMonth(today)],
+    ["In 3 months", addDays(today, 91)],
+    [`End of ${year}`, `${year}-12-31`],
+    ["No deadline", ""],
+  ] as const;
+
+  if (!editing) {
+    if (!goal) {
+      return (
+        <button type="button" onClick={() => setEditing(true)} className="self-start text-[13px] text-ink-2 underline-offset-4 hover:text-ink hover:underline">
+          Set a goal or deadline
+        </button>
+      );
+    }
+    const status =
+      goal.status === "done"
+        ? "Goal reached."
+        : goal.status === "overdue"
+          ? `The deadline was ${formatDate(goal.dueOn!, { year: false })}. ${plural(goal.left, "book")} to go.`
+          : [
+              `${plural(goal.left, "book")} to go`,
+              goal.daysLeft !== null && (goal.daysLeft === 1 ? "last day" : `${plural(goal.daysLeft, "day")} left`),
+              goal.everyDays !== null && goal.left > 1 && (goal.everyDays === 1 ? "about one a day" : `about one every ${goal.everyDays} days`),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+    return (
+      <div className="flex max-w-md flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]">
+        <span className="font-medium text-ink">
+          Goal: {goal.target === total ? `all ${total}` : goal.target}
+          {goal.dueOn && ` by ${formatDate(goal.dueOn, { year: goal.dueOn.slice(0, 4) !== year })}`}
+        </span>
+        <span className={goal.status === "overdue" ? "text-accent" : goal.status === "done" ? "text-moss" : "text-ink-2"}>{status}</span>
+        <button type="button" onClick={() => setEditing(true)} className="text-ink-3 hover:text-ink">
+          Change
+        </button>
+      </div>
+    );
+  }
+
+  const save = () => go(() => setListGoalAction(listId, { target: all ? null : Number(count), dueOn: dueOn || null }), () => setEditing(false));
+  return (
+    <form
+      className="flex max-w-md flex-col gap-3 rounded-[3px] border border-rule bg-paper-raised p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <span className="label">Goal</span>
+      <div className="flex flex-wrap items-center gap-2 text-[15px]">
+        <span>Read</span>
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)} className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper">
+          all {total}
+        </button>
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)} className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper">
+          some
+        </button>
+        {!all && (
+          <Input
+            value={count}
+            onChange={(e) => setCount(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            aria-label="How many books"
+            className="h-8 w-16 px-2 text-center text-sm"
+          />
+        )}
+        <span>of these</span>
+      </div>
+      <div className="flex flex-col gap-2">
+        <Input type="date" value={dueOn} min={today} onChange={(e) => setDueOn(e.target.value)} aria-label="Deadline" className="h-9 max-w-[12rem] text-sm" />
+        <div className="flex flex-wrap gap-1.5">
+          {DUE.map(([label, v]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={dueOn === v}
+              onClick={() => setDueOn(v)}
+              className="rounded-full border border-rule-strong px-3 py-1 text-[12px] text-ink-2 hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button size="sm" disabled={pending || (!all && !Number(count))}>
+          Save goal
+        </Button>
+        <Button size="sm" type="button" variant="quiet" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+        {input.hasGoal && (
+          <button type="button" disabled={pending} onClick={() => go(() => clearListGoalAction(listId), () => setEditing(false))} className="ml-auto text-[13px] text-ink-3 hover:text-accent">
+            Remove goal
+          </button>
+        )}
+      </div>
+      <ErrorText>{error}</ErrorText>
+    </form>
   );
 }
 

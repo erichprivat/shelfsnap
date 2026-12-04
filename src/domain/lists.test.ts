@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { addCopy } from "./copies";
 import { setStatus, startReread } from "./reading";
-import { addToList, createList, deleteList, listBooks, listProgress, listWithItems, moveInList, removeFromList, shareList, unshareList, updateList } from "./lists";
+import { addToList, clearListGoal, createList, deleteList, listBooks, listGoal, listProgress, setListGoal, listWithItems, moveInList, removeFromList, shareList, unshareList, updateList } from "./lists";
 
 let db: TestDb;
 let me: string;
@@ -91,5 +91,38 @@ describe("list progress", () => {
     await setStatus(db, other, a.workId, "read", { date: "2027-01-02", now });
     expect(listProgress([a.workId], await listBooks(db, me, [a.workId]))).toEqual({ total: 1, read: 0, reading: 0, owned: 0, next: a.workId });
     expect(listProgress([], await listBooks(db, me, []))).toEqual({ total: 0, read: 0, reading: 0, owned: 0, next: null });
+  });
+});
+
+describe("list goals", () => {
+  const today = "2026-12-04";
+  const progress = (total: number, read: number) => ({ total, read });
+
+  it("sets, reads and clears a goal", async () => {
+    const l = await createList(db, me, { name: "Winter" });
+    expect(listGoal(l, progress(5, 1), today)).toBeNull();
+    const set = await setListGoal(db, me, l.id, { target: null, dueOn: "2026-12-31" }, today);
+    expect(listGoal(set, progress(5, 1), today)).toEqual({ target: 5, done: 1, left: 4, dueOn: "2026-12-31", daysLeft: 28, everyDays: 7, status: "open" });
+    const three = await setListGoal(db, me, l.id, { target: 3, dueOn: null }, today);
+    expect(listGoal(three, progress(5, 3), today)).toMatchObject({ target: 3, left: 0, daysLeft: null, everyDays: null, status: "done" });
+    await clearListGoal(db, me, l.id);
+    expect(listGoal((await listWithItems(db, { userId: me, id: l.id })), progress(5, 3), today)).toBeNull();
+  });
+
+  it("follows the list as it grows, and says when a deadline has passed", () => {
+    const all = { hasGoal: true, goalTarget: null, dueOn: "2026-12-03" };
+    expect(listGoal(all, progress(8, 6), today)).toMatchObject({ target: 8, left: 2, daysLeft: 0, status: "overdue", everyDays: null });
+    // A number bigger than the list asks for the whole list, no more.
+    expect(listGoal({ hasGoal: true, goalTarget: 10, dueOn: null }, progress(4, 1), today)).toMatchObject({ target: 4, left: 3 });
+    // Due today still counts as one day left.
+    expect(listGoal({ hasGoal: true, goalTarget: null, dueOn: today }, progress(2, 1), today)).toMatchObject({ daysLeft: 1, everyDays: 1, status: "open" });
+  });
+
+  it("refuses odd goals and other people's lists", async () => {
+    const l = await createList(db, me, { name: "Winter" });
+    await expect(setListGoal(db, me, l.id, { target: 0, dueOn: null }, today)).rejects.toThrow(/how many/);
+    await expect(setListGoal(db, me, l.id, { target: null, dueOn: "2026-12-01" }, today)).rejects.toThrow(/from today/);
+    const other = await makeUser(db, "Someone Else");
+    await expect(setListGoal(db, other, l.id, { target: null, dueOn: null }, today)).rejects.toThrow(/not found/i);
   });
 });
