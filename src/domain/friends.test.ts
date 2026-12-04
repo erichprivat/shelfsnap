@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { friendships } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { deleteAccount } from "./account";
-import { friendsOverview, readingOf, relationTo, removeFriendship, respondToRequest, sendFriendRequest, sendFriendRequestByHandle } from "./friends";
+import { friendsActivity, friendsOverview, readingOf, relationTo, removeFriendship, respondToRequest, sendFriendRequest, sendFriendRequestByHandle } from "./friends";
 import { acceptInvite, inviteCodeOf, personalInvite } from "./personal-invites";
 import { updateProfile } from "./profile";
 import { setStatus } from "./reading";
@@ -75,5 +75,38 @@ describe("friends", () => {
     await respondToRequest(db, bo, ada, true);
     await deleteAccount(db, ada);
     expect(await db.select().from(friendships).where(eq(friendships.addresseeId, bo))).toEqual([]);
+  });
+});
+
+describe("friends' activity", () => {
+  const today = "2026-12-04";
+  const now = new Date(`${today}T12:00:00Z`);
+  const befriended = async () => {
+    await sendFriendRequest(db, ada, bo);
+    await respondToRequest(db, bo, ada, true);
+  };
+
+  it("lists what friends started and finished lately, newest first, one line per book", async () => {
+    await befriended();
+    const a = await addBook(db, "Mothwing", "Ada Quill");
+    const b = await addBook(db, "Lantern Harbour", "Bo Ferren");
+    const old = await addBook(db, "Long Ago", "X");
+    await setStatus(db, bo, a.workId, "reading", { date: "2026-11-28", now });
+    await setStatus(db, bo, a.workId, "read", { date: "2026-12-02", now });
+    await setStatus(db, bo, b.workId, "reading", { date: "2026-12-03", now });
+    await setStatus(db, bo, old.workId, "read", { date: "2026-09-01", now });
+    const feed = await friendsActivity(db, ada, today);
+    expect(feed.map((f) => [f.reader.name, f.kind, f.title, f.on])).toEqual([
+      ["Bo Ferren", "started", "Lantern Harbour", "2026-12-03"],
+      ["Bo Ferren", "finished", "Mothwing", "2026-12-02"],
+    ]);
+  });
+
+  it("shows nothing from people who aren't friends", async () => {
+    const a = await addBook(db, "Mothwing", "Ada Quill");
+    await setStatus(db, bo, a.workId, "read", { date: "2026-12-02", now });
+    expect(await friendsActivity(db, ada, today)).toEqual([]);
+    await sendFriendRequest(db, ada, bo);
+    expect(await friendsActivity(db, ada, today)).toEqual([]);
   });
 });

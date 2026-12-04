@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { friendships, readingStatus, readThroughs, user, works } from "@/db/schema";
+import { editions, friendships, readingStatus, readThroughs, user, works } from "@/db/schema";
 import { invalid, notFound } from "./errors";
 import { normaliseHandle, plateOf, readerName, type Plate } from "./profile";
 
@@ -131,4 +131,56 @@ export async function readingOf(db: DbLike, userId: string): Promise<FriendReadi
       .slice(0, 4)
       .map((d) => ({ workId: d.workId, title: d.title, author: d.authors[0] ?? null, finishedAt: d.finishedAt! })),
   };
+}
+
+/** Friends' reading in the last this-many days shows on Home. */
+export const ACTIVITY_DAYS = 30;
+
+export type FriendActivity = {
+  reader: Reader;
+  kind: "started" | "finished";
+  workId: string;
+  title: string;
+  author: string | null;
+  coverUrl: string | null;
+  /** The day it happened. */
+  on: string;
+};
+
+/** What friends started and finished lately, newest first: one entry per friend and book. Ratings stay private. */
+export async function friendsActivity(db: DbLike, me: string, today: string, limit = 10): Promise<FriendActivity[]> {
+  const rows = await db.query.friendships.findMany({
+    where: and(eq(friendships.status, "accepted"), or(eq(friendships.requesterId, me), eq(friendships.addresseeId, me))),
+  });
+  const ids = [...new Set(rows.map((r) => (r.requesterId === me ? r.addresseeId : r.requesterId)))];
+  if (ids.length === 0) return [];
+  const since = new Date(Date.parse(`${today}T00:00:00Z`) - ACTIVITY_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const reads = await db
+    .select({ userId: readThroughs.userId, workId: readThroughs.workId, outcome: readThroughs.outcome, startedAt: readThroughs.startedAt, finishedAt: readThroughs.finishedAt })
+    .from(readThroughs)
+    .where(and(inArray(readThroughs.userId, ids), or(gte(readThroughs.finishedAt, since), and(eq(readThroughs.outcome, "in_progress"), gte(readThroughs.startedAt, since)))));
+  type Event = (typeof reads)[number] & { kind: FriendActivity["kind"]; on: string };
+  const events = reads
+    .flatMap((r): Event[] => {
+      if (r.outcome === "finished" && r.finishedAt && r.finishedAt >= since && r.finishedAt <= today) return [{ ...r, kind: "finished" as const, on: r.finishedAt }];
+      if (r.outcome === "in_progress" && r.startedAt && r.startedAt >= since && r.startedAt <= today) return [{ ...r, kind: "started" as const, on: r.startedAt }];
+      return [];
+    })
+    .sort((a, b) => b.on.localeCompare(a.on) || (a.kind === "finished" ? -1 : 1));
+  // One line per friend and book: the latest thing that happened to it.
+  const seen = new Set<string>();
+  const latest = events.filter((e) => !seen.has(`${e.userId}:${e.workId}`) && seen.add(`${e.userId}:${e.workId}`)).slice(0, limit);
+  if (latest.length === 0) return [];
+  const [people, ws] = await Promise.all([
+    db.query.user.findMany({ where: inArray(user.id, [...new Set(latest.map((e) => e.userId))]) }),
+    db.query.works.findMany({ where: inArray(works.id, [...new Set(latest.map((e) => e.workId))]), with: { editions: { columns: { coverUrl: true } } } }),
+  ]);
+  const readers = new Map(people.map((p) => [p.id, asReader(p)]));
+  const books = new Map(ws.map((w) => [w.id, w]));
+  return latest.flatMap((e) => {
+    const reader = readers.get(e.userId);
+    const w = books.get(e.workId);
+    if (!reader || !w) return [];
+    return [{ reader, kind: e.kind, workId: w.id, title: w.title, author: w.authors[0] ?? null, coverUrl: w.editions.find((x) => x.coverUrl)?.coverUrl ?? null, on: e.on }];
+  });
 }
