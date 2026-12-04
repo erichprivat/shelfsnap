@@ -3,6 +3,7 @@ import Papa from "papaparse";
 import type { DbLike } from "@/db";
 import {
   bookNotes,
+  genreTags,
   friendships,
   listShares,
   account,
@@ -119,6 +120,7 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.delete(listShares).where(eq(listShares.email, me.email.toLowerCase()));
   await db.delete(lists).where(eq(lists.userId, userId));
   await db.delete(readThroughs).where(eq(readThroughs.userId, userId));
+  await db.delete(genreTags).where(eq(genreTags.userId, userId));
   await db.delete(bookNotes).where(eq(bookNotes.userId, userId));
   await db.delete(readingStatus).where(eq(readingStatus.userId, userId));
   await db.delete(copies).where(eq(copies.userId, userId));

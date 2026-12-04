@@ -8,6 +8,7 @@ import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain
 import { addCopy, changeDueDate, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
 import { invalid } from "@/domain/errors";
 import { finishSummary } from "@/domain/finish";
+import { setGenreTag } from "@/domain/badges";
 import { createLocation } from "@/domain/locations";
 import { clearStatus, deleteReadThrough, setStatus, startReread, updateReadThrough } from "@/domain/reading";
 import { run } from "@/server/action";
@@ -216,5 +217,14 @@ export async function addManualBookAction(input: { title: string; author?: strin
     touched(workId);
     after(() => enrichBook(workId));
     return workId;
+  });
+}
+
+export async function setGenreTagAction(workId: string, badgeId: string, fits: boolean | null) {
+  const user = await requireUser();
+  return run(async () => {
+    await setGenreTag(db, user.id, String(workId), String(badgeId), fits === null ? null : Boolean(fits));
+    revalidatePath(`/book/${workId}`);
+    revalidatePath("/badges");
   });
 }

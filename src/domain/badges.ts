@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { readThroughs, works } from "@/db/schema";
+import { genreTags, readThroughs, works } from "@/db/schema";
 import { category, type BookFacts } from "./bingo-categories";
+import { invalid, notFound } from "./errors";
 
 /**
  * Badges: one per genre, each drawn in the style of an art movement that suits it. A badge
@@ -64,7 +65,22 @@ export type BadgeProgress = {
   nextAt: number | null;
 };
 
-export type FinishedBook = { workId: string; finishedOn: string; facts: BookFacts };
+/** A finished book, what the badge rules look at, and the reader's own say on its genres (badge id → fits). */
+export type FinishedBook = { workId: string; finishedOn: string; facts: BookFacts; tags: Record<string, boolean> };
+
+/** The reader's say wins; otherwise the book's details decide. */
+export function bookFits(badge: BadgeDef, book: Pick<FinishedBook, "facts" | "tags">) {
+  return book.tags[badge.id] ?? badgeMatches(badge, book.facts);
+}
+
+/** The reader's genre overrides for these works. */
+export async function genreTagsOf(db: DbLike, userId: string, workIds: string[]) {
+  const out = new Map<string, Record<string, boolean>>();
+  if (workIds.length === 0) return out;
+  const rows = await db.select().from(genreTags).where(and(eq(genreTags.userId, userId), inArray(genreTags.workId, workIds)));
+  for (const r of rows) out.set(r.workId, { ...(out.get(r.workId) ?? {}), [r.badgeId]: r.fits });
+  return out;
+}
 
 /** Every work the reader finished, at its first finish, with what the badge rules look at. */
 export async function finishedBooks(db: DbLike, userId: string, workIds?: string[]): Promise<FinishedBook[]> {
@@ -79,7 +95,10 @@ export async function finishedBooks(db: DbLike, userId: string, workIds?: string
     if (!first.has(r.workId) || day < first.get(r.workId)!) first.set(r.workId, day);
   }
   if (first.size === 0) return [];
-  const ws = await db.query.works.findMany({ where: inArray(works.id, [...first.keys()]), with: { editions: true } });
+  const [ws, tags] = await Promise.all([
+    db.query.works.findMany({ where: inArray(works.id, [...first.keys()]), with: { editions: true } }),
+    genreTagsOf(db, userId, [...first.keys()]),
+  ]);
   return ws.map((w) => {
     const edition = w.editions.find((e) => e.pageCount) ?? w.editions[0];
     return {
@@ -94,6 +113,7 @@ export async function finishedBooks(db: DbLike, userId: string, workIds?: string
         ownedSince: null,
         finishedOn: first.get(w.id)!,
       },
+      tags: tags.get(w.id) ?? {},
     };
   });
 }
@@ -101,7 +121,7 @@ export async function finishedBooks(db: DbLike, userId: string, workIds?: string
 export function badgeProgress(books: FinishedBook[]): BadgeProgress[] {
   return BADGES.map((badge) => {
     const dates = books
-      .filter((b) => badgeMatches(badge, b.facts))
+      .filter((b) => bookFits(badge, b))
       .map((b) => b.finishedOn)
       .sort();
     const tierDates = TIERS.filter((t) => dates.length >= t.books).map((t) => dates[t.books - 1]!);
@@ -118,10 +138,10 @@ export async function badgesFor(db: DbLike, userId: string) {
  * Badges (or higher tiers) a just-finished book earned: the book fits the genre and the reader's
  * count landed exactly on a tier with it.
  */
-export function newlyEarned(progress: BadgeProgress[], facts: BookFacts): { id: string; tier: number }[] {
+export function newlyEarned(progress: BadgeProgress[], book: Pick<FinishedBook, "facts" | "tags">): { id: string; tier: number }[] {
   return progress.flatMap((p) => {
     const badge = BADGE_BY_ID.get(p.id)!;
-    if (!badgeMatches(badge, facts)) return [];
+    if (!bookFits(badge, book)) return [];
     const tier = TIERS.findIndex((t) => t.books === p.count);
     return tier >= 0 ? [{ id: p.id, tier: tier + 1 }] : [];
   });
@@ -161,4 +181,46 @@ export function monthlyFor(yearMonth: string) {
     startsOn: `${y}-${String(m).padStart(2, "0")}-01`,
     endsOn: `${y}-${String(m).padStart(2, "0")}-${String(last).padStart(2, "0")}`,
   };
+}
+
+// ─── The reader's say on a book's genres ─────────────────────────────────────
+
+export type BookGenre = { id: string; genre: string; art: string; auto: boolean; tag: boolean | null; counts: boolean };
+
+/** Every badge genre for one book: whether its details match, the reader's override, and the result. */
+export async function genresOfBook(db: DbLike, userId: string, workId: string): Promise<BookGenre[]> {
+  const work = await db.query.works.findFirst({ where: eq(works.id, workId), with: { editions: true } });
+  if (!work) throw notFound("Book");
+  const edition = work.editions.find((e) => e.pageCount) ?? work.editions[0];
+  const facts: BookFacts = {
+    title: edition?.title || work.title,
+    pages: edition?.pageCount ?? null,
+    year: work.firstPublishYear,
+    subjects: work.subjects,
+    language: edition?.language ?? null,
+    ownedSince: null,
+    finishedOn: "2000-01-01",
+  };
+  const tags = (await genreTagsOf(db, userId, [workId])).get(workId) ?? {};
+  return BADGES.map((b) => {
+    const auto = badgeMatches(b, facts);
+    const tag = tags[b.id] ?? null;
+    return { id: b.id, genre: b.genre, art: b.art, auto, tag, counts: tag ?? auto };
+  });
+}
+
+/** Says whether a book fits a genre; null goes back to what its details say. */
+export async function setGenreTag(db: DbLike, userId: string, workId: string, badgeId: string, fits: boolean | null) {
+  if (!BADGE_BY_ID.has(badgeId)) throw invalid("That isn't a badge genre");
+  const work = await db.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
+  if (!work) throw notFound("Book");
+  const key = and(eq(genreTags.userId, userId), eq(genreTags.workId, workId), eq(genreTags.badgeId, badgeId));
+  if (fits === null) {
+    await db.delete(genreTags).where(key);
+    return;
+  }
+  await db
+    .insert(genreTags)
+    .values({ userId, workId, badgeId, fits })
+    .onConflictDoUpdate({ target: [genreTags.userId, genreTags.workId, genreTags.badgeId], set: { fits } });
 }

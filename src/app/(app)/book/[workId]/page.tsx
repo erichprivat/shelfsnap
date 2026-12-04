@@ -11,6 +11,8 @@ import { isOverdue } from "@/domain/copies";
 import { todayUtc } from "@/domain/dates";
 import { shelvesFor } from "@/domain/library";
 import { notesFor } from "@/domain/notes";
+import { genresOfBook } from "@/domain/badges";
+import { BookGenres } from "./genres";
 import { friendsOverview } from "@/domain/friends";
 import { getStatus, readThroughsFor } from "@/domain/reading";
 import { Cover } from "@/components/cover";
@@ -54,6 +56,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
     notesFor(db, user.id, workId),
     friendsOverview(db, user.id),
   ]);
+  const genres = await genresOfBook(db, user.id, workId);
   // Loans to friends link to their profile.
   const borrowerIds = myCopies.map(({ copy }) => copy.lentToUser).filter((id): id is string => Boolean(id));
   const borrowers = borrowerIds.length ? await db.query.user.findMany({ where: inArray(userTable.id, borrowerIds), columns: { id: true, handle: true } }) : [];
@@ -113,6 +116,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
           {work.subjects.length > 0 && (
             <p className="text-sm text-ink-3">{work.subjects.slice(0, 6).join(" · ")}</p>
           )}
+          <BookGenres workId={work.id} genres={genres} />
           {work.description && <Description text={work.description} source={work.descriptionSource} />}
         </div>
       </header>
