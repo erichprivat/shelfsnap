@@ -4,11 +4,12 @@ import { lists, readThroughs, works } from "@/db/schema";
 import { category } from "./bingo-categories";
 import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard } from "./challenges";
 import { libraryItems, type LibraryItem } from "./library";
+import { listsSharedWith } from "./list-shares";
 import { listBooks, listGoal, listProgress } from "./lists";
 
 /** One thing on Home that wants the reader's attention, with where to go about it. */
 export type NeedsYou = {
-  kind: "overdue" | "due" | "list" | "rate" | "bingo" | "unshelved" | "behind";
+  kind: "overdue" | "due" | "list" | "shared" | "rate" | "bingo" | "unshelved" | "behind";
   title: string;
   body: string;
   href: string;
@@ -103,6 +104,19 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
         cta: "Open the list",
       });
     }
+  }
+
+  // A list a friend shared that the reader hasn't opened yet.
+  const sharedNew = (await listsSharedWith(db, userId)).filter((l) => !l.seen);
+  if (sharedNew[0]) {
+    const l = sharedNew[0];
+    needs.push({
+      kind: "shared",
+      title: `${l.from} shared “${l.name}” with you`,
+      body: `${l.items.length} ${l.items.length === 1 ? "book" : "books"}${sharedNew.length > 1 ? `, and ${sharedNew.length - 1} more shared ${sharedNew.length === 2 ? "list" : "lists"}` : ""}. See which ones you've read.`,
+      href: `/lists/${l.id}`,
+      cta: "Open it",
+    });
   }
 
   // A book finished recently and not rated yet: the moment to say how it was.

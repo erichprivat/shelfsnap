@@ -260,6 +260,24 @@ export const lists = sqliteTable(
   (t) => [index("lists_user_idx").on(t.userId)],
 );
 
+/**
+ * A list shared with a friend, by email address: it shows under their Lists when they sign in with it,
+ * now or after they join. Nothing is sent, and nothing reveals whether the address has an account.
+ */
+export const listShares = sqliteTable(
+  "list_shares",
+  {
+    listId: text("list_id")
+      .notNull()
+      .references(() => lists.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    createdAt: createdAt(),
+    // When the friend first opened it; until then Home mentions it.
+    seenAt: integer("seen_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [primaryKey({ columns: [t.listId, t.email] }), index("list_shares_email_idx").on(t.email)],
+);
+
 export const listItems = sqliteTable(
   "list_items",
   {
