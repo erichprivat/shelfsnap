@@ -6,6 +6,7 @@ import { listsSharedWith } from "@/domain/list-shares";
 import { listBooks, listGoal, listProgress, listsFor, type ListGoal } from "@/domain/lists";
 import { formatDate } from "@/lib/labels";
 import { Cover } from "@/components/cover";
+import { ReaderPlate } from "@/components/reader-plate";
 import { PageHead, ProgressBar } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
@@ -47,7 +48,8 @@ export default async function ListsPage() {
                 <Link href={`/lists/${l.id}`} className="group flex flex-col gap-4">
                   <Fan items={l.items} />
                   <div className="flex flex-col gap-1">
-                    <span className="label">
+                    <span className="label flex items-center gap-2">
+                      {l.fromPlate && <ReaderPlate plate={l.fromPlate} size={20} />}
                       From <span className="normal-case">{l.from}</span>
                       {!l.seen && <span className="ml-2 text-accent">New</span>}
                     </span>

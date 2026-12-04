@@ -6,6 +6,7 @@ import { ensureFeaturedChallenges, joinFeatured } from "./challenges";
 import { addCopy } from "./copies";
 import { createLocation } from "./locations";
 import { finishGuide, guideFor, showsGuide } from "./onboarding";
+import { updateProfile } from "./profile";
 import { setStatus } from "./reading";
 
 let db: TestDb;
@@ -22,14 +23,14 @@ const done = async () => Object.fromEntries((await guideFor(db, me, today)).step
 describe("getting-started guide", () => {
   it("ticks each step off from what the reader actually did", async () => {
     await ensureFeaturedChallenges(db, today);
-    expect(await done()).toEqual({ books: false, shelf: false, reading: false, goal: false });
+    expect(await done()).toEqual({ plate: false, books: false, shelf: false, reading: false, goal: false });
 
     const a = await addBook(db, "Mothwing", "Ada Quill");
     const b = await addBook(db, "Lantern Harbour", "Bo Ferren");
     await addCopy(db, me, { editionId: a.editionId });
     await addCopy(db, me, { editionId: b.editionId });
     let guide = await guideFor(db, me, today);
-    expect(guide.steps[0]).toEqual({ id: "books", done: true });
+    expect(guide.steps[1]).toEqual({ id: "books", done: true });
     expect(guide.toStart.map((t) => t.title)).toEqual(["Lantern Harbour", "Mothwing"]);
     // This month's challenge is offered first.
     expect(guide.goals[0]).toMatchObject({ title: "December: Fireside classics", kind: "theme" });
@@ -39,7 +40,9 @@ describe("getting-started guide", () => {
     guide = await guideFor(db, me, today);
     expect(guide.toStart.map((t) => t.title)).toEqual(["Lantern Harbour"]);
     await joinFeatured(db, me, guide.goals[0]!.id);
-    expect(await done()).toEqual({ books: true, shelf: true, reading: true, goal: true });
+    expect(await done()).toMatchObject({ books: true, shelf: true, reading: true, goal: true });
+    await updateProfile(db, me, { name: "Ada Quill", handle: "ada_q", emblem: "moth", colour: "ink" });
+    expect(await done()).toMatchObject({ plate: true });
     expect((await guideFor(db, me, today)).goals.map((g) => g.kind)).not.toContain("theme");
   });
 

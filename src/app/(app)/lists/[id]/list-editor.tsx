@@ -6,6 +6,8 @@ import { useState, useTransition } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
 import { addToListAction, clearListGoalAction, copySharedListAction, deleteListAction, leaveSharedListAction, shareWithFriendAction, unshareWithFriendAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
+import { ReaderPlate } from "@/components/reader-plate";
+import type { Plate } from "@/lib/plates";
 import { Button, ErrorText, Input, ProgressBar } from "@/components/ui";
 import { StatusMenu } from "@/components/status-menu";
 import type { ListBook, ListGoal, ListProgress } from "@/domain/lists";
@@ -360,15 +362,26 @@ function FriendShares({ listId, shares }: { listId: string; shares: string[] }) 
 }
 
 /** A list a friend shared: their books, the reader's own progress, and copy or remove. */
-export function FriendView({ list, items, progress, from }: { list: { id: string; name: string; description: string | null }; items: Item[]; progress: ListProgress; from: string }) {
+export function FriendView({ list, items, progress, from, fromHandle, fromPlate }: { list: { id: string; name: string; description: string | null }; items: Item[]; progress: ListProgress; from: string; fromHandle: string | null; fromPlate: Plate | null }) {
   const { pending, error, go } = useAction();
   const [confirm, setConfirm] = useState(false);
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-col gap-5 border-b border-rule pb-6">
         <div className="flex flex-col gap-2">
-          <span className="label">
-            From <span className="normal-case">{from}</span> · {plural(items.length, "book")}
+          <span className="label flex items-center gap-2">
+            {fromPlate && <ReaderPlate plate={fromPlate} size={22} />}
+            <span>
+              From{" "}
+              {fromHandle ? (
+                <Link href={`/u/${fromHandle}`} className="normal-case hover:underline">
+                  {from}
+                </Link>
+              ) : (
+                <span className="normal-case">{from}</span>
+              )}{" "}
+              · {plural(items.length, "book")}
+            </span>
           </span>
           <h1 className="font-serif text-[2.4rem] leading-tight">{list.name}</h1>
           {list.description && <p className="max-w-xl text-[15px] whitespace-pre-line text-ink-2">{list.description}</p>}

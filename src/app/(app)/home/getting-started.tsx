@@ -13,6 +13,7 @@ import type { Guide, GuideStepId } from "@/domain/onboarding";
 import { useAction } from "@/lib/use-action";
 
 const COPY: Record<GuideStepId, { title: string; body: string }> = {
+  plate: { title: "Make your bookplate", body: "A name, a handle and an ex-libris stamp of your own, so friends recognise you." },
   books: { title: "Bring in your first books", body: "Snap a shelf, import from Goodreads, StoryGraph or your Kindle, or look a book up." },
   shelf: { title: "Name your first shelf", body: "Rooms and shelves are how you'll find any copy later. One is enough to start." },
   reading: { title: "What are you reading now?", body: "Tap the book. Readmoth keeps track of when you started." },
@@ -21,7 +22,7 @@ const COPY: Record<GuideStepId, { title: string; body: string }> = {
 
 const SHELF_IDEAS = ["Living room", "Bedroom", "Study", "Hallway"];
 
-/** Four small steps for a new account, on Home until they're done or hidden. */
+/** Five small steps for a new account, on Home until they're done or hidden. */
 export function GettingStarted({ guide }: { guide: Guide }) {
   const doneCount = guide.steps.filter((s) => s.done).length;
   const current = guide.steps.find((s) => !s.done)?.id ?? null;
@@ -102,7 +103,15 @@ export function GettingStarted({ guide }: { guide: Guide }) {
 function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
   const { pending, error, go } = useAction();
   const [name, setName] = useState("");
-  const hasBooks = guide.steps[0]!.done;
+  const hasBooks = guide.steps.find((s) => s.id === "books")!.done;
+
+  if (id === "plate") {
+    return (
+      <LinkButton href="/profile?next=/home" variant="accent" size="sm" className="self-start">
+        Make my bookplate
+      </LinkButton>
+    );
+  }
 
   if (id === "books") {
     return (

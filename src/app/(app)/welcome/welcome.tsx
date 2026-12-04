@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LinkButton } from "@/components/ui";
 
 const STEPS = [
+  ["Make your bookplate", "A name, a handle and an ex-libris stamp, so friends recognise you."],
   ["Bring in your first books", "A photo of a shelf, your Goodreads history, or a quick search."],
   ["Name your first shelf", "So you can always find a copy."],
   ["Say what you're reading", "One tap on the book."],
@@ -15,7 +16,7 @@ export function Welcome({ name }: { name: string | null }) {
       <header className="flex flex-col gap-3">
         <span className="label">Welcome{name ? `, ${name}` : ""}</span>
         <h1 className="font-serif text-[2.6rem] leading-[1.05] sm:text-[3.2rem]">Let&apos;s get your library going.</h1>
-        <p className="text-[15px] text-ink-2">Four small steps, a couple of minutes. Each one makes Readmoth useful straight away, and Home keeps track of where you are.</p>
+        <p className="text-[15px] text-ink-2">Five small steps, a couple of minutes. Each one makes Readmoth useful straight away, and Home keeps track of where you are.</p>
       </header>
 
       <ol className="flex flex-col border-t border-rule">
@@ -31,13 +32,16 @@ export function Welcome({ name }: { name: string | null }) {
       </ol>
 
       <section className="flex flex-col gap-4">
-        <h2 className="label">Start with your books</h2>
+        <LinkButton href="/profile?next=/home" variant="accent" size="lg" className="self-start">
+          Make my bookplate
+        </LinkButton>
+        <h2 className="label mt-4">Or start with your books</h2>
         <div className="flex flex-wrap gap-2">
-          <LinkButton href="/snap" variant="accent">
+          <LinkButton href="/snap" variant="line">
             Snap a shelf
           </LinkButton>
           <LinkButton href="/import" variant="line">
-            Import from Goodreads or StoryGraph
+            Import from Goodreads, StoryGraph or Kindle
           </LinkButton>
           <LinkButton href="/add" variant="line">
             Find a book

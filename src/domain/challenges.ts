@@ -28,12 +28,12 @@ import {
 } from "./bingo-categories";
 import { BADGE_BY_ID, badgeMatches, monthlyFor } from "./badges";
 import { parseDate, todayUtc } from "./dates";
+import { plateOf, shortName, type Plate } from "./profile";
 import { getStatus, setStatus, startReread } from "./reading";
 import { conflict, DomainError, invalid, notFound } from "./errors";
 
 export type Challenge = typeof challenges.$inferSelect;
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0] || "Reader";
 
 const MAX_TITLE = 80;
 const MAX_TARGET = 1000;
@@ -106,9 +106,9 @@ export async function inviteFor(db: DbLike, code: string | null | undefined, tod
   if (!c || c.featuredSlug || c.endsOn < today) return null;
   const [members, owner] = await Promise.all([
     db.$count(challengeMembers, eq(challengeMembers.challengeId, c.id)),
-    c.ownerId ? db.query.user.findFirst({ where: eq(user.id, c.ownerId), columns: { name: true } }) : undefined,
+    c.ownerId ? db.query.user.findFirst({ where: eq(user.id, c.ownerId), columns: { name: true, handle: true } }) : undefined,
   ]);
-  return { challengeId: c.id, title: c.title, kind: c.kind, inviter: owner?.name ? firstName(owner.name) : null, members, seatsLeft: members < INVITE_SEATS };
+  return { challengeId: c.id, title: c.title, kind: c.kind, inviter: owner && shortName(owner) !== "A reader" ? shortName(owner) : null, members, seatsLeft: members < INVITE_SEATS };
 }
 
 /** Whether an invite link lets someone new create an account. */
@@ -216,7 +216,7 @@ export type Progress = {
   lines: number;
 };
 
-export type MemberProgress = { userId: string; name: string; progress: Progress; joinedOn: string };
+export type MemberProgress = { userId: string; name: string; handle: string | null; plate: Plate; progress: Progress; joinedOn: string };
 
 
 async function squaresFor(db: DbLike, challengeId: string, userIds: string[]) {
@@ -259,14 +259,24 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
 
 export async function membersWithProgress(db: DbLike, c: Challenge): Promise<MemberProgress[]> {
   const rows = await db
-    .select({ userId: challengeMembers.userId, name: user.name, joinedAt: challengeMembers.joinedAt })
+    .select({ userId: challengeMembers.userId, name: user.name, handle: user.handle, plateEmblem: user.plateEmblem, plateColour: user.plateColour, joinedAt: challengeMembers.joinedAt })
     .from(challengeMembers)
     .innerJoin(user, eq(challengeMembers.userId, user.id))
     .where(eq(challengeMembers.challengeId, c.id))
     .orderBy(asc(challengeMembers.joinedAt));
   const progress = await progressOf(db, c, rows.map((r) => r.userId));
   return rows
-    .map((r) => ({ userId: r.userId, name: firstName(r.name), progress: progress.get(r.userId)!, joinedOn: isoDay(r.joinedAt) }))
+    .map((r) => {
+      const name = shortName(r);
+      return {
+        userId: r.userId,
+        name: name === "A reader" ? "Reader" : name,
+        handle: r.handle,
+        plate: plateOf({ id: r.userId, ...r }),
+        progress: progress.get(r.userId)!,
+        joinedOn: isoDay(r.joinedAt),
+      };
+    })
     .sort((a, b) => b.progress.lines - a.progress.lines || b.progress.done - a.progress.done);
 }
 

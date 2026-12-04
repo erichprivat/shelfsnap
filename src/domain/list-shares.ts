@@ -3,6 +3,7 @@ import type { DbLike } from "@/db";
 import { listItems, lists, listShares, user } from "@/db/schema";
 import { invalid, notFound } from "./errors";
 import { addToList, createList, getOwnedList, listWithItems } from "./lists";
+import { plateOf, shortName } from "./profile";
 
 /** Friends one list can be shared with. */
 export const MAX_SHARES_PER_LIST = 25;
@@ -16,8 +17,14 @@ async function emailOf(db: DbLike, userId: string) {
   return normalEmail(me.email);
 }
 
-/** How a friend sees the sharer: their first name, or their address when the account has no name. */
-const sharer = (u: { name: string | null; email: string } | undefined) => u?.name?.trim().split(/\s+/)[0] || u?.email || "A friend";
+type Owner = { id: string; name: string | null; email: string; handle: string | null; plateEmblem: string | null; plateColour: string | null };
+
+/** How a friend sees the sharer: their first name or handle, their address only if they have neither, and their bookplate. */
+const sharer = (u: Owner | undefined) => {
+  if (!u) return { from: "A friend", fromHandle: null, fromPlate: null };
+  const name = shortName({ name: u.name ?? "", handle: u.handle });
+  return { from: name === "A reader" ? u.email : name, fromHandle: u.handle, fromPlate: plateOf({ ...u, name: u.name ?? "" }) };
+};
 
 /** Shares a list with a friend's email address. Sharing again is harmless. */
 export async function shareListWith(db: DbLike, ownerId: string, listId: string, rawEmail: string) {
@@ -48,7 +55,7 @@ export async function sharesOf(db: DbLike, ownerId: string, listId: string) {
 export async function listsSharedWith(db: DbLike, userId: string) {
   const email = await emailOf(db, userId);
   const rows = await db
-    .select({ listId: listShares.listId, seenAt: listShares.seenAt, ownerName: user.name, ownerEmail: user.email, ownerId: lists.userId })
+    .select({ listId: listShares.listId, seenAt: listShares.seenAt, ownerId: lists.userId, owner: { id: user.id, name: user.name, email: user.email, handle: user.handle, plateEmblem: user.plateEmblem, plateColour: user.plateColour } })
     .from(listShares)
     .innerJoin(lists, eq(listShares.listId, lists.id))
     .innerJoin(user, eq(lists.userId, user.id))
@@ -61,14 +68,14 @@ export async function listsSharedWith(db: DbLike, userId: string) {
   });
   return full.map((l) => {
     const r = mine.find((m) => m.listId === l.id)!;
-    return { ...l, from: sharer({ name: r.ownerName, email: r.ownerEmail }), seen: r.seenAt !== null };
+    return { ...l, ...sharer(r.owner), seen: r.seenAt !== null };
   });
 }
 
 /** A list this reader may open: their own, or one shared with their address. */
 export async function visibleList(db: DbLike, userId: string, listId: string) {
   const own = await db.query.lists.findFirst({ where: and(eq(lists.id, listId), eq(lists.userId, userId)), columns: { id: true } });
-  if (own) return { list: await listWithItems(db, { userId, id: listId }), from: null };
+  if (own) return { list: await listWithItems(db, { userId, id: listId }), from: null, fromHandle: null, fromPlate: null };
   const email = await emailOf(db, userId);
   const share = await db.query.listShares.findFirst({ where: and(eq(listShares.listId, listId), eq(listShares.email, email)) });
   if (!share) throw notFound("List");
@@ -77,8 +84,11 @@ export async function visibleList(db: DbLike, userId: string, listId: string) {
     with: { items: { orderBy: [asc(listItems.position)], with: { work: { with: { editions: true } } } } },
   });
   if (!list) throw notFound("List");
-  const owner = await db.query.user.findFirst({ where: eq(user.id, list.userId), columns: { name: true, email: true } });
-  return { list, from: sharer(owner) };
+  const owner = await db.query.user.findFirst({
+    where: eq(user.id, list.userId),
+    columns: { id: true, name: true, email: true, handle: true, plateEmblem: true, plateColour: true },
+  });
+  return { list, ...sharer(owner) };
 }
 
 /** The friend opened it: Home stops mentioning it. */

@@ -32,7 +32,13 @@ export const user = sqliteTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: integer("email_verified", { mode: "boolean" }).notNull().default(false),
   image: text("image"),
+  // Badge ids of the genres the reader loves; shown on their profile.
   favoriteGenres: text("favorite_genres", { mode: "json" }).$type<string[]>().notNull().default(sql`'[]'`),
+  // The reader's profile: an @handle friends can find, and the bookplate that stands for them.
+  handle: text("handle").unique(),
+  plateEmblem: text("plate_emblem"),
+  plateColour: text("plate_colour"),
+  bio: text("bio"),
   onboardedAt: integer("onboarded_at", { mode: "timestamp_ms" }),
   // Email the reader when a book they lent is due back.
   loanReminders: integer("loan_reminders", { mode: "boolean" }).notNull().default(true),
