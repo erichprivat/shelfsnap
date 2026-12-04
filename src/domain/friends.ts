@@ -1,6 +1,6 @@
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { editions, friendships, readingStatus, readThroughs, user, works } from "@/db/schema";
+import { copies, editions, friendships, readingStatus, readThroughs, user, works } from "@/db/schema";
 import { invalid, notFound } from "./errors";
 import { normaliseHandle, plateOf, readerName, type Plate } from "./profile";
 
@@ -183,4 +183,23 @@ export async function friendsActivity(db: DbLike, me: string, today: string, lim
     if (!reader || !w) return [];
     return [{ reader, kind: e.kind, workId: w.id, title: w.title, author: w.authors[0] ?? null, coverUrl: w.editions.find((x) => x.coverUrl)?.coverUrl ?? null, on: e.on }];
   });
+}
+
+export type Borrowing = { owner: Reader; workId: string; title: string; author: string | null; lentAt: string | null; dueBackAt: string | null };
+
+/** Books this reader has from friends who lent them through Readmoth. */
+export async function borrowedFromFriends(db: DbLike, me: string): Promise<Borrowing[]> {
+  const rows = await db
+    .select({ ownerId: copies.userId, workId: works.id, title: works.title, authors: works.authors, lentAt: copies.lentAt, dueBackAt: copies.dueBackAt })
+    .from(copies)
+    .innerJoin(editions, eq(copies.editionId, editions.id))
+    .innerJoin(works, eq(editions.workId, works.id))
+    .where(and(eq(copies.lentToUser, me), isNotNull(copies.lentTo)));
+  if (rows.length === 0) return [];
+  const owners = await db.query.user.findMany({ where: inArray(user.id, [...new Set(rows.map((r) => r.ownerId))]) });
+  const byId = new Map(owners.map((o) => [o.id, asReader(o)]));
+  return rows
+    .filter((r) => byId.has(r.ownerId))
+    .map((r) => ({ owner: byId.get(r.ownerId)!, workId: r.workId, title: r.title, author: r.authors[0] ?? null, lentAt: r.lentAt, dueBackAt: r.dueBackAt }))
+    .sort((a, b) => (a.dueBackAt ?? "9999").localeCompare(b.dueBackAt ?? "9999"));
 }

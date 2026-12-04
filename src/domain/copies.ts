@@ -1,6 +1,8 @@
 import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { copies, editions, type CopyFormat } from "@/db/schema";
+import { copies, editions, user, type CopyFormat } from "@/db/schema";
+import { areFriends } from "./friends";
+import { readerName } from "./profile";
 import { conflict, invalid, notFound } from "./errors";
 import { getOwnedLocation } from "./locations";
 import { needsRebalance, positionBetween } from "./ordering";
@@ -177,13 +179,22 @@ export async function lendCopy(
   db: DbLike,
   userId: string,
   copyId: string,
-  input: { to: string; on?: string | null; dueBack?: string | null },
+  input: { to: string; friendId?: string | null; on?: string | null; dueBack?: string | null },
   now = new Date(),
 ) {
   const copy = await getOwnedCopy(db, userId, copyId);
   if (copy.format !== "physical") throw invalid("Only physical copies can be lent out");
   if (copy.lentTo) throw conflict(`This copy is already with ${copy.lentTo}`);
-  const to = input.to.replace(/\s+/g, " ").trim();
+  // Lent to a Readmoth friend: their name comes from their profile, and they can see the loan.
+  let lentToUser: string | null = null;
+  let to = input.to.replace(/\s+/g, " ").trim();
+  if (input.friendId) {
+    if (!(await areFriends(db, userId, input.friendId))) throw invalid("You can only pick a friend here. Type their name instead");
+    const friend = await db.query.user.findFirst({ where: eq(user.id, input.friendId) });
+    if (!friend) throw notFound("Friend");
+    lentToUser = friend.id;
+    to = readerName(friend);
+  }
   if (!to) throw invalid("Who are you lending it to?");
   if (to.length > 80) throw invalid("Keep the name under 80 characters");
 
@@ -194,7 +205,7 @@ export async function lendCopy(
 
   const [row] = await db
     .update(copies)
-    .set({ lentTo: to, lentAt, dueBackAt, remindedFor: null })
+    .set({ lentTo: to, lentToUser, lentAt, dueBackAt, remindedFor: null })
     .where(eq(copies.id, copyId))
     .returning();
   return row!;
@@ -215,7 +226,7 @@ export async function returnCopy(db: DbLike, userId: string, copyId: string) {
   if (!copy.lentTo) return copy;
   const [row] = await db
     .update(copies)
-    .set({ lentTo: null, lentAt: null, dueBackAt: null, remindedFor: null })
+    .set({ lentTo: null, lentToUser: null, lentAt: null, dueBackAt: null, remindedFor: null })
     .where(eq(copies.id, copyId))
     .returning();
   return row!;

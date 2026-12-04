@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { DomainError } from "@/domain/errors";
 import { todayUtc } from "@/domain/dates";
 import { markShareSeen, sharesOf, visibleList } from "@/domain/list-shares";
+import { friendsOverview } from "@/domain/friends";
 import { listBooks, listGoal, listProgress } from "@/domain/lists";
 import { requireUser } from "@/server/auth";
 import { FriendView, ListEditor } from "./list-editor";
@@ -20,6 +21,7 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   });
   if (from) await markShareSeen(db, user.id, id);
   const shares = from ? [] : await sharesOf(db, user.id, id);
+  const friends = from ? [] : (await friendsOverview(db, user.id)).friends;
   const ids = list.items.map((it) => it.workId);
   const books = await listBooks(db, user.id, ids);
   const progress = listProgress(ids, books);
@@ -46,6 +48,7 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
           progress={progress}
           goal={listGoal(list, progress, today)}
           shares={shares}
+          friends={friends}
           goalInput={{ hasGoal: list.hasGoal, target: list.goalTarget, dueOn: list.dueOn }}
           today={today}
         />

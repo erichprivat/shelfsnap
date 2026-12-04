@@ -1,8 +1,9 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { friendships } from "@/db/schema";
+import { copies, friendships } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { deleteAccount } from "./account";
+import { addCopy, lendCopy } from "./copies";
 import { friendsActivity, friendsOverview, readingOf, relationTo, removeFriendship, respondToRequest, sendFriendRequest, sendFriendRequestByHandle } from "./friends";
 import { acceptInvite, inviteCodeOf, personalInvite } from "./personal-invites";
 import { updateProfile } from "./profile";
@@ -68,6 +69,15 @@ describe("friends", () => {
       now: [{ workId: a.workId, title: "Mothwing", author: "Ada Quill" }],
       finished: [{ workId: b.workId, title: "Lantern Harbour", author: "Bo Ferren", finishedAt: "2026-11-20" }],
     });
+  });
+
+  it("keeps a friend's loan when the borrower deletes their account", async () => {
+    await sendFriendRequest(db, ada, bo);
+    await respondToRequest(db, bo, ada, true);
+    const c = await addCopy(db, ada, { editionId: (await addBook(db, "Mothwing", "X")).editionId });
+    await lendCopy(db, ada, c.id, { to: "", friendId: bo }, new Date("2026-12-04T12:00:00Z"));
+    await deleteAccount(db, bo);
+    expect(await db.query.copies.findFirst({ where: eq(copies.id, c.id) })).toMatchObject({ lentTo: "Bo Ferren", lentToUser: null });
   });
 
   it("goes when an account is deleted", async () => {

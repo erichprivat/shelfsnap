@@ -117,10 +117,10 @@ export async function reorderCopyAction(copyId: string, afterCopyId: string | nu
   });
 }
 
-export async function lendCopyAction(workId: string, copyId: string, input: { to: string; dueBack?: string | null }) {
+export async function lendCopyAction(workId: string, copyId: string, input: { to: string; friendId?: string | null; dueBack?: string | null }) {
   const user = await requireUser();
   return run(async () => {
-    await lendCopy(db, user.id, copyId, input);
+    await lendCopy(db, user.id, copyId, { to: String(input?.to ?? ""), friendId: input?.friendId ? String(input.friendId) : null, dueBack: input?.dueBack ?? null });
     touched(workId);
   });
 }

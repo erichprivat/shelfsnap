@@ -1,16 +1,17 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
-import { copies, editions, listItems, lists, works } from "@/db/schema";
+import { copies, editions, listItems, lists, user as userTable, works } from "@/db/schema";
 import { bookInChallenges } from "@/domain/challenges";
 import { isOverdue } from "@/domain/copies";
 import { todayUtc } from "@/domain/dates";
 import { shelvesFor } from "@/domain/library";
 import { notesFor } from "@/domain/notes";
+import { friendsOverview } from "@/domain/friends";
 import { getStatus, readThroughsFor } from "@/domain/reading";
 import { Cover } from "@/components/cover";
 import { formatDate, FORMAT_LABEL } from "@/lib/labels";
@@ -38,7 +39,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
   // Never looked up (a snap candidate, or added while the catalogues were down): fetch details for next time.
   if (!work.enrichedAt) after(() => enrichBook(work.id));
 
-  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes] = await Promise.all([
+  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes, overview] = await Promise.all([
     db
       .select({ copy: copies, edition: editions })
       .from(copies)
@@ -51,7 +52,12 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
     db.select({ listId: listItems.listId }).from(listItems).innerJoin(lists, eq(listItems.listId, lists.id)).where(and(eq(listItems.workId, workId), eq(lists.userId, user.id))),
     bookInChallenges(db, user.id, workId),
     notesFor(db, user.id, workId),
+    friendsOverview(db, user.id),
   ]);
+  // Loans to friends link to their profile.
+  const borrowerIds = myCopies.map(({ copy }) => copy.lentToUser).filter((id): id is string => Boolean(id));
+  const borrowers = borrowerIds.length ? await db.query.user.findMany({ where: inArray(userTable.id, borrowerIds), columns: { id: true, handle: true } }) : [];
+  const handleOf = new Map(borrowers.map((b) => [b.id, b.handle]));
   const lastRead = reads.filter((r) => r.outcome === "finished").sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0];
 
   const paths = placePaths(places);
@@ -132,12 +138,14 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
                   locationId: copy.locationId,
                   place: copy.locationId ? (paths.get(copy.locationId) ?? []).join(" / ") : null,
                   lentTo: copy.lentTo,
+                  lentToHandle: copy.lentToUser ? (handleOf.get(copy.lentToUser) ?? null) : null,
                   lentAt: copy.lentAt,
                   dueBackAt: copy.dueBackAt,
                   overdue: isOverdue(copy),
                   edition: [edition.publisher, edition.publishYear, edition.binding !== "unknown" ? edition.binding : null].filter(Boolean).join(" · "),
                 }}
                 places={placeOptions}
+                friends={overview.friends}
               />
             ))}
           </ul>

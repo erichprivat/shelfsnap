@@ -5,6 +5,7 @@ import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { upsertBook } from "./catalogue";
 import { addCopy, changeDueDate, findDuplicates, isOverdue, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy } from "./copies";
 import { createLocation } from "./locations";
+import { borrowedFromFriends, respondToRequest, sendFriendRequest } from "./friends";
 import { setStatus } from "./reading";
 import type { IsoDate } from "./dates";
 
@@ -140,6 +141,18 @@ describe("lending", () => {
     expect((await changeDueDate(db, me, c.id, null)).dueBackAt).toBeNull();
     const other = await makeUser(db, "Someone Else");
     await expect(changeDueDate(db, other, c.id, "2026-07-01")).rejects.toThrow(/not found/i);
+  });
+  it("lends to a friend by their account, and lets them see it", async () => {
+    const bo = await makeUser(db, "Bo Ferren");
+    const c = await addCopy(db, me, { editionId: (await addBook(db, "Mothwing", "X")).editionId });
+    await expect(lendCopy(db, me, c.id, { to: "", friendId: bo }, now)).rejects.toThrow(/only pick a friend/);
+    await sendFriendRequest(db, me, bo);
+    await respondToRequest(db, bo, me, true);
+    const lent = await lendCopy(db, me, c.id, { to: "", friendId: bo, dueBack: "2026-07-01" }, now);
+    expect(lent).toMatchObject({ lentTo: "Bo Ferren", lentToUser: bo });
+    expect(await borrowedFromFriends(db, bo)).toEqual([expect.objectContaining({ title: "Mothwing", dueBackAt: "2026-07-01", owner: expect.objectContaining({ id: me }) })]);
+    await returnCopy(db, me, c.id);
+    expect(await borrowedFromFriends(db, bo)).toEqual([]);
   });
   it("won't lend an ebook", async () => {
     const { editionId } = await upsertBook(db, { title: "E", authors: ["X"], edition: { binding: "ebook" } });

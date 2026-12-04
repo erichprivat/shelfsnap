@@ -125,6 +125,8 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.update(locations).set({ parentId: null }).where(eq(locations.userId, userId));
   await db.delete(locations).where(eq(locations.userId, userId));
   await db.delete(friendships).where(or(eq(friendships.requesterId, userId), eq(friendships.addresseeId, userId)));
+  // Friends' books lent to this reader stay lent, just no longer linked to the account.
+  await db.update(copies).set({ lentToUser: null }).where(eq(copies.lentToUser, userId));
   // People this reader invited keep their accounts; they just no longer point here.
   await db.update(user).set({ invitedBy: null }).where(eq(user.invitedBy, userId));
   await db.delete(session).where(eq(session.userId, userId));

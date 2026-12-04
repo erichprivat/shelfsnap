@@ -184,6 +184,8 @@ export const copies = sqliteTable(
     acquiredAt: text("acquired_at"),
     notes: text("notes"),
     lentTo: text("lent_to"),
+    // When the borrower is a Readmoth friend: their account, so they can see what they borrowed.
+    lentToUser: text("lent_to_user").references(() => user.id, { onDelete: "set null" }),
     lentAt: text("lent_at"),
     dueBackAt: text("due_back_at"),
     // The due date a reminder email went out for; a new due date gets a new reminder.

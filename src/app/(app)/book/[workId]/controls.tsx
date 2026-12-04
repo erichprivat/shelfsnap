@@ -17,6 +17,8 @@ import {
 } from "@/app/actions/books";
 import { addToListAction, createListAction, removeFromListAction } from "@/app/actions/lists";
 import { showFinishSheet } from "@/components/finish-sheet";
+import { ReaderPlate } from "@/components/reader-plate";
+import type { Reader } from "@/domain/friends";
 import { Rating } from "@/components/rating";
 import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
 import type { CopyFormat, ReadingStatus } from "@/db/schema";
@@ -88,6 +90,7 @@ export function TopRating({ workId, readId, rating, notes }: { workId: string; r
 
 type CopyView = {
   id: string;
+  lentToHandle: string | null;
   format: CopyFormat;
   formatLabel: string;
   locationId: string | null;
@@ -100,10 +103,12 @@ type CopyView = {
 };
 type Place = { id: string; label: string };
 
-export function CopyCard({ workId, title, today, copy, places }: { workId: string; title: string; today: string; copy: CopyView; places: Place[] }) {
+export function CopyCard({ workId, title, today, copy, places, friends = [] }: { workId: string; title: string; today: string; copy: CopyView; places: Place[]; friends?: Reader[] }) {
   const { pending, error, go } = useAction();
   const [mode, setMode] = useState<"idle" | "lend" | "remove" | "due">("idle");
   const [to, setTo] = useState("");
+  // A friend picked from the chips; typing a name instead lends to someone outside Readmoth.
+  const [friend, setFriend] = useState<Reader | null>(null);
   const [due, setDue] = useState("");
   const [newDue, setNewDue] = useState("");
   return (
@@ -116,7 +121,15 @@ export function CopyCard({ workId, title, today, copy, places }: { workId: strin
           </span>
           {copy.lentTo ? (
             <span className={`text-sm ${copy.overdue ? "text-accent" : "text-ochre"}`}>
-              With {copy.lentTo} since {formatDate(copy.lentAt)}
+              With{" "}
+              {copy.lentToHandle ? (
+                <Link href={`/u/${copy.lentToHandle}`} className="underline-offset-4 hover:underline">
+                  {copy.lentTo}
+                </Link>
+              ) : (
+                copy.lentTo
+              )}{" "}
+              since {formatDate(copy.lentAt)}
               {copy.dueBackAt && ` · ${copy.overdue ? "was due" : "due"} ${formatDate(copy.dueBackAt)}`}
             </span>
           ) : null}
@@ -201,12 +214,40 @@ export function CopyCard({ workId, title, today, copy, places }: { workId: strin
           className="flex flex-col gap-4 border-t border-rule pt-4"
           onSubmit={(e) => {
             e.preventDefault();
-            go(() => lendCopyAction(workId, copy.id, { to, dueBack: due || null }), () => setMode("idle"));
+            go(() => lendCopyAction(workId, copy.id, { to, friendId: friend?.id ?? null, dueBack: due || null }), () => setMode("idle"));
           }}
         >
           <Field label="Who's borrowing it?">
-            <Input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Their name" autoFocus required maxLength={80} autoComplete="off" className="h-11 text-[15px]" />
+            <Input
+              value={friend ? friend.name : to}
+              onChange={(e) => {
+                setFriend(null);
+                setTo(e.target.value);
+              }}
+              placeholder={friends.length ? "A friend below, or anyone's name" : "Their name"}
+              autoFocus
+              required
+              maxLength={80}
+              autoComplete="off"
+              className="h-11 text-[15px]"
+            />
           </Field>
+          {friends.length > 0 && (
+            <div className="-mt-2 flex flex-wrap gap-1.5" aria-label="Lend to a friend">
+              {friends.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={friend?.id === f.id}
+                  onClick={() => setFriend(friend?.id === f.id ? null : f)}
+                  className="flex items-center gap-1.5 rounded-full border border-rule-strong py-0.5 pr-3 pl-0.5 text-[13px] text-ink-2 hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
+                >
+                  <ReaderPlate plate={f.plate} size={20} />
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             <Field label="Due back (optional)">
               <Input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} className="h-10 text-sm" />

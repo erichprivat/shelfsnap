@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/db";
-import { friendsOverview, type Reader } from "@/domain/friends";
+import { borrowedFromFriends, friendsOverview, type Reader } from "@/domain/friends";
 import { FriendButton } from "@/components/friend-button";
 import { ReaderPlate } from "@/components/reader-plate";
 import { LinkButton, PageHead } from "@/components/ui";
@@ -32,7 +32,7 @@ function Person({ r, aside, note }: { r: Reader; aside?: React.ReactNode; note?:
 
 export default async function FriendsPage() {
   const user = await requireUser();
-  const { friends, received, sent } = await friendsOverview(db, user.id);
+  const [{ friends, received, sent }, borrowing] = await Promise.all([friendsOverview(db, user.id), borrowedFromFriends(db, user.id)]);
   return (
     <div className="flex flex-col gap-10">
       <PageHead
@@ -73,6 +73,28 @@ export default async function FriendsPage() {
           </ul>
         )}
       </section>
+
+      {borrowing.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="border-b border-rule pb-2 font-serif text-2xl">Borrowing from friends</h2>
+          <ul className="flex flex-col">
+            {borrowing.map((b) => (
+              <li key={`${b.owner.id}:${b.workId}`} className="flex flex-wrap items-center gap-3 border-b border-rule py-3">
+                <ReaderPlate plate={b.owner.plate} size={28} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <Link href={`/book/${b.workId}`} className="truncate font-serif text-[16px] hover:underline">
+                    {b.title}
+                  </Link>
+                  <span className="text-xs text-ink-3">
+                    {b.owner.name}&apos;s copy{b.lentAt ? ` · since ${formatDate(b.lentAt, { year: false })}` : ""}
+                    {b.dueBackAt ? ` · back by ${formatDate(b.dueBackAt, { year: false })}` : ""}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="flex flex-col gap-3">
         <h2 className="label">Add a friend by handle</h2>

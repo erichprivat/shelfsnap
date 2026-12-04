@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { user } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
-import { copySharedList, leaveSharedList, listsSharedWith, markShareSeen, shareListWith, sharesOf, unshareListWith, visibleList } from "./list-shares";
+import { copySharedList, leaveSharedList, listsSharedWith, markShareSeen, shareListWith, shareListWithFriend, sharesOf, unshareListWith, unshareListWithFriend, visibleList } from "./list-shares";
+import { respondToRequest, sendFriendRequest } from "./friends";
 import { addToList, createList, listWithItems } from "./lists";
 
 let db: TestDb;
@@ -28,7 +29,7 @@ describe("sharing a list with a friend", () => {
     const boEmail = await emailOf(bo);
     await shareListWith(db, ada, l.id, `  ${boEmail.toUpperCase()} `);
     await shareListWith(db, ada, l.id, boEmail);
-    expect(await sharesOf(db, ada, l.id)).toEqual([boEmail.toLowerCase()]);
+    expect(await sharesOf(db, ada, l.id)).toEqual([{ email: boEmail.toLowerCase(), friend: null }]);
 
     const shared = await listsSharedWith(db, bo);
     expect(shared).toEqual([expect.objectContaining({ id: l.id, name: "Winter", from: "Ada", seen: false })]);
@@ -79,5 +80,19 @@ describe("sharing a list with a friend", () => {
     expect(await listsSharedWith(db, bo)).toEqual([]);
     // Ada's list is untouched.
     expect((await listWithItems(db, { userId: ada, id: l.id })).items).toHaveLength(2);
+  });
+});
+
+describe("sharing with a friend", () => {
+  it("shares by friendship, and shows the friend rather than their address", async () => {
+    const l = await adasList();
+    await expect(shareListWithFriend(db, ada, l.id, bo)).rejects.toThrow(/share with friends/);
+    await sendFriendRequest(db, ada, bo);
+    await respondToRequest(db, bo, ada, true);
+    await shareListWithFriend(db, ada, l.id, bo);
+    expect(await sharesOf(db, ada, l.id)).toEqual([{ email: null, friend: expect.objectContaining({ id: bo, name: "Bo Ferren" }) }]);
+    expect((await listsSharedWith(db, bo)).map((s) => s.name)).toEqual(["Winter"]);
+    await unshareListWithFriend(db, ada, l.id, bo);
+    expect(await sharesOf(db, ada, l.id)).toEqual([]);
   });
 });
