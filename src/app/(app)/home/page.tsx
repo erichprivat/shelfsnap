@@ -5,6 +5,10 @@ import { db } from "@/db";
 import { todayUtc } from "@/domain/dates";
 import { homeFor, type Home, type NeedsYou } from "@/domain/home";
 import { guideFor, showsGuide } from "@/domain/onboarding";
+import { friendsActivity, type FriendActivity } from "@/domain/friends";
+import { friendships } from "@/db/schema";
+import { and, or } from "drizzle-orm";
+import { ReaderPlate } from "@/components/reader-plate";
 import { eq } from "drizzle-orm";
 import { user as userTable } from "@/db/schema";
 import { Cover } from "@/components/cover";
@@ -24,6 +28,10 @@ export default async function HomePage() {
   const today = todayUtc();
   const [home, me] = await Promise.all([homeFor(db, user.id, today), db.query.user.findFirst({ where: eq(userTable.id, user.id), columns: { createdAt: true, onboardedAt: true } })]);
   const guide = me && showsGuide(me) ? await guideFor(db, user.id, today) : null;
+  const [activity, friendCount] = await Promise.all([
+    friendsActivity(db, user.id, today),
+    db.$count(friendships, and(eq(friendships.status, "accepted"), or(eq(friendships.requesterId, user.id), eq(friendships.addresseeId, user.id)))),
+  ]);
   const name = firstName(user.name);
   const fresh = home.books === 0 && home.reading.length === 0;
 
@@ -42,6 +50,7 @@ export default async function HomePage() {
         <>
           <NeedsSection needs={home.needs} />
           {home.reading.length > 0 && <ReadingNow home={home} />}
+          <FriendsStrip activity={activity} friends={friendCount} today={today} />
           {home.challenges.length > 0 && <Challenges home={home} today={today} />}
         </>
       )}
@@ -125,6 +134,80 @@ function ReadingNow({ home }: { home: Home }) {
           </li>
         ))}
       </ul>
+    </Section>
+  );
+}
+
+const ago = (on: string, today: string) => {
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${on}T00:00:00Z`)) / 86_400_000);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return new Date(`${on}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+};
+
+/** What friends started and finished lately; without friends, a nudge to bring some in. */
+function FriendsStrip({ activity, friends, today }: { activity: FriendActivity[]; friends: number; today: string }) {
+  if (friends === 0) {
+    return (
+      <section className="flex flex-col gap-3 rounded-[4px] border border-dashed border-rule-strong p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <span className="font-serif text-xl">Reading is better with friends</span>
+          <span className="text-sm text-ink-2">See what they&apos;re reading, share lists, and play challenges together.</span>
+        </div>
+        <div className="flex shrink-0 gap-2">
+          <LinkButton href="/invite" variant="accent" size="sm">
+            Invite a friend
+          </LinkButton>
+          <LinkButton href="/friends" variant="line" size="sm">
+            Find by handle
+          </LinkButton>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <Section
+      title="Friends"
+      action={
+        <Link href="/friends" className="text-sm text-ink-3 hover:text-ink">
+          All friends →
+        </Link>
+      }
+    >
+      {activity.length === 0 ? (
+        <p className="text-[15px] text-ink-2">Quiet lately. When friends start or finish a book, it shows up here.</p>
+      ) : (
+        <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:px-0">
+          {activity.map((a) => (
+            <li key={`${a.reader.id}:${a.workId}`} className="w-60 shrink-0 snap-start">
+              <div className="flex h-full gap-3 rounded-[3px] border border-rule bg-paper-raised p-3">
+                <Link href={`/book/${a.workId}`} className="w-12 shrink-0">
+                  <Cover seed={a.workId} title={a.title} authors={a.author ? [a.author] : []} url={a.coverUrl} size="sm" />
+                </Link>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="flex items-center gap-1.5 text-[13px] text-ink-2">
+                    <ReaderPlate plate={a.reader.plate} size={18} />
+                    {a.reader.handle ? (
+                      <Link href={`/u/${a.reader.handle}`} className="truncate hover:text-ink hover:underline">
+                        {a.reader.name}
+                      </Link>
+                    ) : (
+                      <span className="truncate">{a.reader.name}</span>
+                    )}
+                  </span>
+                  <span className="text-xs text-ink-3">
+                    <span className={a.kind === "finished" ? "font-medium text-moss" : "text-ink-2"}>{a.kind === "finished" ? "Finished" : "Started"}</span> · {ago(a.on, today)}
+                  </span>
+                  <Link href={`/book/${a.workId}`} className="line-clamp-2 font-serif text-[15px] leading-snug hover:underline">
+                    {a.title}
+                  </Link>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </Section>
   );
 }
