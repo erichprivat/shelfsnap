@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { checkHandleAction, saveProfileAction } from "@/app/actions/profile";
@@ -16,7 +17,7 @@ const initials = (name: string, handle: string) => {
 };
 
 /** Name, handle, bookplate, a line about you and the genres you love, with the plate drawn as you go. */
-export function ProfileForm({ start, genres, next, submitLabel = "Save" }: { start: ProfileStart; genres: { id: string; genre: string }[]; next: string; submitLabel?: string }) {
+export function ProfileForm({ start, genres, next, submitLabel = "Save", short = false }: { start: ProfileStart; genres: { id: string; genre: string }[]; next: string; submitLabel?: string; /** Only what others recognise you by, with a way to skip. */ short?: boolean }) {
   const router = useRouter();
   const [name, setName] = useState(start.name);
   const [handle, setHandle] = useState(start.handle);
@@ -121,6 +122,8 @@ export function ProfileForm({ start, genres, next, submitLabel = "Save" }: { sta
           </div>
         </fieldset>
 
+        {!short && (
+          <>
         <label className="flex flex-col gap-1.5">
           <span className="label">A line about you (optional)</span>
           <Input value={bio} onChange={(e) => setBio(e.target.value)} maxLength={160} placeholder="e.g. Slow reader, fast lender. Mostly Nordic noir." />
@@ -145,11 +148,20 @@ export function ProfileForm({ start, genres, next, submitLabel = "Save" }: { sta
             })}
           </div>
         </fieldset>
+          </>
+        )}
 
         <ErrorText>{error}</ErrorText>
-        <Button variant="accent" disabled={pending || !name.trim() || handle.replace(/^@/, "").length < 3 || free === false} className="self-start">
-          {pending ? "Saving…" : submitLabel}
-        </Button>
+        <div className="flex flex-wrap items-center gap-5">
+          <Button variant="accent" disabled={pending || !name.trim() || handle.replace(/^@/, "").length < 3 || free === false}>
+            {pending ? "Saving…" : submitLabel}
+          </Button>
+          {short && (
+            <Link href={next} className="text-sm text-ink-3 underline-offset-4 hover:text-ink hover:underline">
+              Skip for now
+            </Link>
+          )}
+        </div>
       </div>
 
       <aside className="order-first flex items-center gap-4 lg:order-none lg:flex-col lg:items-start" aria-label="Preview">

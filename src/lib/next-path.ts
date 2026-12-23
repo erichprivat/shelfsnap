@@ -22,3 +22,12 @@ export function inviteCodeFromPath(path: unknown): string | null {
   if (typeof path !== "string") return null;
   return /^\/join\/([a-z0-9]{4,32})\/?$/i.exec(path)?.[1]?.toLowerCase() ?? null;
 }
+
+/** Where someone goes after joining a challenge by link: past the bookplate first, if they haven't made one. */
+export function afterJoiningPath(challengeId: string, hasBookplate: boolean) {
+  const challenge = `/challenges/${challengeId}`;
+  return hasBookplate ? challenge : `/profile?next=${encodeURIComponent(challenge)}`;
+}
+
+/** Whether a path is a single challenge, like the one afterJoiningPath leads on to. */
+export const isChallengePath = (path: string) => /^\/challenges\/(?!new$)[\w-]+$/.test(path);

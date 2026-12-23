@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { user as userTable } from "@/db/schema";
+import { afterJoiningPath } from "@/lib/next-path";
 import {
   clearSquare,
   countForTheme,
@@ -36,7 +39,9 @@ export async function joinByCodeAction(code: string) {
   const res = await run(async () => (await joinByCode(db, user.id, code)).id);
   if (!res.ok) return res;
   touched(res.data);
-  redirect(`/challenges/${res.data}`);
+  // Friends on the leaderboard should recognise a newcomer, so the bookplate comes first.
+  const me = await db.query.user.findFirst({ where: eq(userTable.id, user.id), columns: { handle: true } });
+  redirect(afterJoiningPath(res.data, Boolean(me?.handle)));
 }
 
 export async function joinFeaturedAction(id: string) {
