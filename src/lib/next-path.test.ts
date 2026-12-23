@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inviteCodeFromPath, personalInviteFromPath, safeNext } from "./next-path";
+import { afterJoiningPath, inviteCodeFromPath, isChallengePath, personalInviteFromPath, safeNext } from "./next-path";
 
 describe("safeNext", () => {
   it("keeps paths on this site", () => {
@@ -34,5 +34,17 @@ describe("personalInviteFromPath", () => {
     for (const other of ["/i/", "/i/abc", "/join/k3f9x2ab", "/i/k3f9x2ab/x", "/i/k3f9x2ab?x=1", null]) {
       expect(personalInviteFromPath(other)).toBeNull();
     }
+  });
+});
+
+describe("after joining a challenge by link", () => {
+  it("goes by the bookplate only for readers without one", () => {
+    expect(afterJoiningPath("abc-123", true)).toBe("/challenges/abc-123");
+    const path = afterJoiningPath("abc-123", false);
+    expect(path).toBe("/profile?next=%2Fchallenges%2Fabc-123");
+    expect(isChallengePath(safeNext(new URL(path, "https://x.test").searchParams.get("next")))).toBe(true);
+  });
+  it("knows a challenge from other pages", () => {
+    for (const other of ["/home", "/challenges", "/challenges/new", "/challenges/a/b"]) expect(isChallengePath(other)).toBe(false);
   });
 });
