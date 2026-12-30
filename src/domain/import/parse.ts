@@ -67,6 +67,12 @@ function statusFromShelf(shelf: string): ReadingStatus | null | undefined {
   return undefined;
 }
 
+/** A shelf the reader made up themselves: not a reading status, and not one that only says they own the book. */
+function isOwnShelf(shelf: string) {
+  const s = normalizeText(shelf);
+  return s !== "" && statusFromShelf(shelf) === undefined && !OWNED_SHELVES.has(s) && !EBOOK_SHELVES.has(s);
+}
+
 function readsFor(status: ReadingStatus | null, finished: IsoDate | null, count: number): ImportedRead[] {
   if (status === "read") {
     const reads: ImportedRead[] = [{ outcome: "finished", startedAt: null, finishedAt: finished }];
@@ -90,21 +96,22 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
 
   const isbn = parseIsbn(get(r, "ISBN13")) ?? parseIsbn(get(r, "ISBN"));
   const binding = bindingFrom(get(r, "Binding"));
-  const shelves = get(r, "Bookshelves")
+  const named = get(r, "Bookshelves")
     .split(",")
-    .map((s) => normalizeText(s))
+    .map((s) => s.trim())
     .filter(Boolean);
+  const shelves = named.map((s) => normalizeText(s)).filter(Boolean);
 
   const exclusive = get(r, "Exclusive Shelf");
-  let shelf: string | null = null;
   let status = statusFromShelf(exclusive);
   if (status === undefined) {
     status = shelves.map(statusFromShelf).find((s) => s !== undefined) ?? null;
     if (status === null && exclusive) {
-      shelf = exclusive;
       warnings.push(`On your shelf “${exclusive}”, which isn't a reading status. It's on a list with that name`);
     }
   }
+
+  const own = new Map([...named, exclusive].filter((s) => s && isOwnShelf(s)).map((s) => [normalizeText(s), s]));
 
   const ownedCount = int(get(r, "Owned Copies")) ?? 0;
   const ownsDigital = shelves.some((s) => EBOOK_SHELVES.has(s));
@@ -142,7 +149,7 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
     reads: readsFor(status, dateRead, readCount),
     rating,
     misreadRating: misread !== rating ? misread : null,
-    shelf,
+    shelves: [...own.values()],
     review: review || null,
     notes: note ? [{ body: note, page: null, addedAt: null }] : [],
     warnings,

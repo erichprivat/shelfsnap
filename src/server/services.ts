@@ -1,3 +1,4 @@
+import { adminIds } from "./limits";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
@@ -80,7 +81,7 @@ export function checkLibraryBooks(): Promise<void> {
   checking ??= (async () => {
     while (checkAgain) {
       checkAgain = false;
-      await checkBooks(db, librarian).catch((e) => console.error("Book checks failed", e));
+      await checkBooks(db, librarian, { except: await adminIds() }).catch((e) => console.error("Book checks failed", e));
     }
   })().finally(() => {
     checking = null;

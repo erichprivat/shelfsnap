@@ -355,6 +355,9 @@ export const lists = sqliteTable(
     goalTarget: integer("goal_target"),
     dueOn: text("due_on"),
     hasGoal: integer("has_goal", { mode: "boolean" }).notNull().default(false),
+    // For a list an import made from a shelf over there: where it came from, and that shelf's name (the list can be renamed).
+    importedFrom: text("imported_from", { enum: ["goodreads", "storygraph", "kindle"] }),
+    importedShelf: text("imported_shelf"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

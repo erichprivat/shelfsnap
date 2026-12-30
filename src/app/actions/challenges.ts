@@ -28,6 +28,7 @@ import { invalid } from "@/domain/errors";
 import { draftCard, understandCard, understandTheme } from "@/domain/librarian";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
+import { claudeLimits } from "@/server/limits";
 import { listForChallenge } from "@/server/list-for-challenge";
 import { checkLibraryBooks, librarian } from "@/server/services";
 
@@ -42,7 +43,7 @@ export async function createChallengeAction(input: NewChallenge) {
   const res = await run(async () => {
     if (String(input?.endsOn ?? "") < todayUtc()) throw invalid("Pick an end date from today on");
     // Squares the reader typed are worked out now, so the card can fill itself from the start.
-    const card = input.kind === "bingo" && isValidCard(input.card) ? await understandCard(db, librarian, user.id, input.card) : input.card;
+    const card = input.kind === "bingo" && isValidCard(input.card) ? await understandCard(db, librarian, user.id, input.card, undefined, undefined, await claudeLimits(user)) : input.card;
     return (await createChallenge(db, user.id, { ...input, card })).id;
   });
   if (!res.ok) return res;
@@ -61,7 +62,7 @@ export async function listForChallengeAction(listId: string) {
 export async function understandThemeAction(theme: string) {
   const user = await requireUser();
   return run(async () => {
-    const rule = await understandTheme(db, librarian, user.id, theme);
+    const rule = await understandTheme(db, librarian, user.id, theme, undefined, undefined, await claudeLimits(user));
     return { rule, text: rule ? describeRule(rule) : null };
   });
 }
@@ -69,7 +70,7 @@ export async function understandThemeAction(theme: string) {
 /** A card's worth of squares for a theme, and a few spare. */
 export async function draftCardAction(theme: string, squares: number) {
   const user = await requireUser();
-  return run(() => draftCard(db, librarian, user.id, theme, squares));
+  return run(async () => draftCard(db, librarian, user.id, theme, squares, undefined, undefined, await claudeLimits(user)));
 }
 
 export async function planFromListAction(challengeId: string, listId: string) {

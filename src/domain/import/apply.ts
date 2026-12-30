@@ -4,7 +4,7 @@ import { bookNotes, copies, editions, importRecords, listItems, lists, readingSt
 import { MAX_NOTE } from "../notes";
 import { MAX_AUTHOR, MAX_TITLE, upsertBook } from "../catalogue";
 import { DomainError } from "../errors";
-import { addToList, createList, MAX_LISTS } from "../lists";
+import { addToList, createList, MAX_LIST_ITEMS, MAX_LISTS } from "../lists";
 import { positionBetween } from "../ordering";
 import { MAX_REVIEW } from "../reading";
 import type { ImportRow, ImportSource, ParseResult } from "./types";
@@ -20,6 +20,8 @@ export type ImportReport = {
   ratingsCorrected: number;
   /** Lists made from the reader's own shelves, with how many books went on each. */
   lists: { name: string; books: number }[];
+  /** Some shelves got no list, because the reader has as many lists as fit. */
+  listsFull: boolean;
   failed: { line: number; title: string; reason: string }[];
   skipped: { line: number; reason: string }[];
   warnings: { line: number; title: string; message: string }[];
@@ -60,24 +62,31 @@ async function correctRating(tx: DbLike, userId: string, source: ImportSource, r
   report.ratingsCorrected++;
 }
 
-type Shelves = { idOf(tx: DbLike, name: string): Promise<{ id: string; isNew: boolean } | null>; added(name: string): void };
+type Shelves = { full: boolean; idOf(tx: DbLike, name: string): Promise<{ id: string; isNew: boolean } | null>; added(name: string): void };
 
-/** The reader's own shelves become lists, made the first time a book needs one. */
-function shelfLists(userId: string): Shelves & { report(): ImportReport["lists"] } {
+/**
+ * The reader's own shelves become lists, made the first time a book needs one. They're kept apart from lists the reader
+ * made here: a shelf only ever fills the list an import made for it, even when another list has the same name.
+ */
+function shelfLists(userId: string, source: ImportSource): Shelves & { report(): ImportReport["lists"] } {
   const known = new Map<string, { id: string; isNew: boolean }>();
   const count = new Map<string, number>();
   const nameOf = (raw: string) => raw.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
   return {
+    full: false,
     async idOf(tx, raw) {
       const name = nameOf(raw);
       if (!name) return null;
       const hit = known.get(name.toLowerCase());
       // A list made for a row that then failed was rolled back with it.
       if (hit && (await tx.query.lists.findFirst({ where: eq(lists.id, hit.id), columns: { id: true } }))) return hit;
-      const mine = await tx.query.lists.findMany({ where: eq(lists.userId, userId), columns: { id: true, name: true } });
-      const same = mine.find((l) => l.name.toLowerCase() === name.toLowerCase());
-      if (!same && mine.length >= MAX_LISTS) return null;
-      const list = same ? { id: same.id, isNew: false } : { id: (await createList(tx, userId, { name })).id, isNew: true };
+      const mine = await tx.query.lists.findMany({ where: eq(lists.userId, userId), columns: { id: true, importedFrom: true, importedShelf: true } });
+      const same = mine.find((l) => l.importedFrom === source && l.importedShelf === name.toLowerCase());
+      if (!same && mine.length >= MAX_LISTS) {
+        this.full = true;
+        return null;
+      }
+      const list = same ? { id: same.id, isNew: false } : { id: (await createList(tx, userId, { name, importedFrom: source, importedShelf: name.toLowerCase() })).id, isNew: true };
       known.set(name.toLowerCase(), list);
       return list;
     },
@@ -88,20 +97,28 @@ function shelfLists(userId: string): Shelves & { report(): ImportReport["lists"]
   };
 }
 
-async function putOnShelfList(tx: DbLike, userId: string, shelves: Shelves, row: ImportRow, workId: string, onlyNew: boolean): Promise<boolean> {
-  if (!row.shelf) return false;
-  const list = await shelves.idOf(tx, row.shelf);
-  if (!list || (onlyNew && !list.isNew)) return false;
-  if (await tx.query.listItems.findFirst({ where: and(eq(listItems.listId, list.id), eq(listItems.workId, workId)) })) return false;
-  await addToList(tx, userId, list.id, workId);
-  return true;
+/** Puts the book on the list of each shelf it stands on. Returns the shelves it's new to. */
+async function putOnShelfLists(tx: DbLike, userId: string, shelves: Shelves, row: ImportRow, workId: string, onlyNew: boolean): Promise<string[]> {
+  const added: string[] = [];
+  for (const shelf of row.shelves ?? []) {
+    const list = await shelves.idOf(tx, shelf);
+    if (!list || (onlyNew && !list.isNew)) continue;
+    if (await tx.query.listItems.findFirst({ where: and(eq(listItems.listId, list.id), eq(listItems.workId, workId)) })) continue;
+    if ((await tx.$count(listItems, eq(listItems.listId, list.id))) >= MAX_LIST_ITEMS) {
+      row.warnings.push(`Not on the list “${shelf}”, which has reached ${MAX_LIST_ITEMS.toLocaleString("en")} books`);
+      continue;
+    }
+    await addToList(tx, userId, list.id, workId);
+    added.push(shelf);
+  }
+  return added;
 }
 
 async function applyRow(db: Db, userId: string, source: ImportSource, row: ImportRow, total: ImportReport, shelves: Shelves) {
   if (row.record.title.length > MAX_TITLE) throw new DomainError("invalid_input", "the title is too long");
   // Counted apart until the row is safely in: a row that fails halfway leaves nothing behind, in the numbers either.
   const report = { ...total, imported: 0, alreadyImported: 0, copiesAdded: 0, notesAdded: 0, statusesKept: 0, ratingsCorrected: 0 };
-  let listed = false;
+  let listed: string[] = [];
   await db.transaction(async (tx) => {
     const seen = await tx.query.importRecords.findFirst({
       where: and(eq(importRecords.userId, userId), eq(importRecords.source, source), eq(importRecords.externalId, row.externalId)),
@@ -112,7 +129,7 @@ async function applyRow(db: Db, userId: string, source: ImportSource, row: Impor
       await addNotes(tx, userId, seen.workId, row, report);
       await correctRating(tx, userId, source, row, seen.workId, report);
       // Books on the reader's own shelves used to come in unseen; they turn up once their list is made.
-      listed = await putOnShelfList(tx, userId, shelves, row, seen.workId, true);
+      listed = await putOnShelfLists(tx, userId, shelves, row, seen.workId, true);
       return;
     }
 
@@ -187,13 +204,13 @@ async function applyRow(db: Db, userId: string, source: ImportSource, row: Impor
       }
     }
 
-    listed = await putOnShelfList(tx, userId, shelves, row, workId, false);
+    listed = await putOnShelfLists(tx, userId, shelves, row, workId, false);
     await tx.insert(importRecords).values({ userId, source, externalId: row.externalId, workId });
     if (row.misreadRating != null) await tx.insert(importRecords).values({ userId, source, externalId: ratingDone(row), workId }).onConflictDoNothing();
     report.imported++;
   });
   for (const k of ["imported", "alreadyImported", "copiesAdded", "notesAdded", "statusesKept", "ratingsCorrected"] as const) total[k] += report[k];
-  if (listed) shelves.added(row.shelf!);
+  for (const shelf of listed) shelves.added(shelf);
 }
 
 /** Applies parsed rows one by one, so a single bad row never sinks the whole import. Safe to re-run. */
@@ -207,11 +224,12 @@ export async function applyImport(db: Db, userId: string, parsed: ParseResult): 
     statusesKept: 0,
     ratingsCorrected: 0,
     lists: [],
+    listsFull: false,
     failed: [],
     skipped: parsed.skipped,
     warnings: [],
   };
-  const shelves = shelfLists(userId);
+  const shelves = shelfLists(userId, parsed.source);
   for (const row of parsed.rows) {
     try {
       await applyRow(db, userId, parsed.source, row, report, shelves);
@@ -222,5 +240,6 @@ export async function applyImport(db: Db, userId: string, parsed: ParseResult): 
     }
   }
   report.lists = shelves.report();
+  report.listsFull = shelves.full;
   return report;
 }

@@ -92,6 +92,9 @@ export default function PrivacyPage() {
             It also helps with challenges. To tell which books fit, it&apos;s given the title, author, year and subjects of books, without saying whose they are. If you describe a theme or write your own bingo square, it gets those words. Your name, ratings, reviews and notes are never sent.
           </p>
           <p>
+            Anthropic deletes what it&apos;s sent, photos included, within 30 days. It can keep something longer if the law requires it, or for up to two years if its safety systems flag it.
+          </p>
+          <p>
             <strong>Resend</strong> sends the emails, from its servers in Ireland. It sees your email address and what the email says.
           </p>
           <p>

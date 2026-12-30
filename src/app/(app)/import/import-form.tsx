@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { importAction } from "@/app/actions/account";
 import { NextStepButton, useGuideOpen } from "@/components/guide-link";
@@ -111,9 +112,15 @@ function Done({ report }: { report: Report }) {
       {report.ratingsCorrected > 0 && <p>An earlier import rounded some ratings with decimals wrongly. Those are right now. Ratings you changed yourself were left alone.</p>}
       {report.lists.length > 0 && (
         <p>
-          Your own shelves are lists now: {report.lists.map((l) => `${l.name} (${plural(l.books, "book")})`).join(", ")}.
+          Your own shelves are{" "}
+          <Link href="/lists" className="link">
+            lists
+          </Link>{" "}
+          now: {report.lists.map((l) => `${l.name} (${plural(l.books, "book")})`).join(", ")}. The shelves in your home stay as they are.
         </p>
       )}
+      {report.listsFull && <p>Some of your shelves didn&apos;t become lists: you have as many lists as fit. Delete a few and import the file again.</p>}
+      {!kindle && report.imported > 0 && report.copiesAdded === 0 && <p>None of these are marked as owned, so they&apos;re in your library as books you&apos;ve read or want to read. Nothing was put on your shelves.</p>}
       {problems.length > 0 && (
         <details>
           <summary className="link w-fit cursor-pointer py-1">{left ? `${plural(left, "row")} couldn't be imported` : `${plural(problems.length, "row")} to look at`}</summary>

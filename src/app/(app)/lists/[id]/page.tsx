@@ -8,6 +8,7 @@ import { friendsOverview } from "@/domain/friends";
 import { listBooks, listGoal, listProgress } from "@/domain/lists";
 import { LibraryTabs } from "@/components/section-tabs";
 import { genreOf } from "@/lib/genre";
+import { SOURCE_NAME } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 import { FriendView, ListEditor } from "./list-editor";
 
@@ -46,7 +47,9 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
       {from ? (
         <FriendView list={{ id: list.id, name: list.name, description: list.description }} items={items} progress={progress} from={from} fromHandle={fromHandle} fromMoth={fromMoth} />
       ) : (
-        <ListEditor
+        <>
+          {list.importedFrom && <p className="-mb-6 text-[15px] text-ink-2">From your {SOURCE_NAME[list.importedFrom]} shelves</p>}
+          <ListEditor
           list={{ id: list.id, name: list.name, description: list.description, shareSlug: list.shareSlug }}
           items={items}
           progress={progress}
@@ -55,7 +58,8 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
           friends={friends}
           goalInput={{ hasGoal: list.hasGoal, target: list.goalTarget, dueOn: list.dueOn }}
           today={today}
-        />
+          />
+        </>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-import { and, count, eq, gte, sql } from "drizzle-orm";
+import { and, count, eq, gte, notInArray, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { modelUsage } from "@/db/schema";
 import { DomainError } from "./errors";
@@ -55,19 +55,22 @@ export function startOfDayUtc(now: Date) {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 }
 
-/** What every reader together has spent on model reads since midnight UTC, in micro-dollars. */
-export async function spentToday(db: DbLike, now = new Date()) {
+/** Whether a reader is free of the limits on Claude, and whose use doesn't count against everyone's budget. */
+export type ClaudeLimits = { unlimited: boolean; except: string[] };
+
+/** What every reader together has spent on model reads since midnight UTC, in micro-dollars, leaving out the readers in `except`. */
+export async function spentToday(db: DbLike, now = new Date(), except: string[] = []) {
   const [row] = await db
     .select({ micros: sql<number | null>`sum(${modelUsage.costMicros})` })
     .from(modelUsage)
-    .where(gte(modelUsage.createdAt, startOfDayUtc(now)));
+    .where(and(gte(modelUsage.createdAt, startOfDayUtc(now)), except.length ? notInArray(modelUsage.userId, except) : undefined));
   return row?.micros ?? 0;
 }
 
 /** A ceiling across all accounts, so a burst of sign-ups can't run up the bill. `budgetMicros` null means no ceiling. */
-export async function assertDailyBudget(db: DbLike, budgetMicros: number | null, now = new Date()) {
+export async function assertDailyBudget(db: DbLike, budgetMicros: number | null, now = new Date(), except: string[] = []) {
   if (budgetMicros === null) return;
-  if ((await spentToday(db, now)) >= budgetMicros) {
+  if ((await spentToday(db, now, except)) >= budgetMicros) {
     throw new DomainError("limit_reached", "Shelf snaps are paused for the rest of the day. Try again tomorrow — until then, add books by search or barcode.");
   }
 }

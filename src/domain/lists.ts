@@ -33,8 +33,8 @@ export async function getOwnedList(db: DbLike, userId: string, id: string): Prom
   return list;
 }
 
-export async function createList(db: DbLike, userId: string, input: { name: string; description?: string | null }) {
-  const values = { userId, name: validName(input.name), description: validDescription(input.description) };
+export async function createList(db: DbLike, userId: string, input: { name: string; description?: string | null } & Partial<Pick<List, "importedFrom" | "importedShelf">>) {
+  const values = { userId, name: validName(input.name), description: validDescription(input.description), importedFrom: input.importedFrom, importedShelf: input.importedShelf };
   return db.transaction(async (tx) => {
     if ((await tx.$count(lists, eq(lists.userId, userId))) >= MAX_LISTS) throw invalid(`You can keep up to ${MAX_LISTS} lists`);
     const [row] = await tx.insert(lists).values(values).returning();

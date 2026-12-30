@@ -2,10 +2,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { copies, importRecords, listItems, readThroughs, works } from "@/db/schema";
+import { copies, importRecords, listItems, lists, readThroughs, works } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { exportLibraryCsv } from "../account";
 import { addCopy } from "../copies";
+import { libraryItems } from "../library";
+import { createList, updateList } from "../lists";
+import { createLocation } from "../locations";
 import { setStatus, getStatus } from "../reading";
 import { applyImport } from "./apply";
 import { htmlToText, parseImportCsv, parseStoryGraphDates, toHalfStars } from "./parse";
@@ -266,5 +269,51 @@ describe("importing our own export", () => {
     const csv = await exportLibraryCsv(db, me);
     expect(csv).toContain(`"'=1+1"`);
     expect(parseImportCsv(csv).rows.map((r) => r.record.title).sort()).toEqual(["'Tis the Season", "+1 Lamp", "-273 Degrees", "=1+1", "@home"].sort());
+  });
+});
+
+describe("shelves from Goodreads and shelves at home", () => {
+  let db: TestDb;
+  let me: string;
+  beforeEach(async () => {
+    db = await testDb();
+    me = await makeUser(db);
+  });
+  const HEAD = "Book Id,Title,Author,My Rating,Bookshelves,Exclusive Shelf";
+  const load = (...rows: string[]) => applyImport(db, me, parseImportCsv([HEAD, ...rows].join("\n")));
+  const myLists = async () => (await db.query.lists.findMany({ where: eq(lists.userId, me), with: { items: true } })).map((l) => [l.name, l.importedFrom, l.items.length]).sort();
+
+  it("keeps every shelf of the reader's own, not the ones about reading or owning", async () => {
+    const [row] = parseImportCsv(`${HEAD}\n1,Dune,Frank Herbert,0,"to-read, for-someone-else, owned, kindle, sea_stories",to-read`).rows;
+    expect(row).toMatchObject({ status: "want_to_read", shelves: ["for-someone-else", "sea_stories"], ownedCopies: 1 });
+  });
+
+  it("never fills a list the reader made here, even one with the same name", async () => {
+    const mine = await createList(db, me, { name: "Favorites" });
+    const report = await load("1,Dune,Frank Herbert,5,favorites,read", '2,Emma,Jane Austen,4,"favorites, classics",read');
+    expect(report.lists).toEqual([{ name: "favorites", books: 2 }, { name: "classics", books: 1 }]);
+    expect(await myLists()).toEqual([["Favorites", null, 0], ["classics", "goodreads", 1], ["favorites", "goodreads", 2]]);
+    expect(await db.$count(listItems, eq(listItems.listId, mine.id))).toBe(0);
+  });
+
+  it("finds its own list again after a rename, and doesn't put back what was taken off", async () => {
+    await load("1,Dune,Frank Herbert,5,favorites,read");
+    const [list] = await db.query.lists.findMany({ where: eq(lists.userId, me) });
+    await updateList(db, me, list!.id, { name: "The best" });
+    await db.delete(listItems);
+    await load("1,Dune,Frank Herbert,5,favorites,read", "2,Emma,Jane Austen,4,favorites,read");
+    expect(await myLists()).toEqual([["The best", "goodreads", 1]]);
+  });
+
+  it("leaves the shelves at home alone, and meets a book that already stands there", async () => {
+    const room = await createLocation(db, me, { name: "Hallway" });
+    const { editionId, workId } = await addBook(db, "Dune", "Frank Herbert");
+    const copy = await addCopy(db, me, { editionId, locationId: room.id });
+    const report = await load('1,"Dune (Dune, #1)",Frank Herbert,5,favorites,read', "2,Emma,Jane Austen,0,to-read,to-read");
+    expect(report.copiesAdded).toBe(0);
+    expect(await db.query.copies.findMany()).toMatchObject([{ id: copy.id, locationId: room.id }]);
+    expect(await getStatus(db, me, workId)).toBe("read");
+    const items = await libraryItems(db, me);
+    expect(items.map((i) => [i.title, i.copies.length]).sort()).toEqual([["Dune", 1], ["Emma", 0]]);
   });
 });
