@@ -113,6 +113,13 @@
       "when": 1796380267390,
       "tag": "0015_genre_tags",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1798641239506,
+      "tag": "0016_reader_books",
+      "breakpoints": true
     }
   ]
 }

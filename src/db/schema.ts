@@ -119,6 +119,8 @@ export const works = sqliteTable(
     descriptionSource: text("description_source", { enum: ["openlibrary", "googlebooks"] }),
     // Last time details were fetched from the catalogues, found or not.
     enrichedAt: integer("enriched_at", { mode: "timestamp_ms" }),
+    // Typed in by a reader rather than found in a catalogue: only they come across it when searching.
+    addedBy: text("added_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("works_match_key_idx").on(t.matchKey)],
@@ -142,6 +144,7 @@ export const editions = sqliteTable(
       .default("unknown"),
     coverUrl: text("cover_url"),
     openLibraryKey: text("open_library_key").unique(),
+    addedBy: text("added_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
   (t) => [index("editions_work_idx").on(t.workId)],
@@ -273,6 +276,48 @@ export const friendships = sqliteTable(
     acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
   },
   (t) => [primaryKey({ columns: [t.requesterId, t.addresseeId] }), index("friendships_addressee_idx").on(t.addresseeId)],
+);
+
+/** A reader who doesn't want to hear from another: no requests, no profile, no friendship, either way. */
+export const blocks = sqliteTable(
+  "blocks",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.blockedId] }), index("blocks_blocked_idx").on(t.blockedId)],
+);
+
+/** Handles readers have given up. They stay theirs, so an old link never leads to somebody else. */
+export const pastHandles = sqliteTable("past_handles", {
+  handle: text("handle").primaryKey(),
+  userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+/**
+ * Books a reader says are the same one, e.g. a German copy of an English title they want to read. Both ids
+ * point at each other through one row, smaller id first; only that reader's library changes.
+ */
+export const sameBooks = sqliteTable(
+  "same_books",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workA: text("work_a")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+    workB: text("work_b")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workA, t.workB] })],
 );
 
 /**
