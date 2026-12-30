@@ -7,6 +7,7 @@ import { readingStatuses, type CopyFormat, type ReadingStatus } from "@/db/schem
 import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
 import { addCopy, changeDueDate, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
 import { invalid } from "@/domain/errors";
+import { fillCards } from "@/domain/challenges";
 import { finishSummary } from "@/domain/finish";
 import { setGenreTag } from "@/domain/badges";
 import { libraryItems } from "@/domain/library";
@@ -26,6 +27,12 @@ const touched = (workId?: string) => {
   if (workId) revalidatePath(`/book/${workId}`);
 };
 
+/** Bingo cards follow what's finished. What the reader just did stands even if this fails; the card catches up when it's opened. */
+async function updateCards(userId: string) {
+  await fillCards(db, userId).catch((e) => console.error("bingo cards not updated", e));
+  revalidatePath("/challenges", "layout");
+}
+
 function asStatus(s: string): ReadingStatus {
   if (!(readingStatuses as readonly string[]).includes(s)) throw invalid("Unknown reading status");
   return s as ReadingStatus;
@@ -36,8 +43,8 @@ export async function setStatusAction(workId: string, status: string, opts: { da
   return run(async () => {
     const next = asStatus(status);
     await setStatus(db, user.id, workId, next, opts);
+    await updateCards(user.id);
     touched(workId);
-    if (next === "read") revalidatePath("/challenges", "layout");
     // What finishing meant, for the finish sheet. The status change stands even if this fails.
     return next === "read" ? finishSummary(db, user.id, workId).catch(() => null) : null;
   });
@@ -47,6 +54,7 @@ export async function clearStatusAction(workId: string) {
   const user = await requireUser();
   return run(async () => {
     await clearStatus(db, user.id, workId);
+    await updateCards(user.id);
     touched(workId);
   });
 }
@@ -67,8 +75,8 @@ export async function updateReadAction(
   const user = await requireUser();
   return run(async () => {
     await updateReadThrough(db, user.id, id, patch);
+    await updateCards(user.id);
     touched(workId);
-    revalidatePath("/challenges", "layout");
   });
 }
 
@@ -76,6 +84,7 @@ export async function deleteReadAction(workId: string, id: string) {
   const user = await requireUser();
   return run(async () => {
     await deleteReadThrough(db, user.id, id);
+    await updateCards(user.id);
     touched(workId);
   });
 }

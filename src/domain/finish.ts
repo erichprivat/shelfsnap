@@ -14,9 +14,11 @@ export type FinishChallenge =
       id: string;
       title: string;
       progress: Progress;
-      /** The square it was planned on, now filled. */
+      /** The square it fills: planned there, or put there by Readmoth. */
       stampedOn: string | null;
-      /** Open squares it fits, when it isn't on the card yet. */
+      square: number | null;
+      auto: boolean;
+      /** Open squares it fits: to choose from, or to move to when Readmoth chose. */
       squares: { square: number; label: string }[];
     };
 
@@ -66,7 +68,7 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
       const again = reads.filter((r) => r.finishedAt && r.finishedAt >= card.startsOn && r.finishedAt <= card.endsOn).length > 1;
       out.push({ kind: "counts", id: n.challengeId, title: n.title, progress, justCompleted: progress.goal > 0 && progress.done === progress.goal && !again });
     } else if (n.finished) {
-      out.push({ kind: "bingo", id: n.challengeId, title: n.title, progress, stampedOn: n.placedOn, squares: n.placedOn ? [] : n.squares });
+      out.push({ kind: "bingo", id: n.challengeId, title: n.title, progress, stampedOn: n.placedOn, square: n.square, auto: n.auto, squares: n.placedOn && !n.auto ? [] : n.squares });
     }
   }
 

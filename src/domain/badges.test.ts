@@ -1,3 +1,4 @@
+import { NO_HISTORY } from "./bingo-categories";
 import { beforeEach, describe, expect, it } from "vitest";
 import { book, makeUser, testDb, type TestDb } from "@/test/db";
 import { BADGES, badgesFor, genresOfBook, monthlyFor, MONTHLY, newlyEarned, setGenreTag } from "./badges";
@@ -38,7 +39,7 @@ describe("badges", () => {
   it("says which badge a finish just earned", async () => {
     const first = await crime("Case 1");
     await read(first.workId, "2026-01-05");
-    const facts = { title: "Case 1", pages: null, year: 1990, subjects: ["Detective and mystery stories"], language: null, ownedSince: null, finishedOn: "2026-01-05" };
+    const facts = { title: "Case 1", pages: null, year: 1990, subjects: ["Detective and mystery stories"], language: null, ownedSince: null, ...NO_HISTORY, finishedOn: "2026-01-05" };
     expect(newlyEarned(await badgesFor(db, me), { facts, tags: {} })).toEqual([{ id: "noir", tier: 1 }]);
     await read((await crime("Case 2")).workId, "2026-01-06");
     expect(newlyEarned(await badgesFor(db, me), { facts, tags: {} })).toEqual([]);

@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, isNotNull, notInArray, lte, ne, or, sql } from "drizzle-orm";
 import type { Db, DbLike } from "@/db";
 import {
+  bingoSkips,
   bingoSquares,
   challengeMembers,
   challenges,
@@ -9,6 +10,8 @@ import {
   genreTags,
   readingStatus,
   readThroughs,
+  snapSessions,
+  snapSpines,
   user,
   verification,
   works,
@@ -16,10 +19,13 @@ import {
   type ChallengeKind,
 } from "@/db/schema";
 import {
+  assignSquares,
   category,
+  certainSquares,
   cardSize,
   completedLines,
   freeSquare,
+  NO_HISTORY,
   squaresToFill,
   fittingSquares,
   isValidCard,
@@ -35,6 +41,7 @@ import { parseDate, todayUtc } from "./dates";
 import { blockedAround } from "./friends";
 import { mothsOf } from "./moths";
 import { shortName } from "./profile";
+import { normalizeText } from "./text";
 import { genreOf, type Genre } from "@/lib/genre";
 import { BLANK_MOTH, type MothSpec } from "@/lib/moth";
 import { getStatus, setStatus, startReread } from "./reading";
@@ -102,7 +109,9 @@ export async function createChallenge(db: Db, userId: string, input: NewChalleng
     if ((await tx.$count(challenges, and(eq(challenges.ownerId, userId), gte(challenges.endsOn, todayUtc())))) >= MAX_STARTED) {
       throw new DomainError("limit_reached", `You can have ${MAX_STARTED} challenges going at once. Delete one first`);
     }
-    return insertChallenge(tx, userId, values);
+    const c = await insertChallenge(tx, userId, values);
+    await fillCard(tx, userId, c);
+    return c;
   });
 }
 
@@ -240,6 +249,7 @@ export async function joinByCode(db: Db, userId: string, code: string, today: st
       throw new DomainError("limit_reached", `That challenge is full. It has room for ${INVITE_SEATS} readers`);
     }
     await tx.insert(challengeMembers).values({ challengeId: c.id, userId });
+    await fillCard(tx, userId, c, today);
     return c;
   });
 }
@@ -252,6 +262,7 @@ export async function joinFeatured(db: Db, userId: string, challengeId: string) 
     if (await isMember(tx, userId, c.id)) return c;
     await oneGoalAYear(tx, userId, c);
     await tx.insert(challengeMembers).values({ challengeId: c.id, userId });
+    await fillCard(tx, userId, c);
     return c;
   });
 }
@@ -282,6 +293,7 @@ export async function leaveChallenge(db: DbLike, userId: string, id: string) {
   if (!c) throw notFound("Challenge");
   if (c.ownerId === userId) throw conflict("You started this challenge. Delete it instead, or keep it going.");
   await db.delete(bingoSquares).where(and(eq(bingoSquares.challengeId, id), eq(bingoSquares.userId, userId)));
+  await db.delete(bingoSkips).where(and(eq(bingoSkips.challengeId, id), eq(bingoSkips.userId, userId)));
   await db.delete(challengeMembers).where(and(eq(challengeMembers.challengeId, id), eq(challengeMembers.userId, userId)));
 }
 
@@ -514,7 +526,19 @@ export async function featuredFor(db: DbLike, userId: string, today: string = to
  * A book on a square. `counts` once the reader finishes it inside the challenge window;
  * until then it's planned.
  */
-export type PlacedSquare = { square: number; workId: string; title: string; author: string | null; coverUrl: string | null; genre: Genre; counts: boolean };
+export type PlacedSquare = {
+  square: number;
+  workId: string;
+  title: string;
+  author: string | null;
+  coverUrl: string | null;
+  genre: Genre;
+  counts: boolean;
+  /** Readmoth put it here; the reader didn't choose the square. */
+  auto: boolean;
+  /** Open squares it could move to. */
+  fits: number[];
+};
 
 type BookInfo = { workId: string; title: string; author: string | null; coverUrl: string | null; genre: Genre; facts: BookFacts; finished: boolean };
 
@@ -526,18 +550,20 @@ async function booksFor(db: DbLike, userId: string, c: Challenge, workIds: strin
   const ids = [...new Set(workIds)];
   if (ids.length === 0) return [];
   const finished = (await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId) ?? new Map<string, string>();
-  const [ws, owned, tags, mine] = await Promise.all([
+  const [ws, owned, tags, history, mine] = await Promise.all([
     db.query.works.findMany({ where: inArray(works.id, ids), with: { editions: true } }),
     ownedSince(db, [userId], ids),
     genreTagsOf(db, userId, ids),
+    historyOf(db, userId, ids),
     db
-      .select({ workId: editions.workId, edition: editions })
+      .select({ workId: editions.workId, edition: editions, format: copies.format })
       .from(copies)
       .innerJoin(editions, eq(copies.editionId, editions.id))
       .where(and(eq(copies.userId, userId), inArray(editions.workId, ids))),
   ]);
   return ws.map((w) => {
-    const edition = mine.find((m) => m.workId === w.id)?.edition ?? w.editions.find((e) => e.pageCount) ?? w.editions[0];
+    const copy = mine.find((m) => m.workId === w.id);
+    const edition = copy?.edition ?? w.editions.find((e) => e.pageCount) ?? w.editions[0];
     const finishedOn = finished.get(w.id);
     return {
       workId: w.id,
@@ -554,9 +580,54 @@ async function booksFor(db: DbLike, userId: string, c: Challenge, workIds: strin
         language: edition?.language ?? null,
         ownedSince: owned.get(`${userId}:${w.id}`) ?? null,
         finishedOn: finishedOn ?? today,
+        authorCount: w.authors.length,
+        // Only the reader's own copy says how they read it.
+        binding: copy ? (copy.format === "physical" ? copy.edition.binding : copy.format) : "unknown",
+        ...history(w.id, w.authors[0] ?? null, finishedOn ?? null),
       },
     };
   });
+}
+
+/** What the reader did before a given read, for the squares about rereads, new authors and the like. */
+async function historyOf(db: DbLike, userId: string, workIds: string[]) {
+  const [reads, lent, found] = await Promise.all([
+    db
+      .select({ workId: readThroughs.workId, outcome: readThroughs.outcome, startedAt: readThroughs.startedAt, finishedAt: readThroughs.finishedAt, rating: readThroughs.rating, authors: works.authors })
+      .from(readThroughs)
+      .innerJoin(works, eq(readThroughs.workId, works.id))
+      .where(and(eq(readThroughs.userId, userId), ne(readThroughs.outcome, "in_progress"))),
+    db.select({ workId: editions.workId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(copies.lentToUser, userId)),
+    db
+      .select({ workId: editions.workId })
+      .from(snapSpines)
+      .innerJoin(snapSessions, eq(snapSpines.sessionId, snapSessions.id))
+      .innerJoin(editions, eq(snapSpines.chosenEditionId, editions.id))
+      .where(and(eq(snapSessions.userId, userId), eq(snapSpines.state, "confirmed"), inArray(editions.workId, workIds))),
+  ]);
+  const borrowed = new Set(lent.map((l) => l.workId));
+  const fromPhoto = new Set(found.map((f) => f.workId));
+  const nameOf = (a: string | null | undefined) => (a ? normalizeText(a) : "");
+  const past = reads.map((r) => ({ ...r, by: nameOf(r.authors[0]) }));
+  return (workId: string, author: string | null, finishedOn: string | null) => {
+    // A read without a date was logged as "some time ago".
+    const before = past.filter((r) => !r.finishedAt || !finishedOn || r.finishedAt < finishedOn);
+    const others = before.filter((r) => r.workId !== workId && r.outcome === "finished");
+    const by = nameOf(author);
+    const same = by ? others.filter((r) => r.by === by) : [];
+    const count = (rs: typeof others) => new Set(rs.map((r) => r.workId)).size;
+    const read = past.find((r) => r.workId === workId && r.outcome === "finished" && r.finishedAt === finishedOn);
+    return {
+      readBefore: before.some((r) => r.workId === workId && r.outcome === "finished"),
+      gaveUpBefore: before.some((r) => r.workId === workId && r.outcome === "dnf"),
+      daysToRead: finishedOn && read?.startedAt ? Math.round((startMs(finishedOn) - startMs(read.startedAt)) / DAY) : null,
+      borrowed: borrowed.has(workId),
+      fromPhoto: fromPhoto.has(workId),
+      // Without an author there is no telling whether they're new.
+      byAuthor: by ? { read: count(same), loved: count(same.filter((r) => (r.rating ?? 0) >= 8)) } : { read: 1, loved: 0 },
+      readSoFar: count(others),
+    };
+  };
 }
 
 export type BingoCandidate = { workId: string; title: string; author: string | null; coverUrl: string | null; genre: Genre; fits: number[] };
@@ -575,6 +646,76 @@ export type BingoBoard = {
 /** Reading now first, then what's next on the pile, then the rest of the library. */
 const PLAN_ORDER: Record<string, number> = { reading: 0, paused: 1, want_to_read: 2 };
 
+async function unreadLibrary(db: DbLike, userId: string, finished: Set<string>) {
+  const [ownedRows, tracked] = await Promise.all([
+    db.selectDistinct({ workId: editions.workId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(copies.userId, userId)),
+    db.select({ workId: readingStatus.workId, status: readingStatus.status }).from(readingStatus).where(eq(readingStatus.userId, userId)),
+  ]);
+  const statusOf = new Map(tracked.map((t) => [t.workId, t.status]));
+  const libraryIds = [...new Set([...ownedRows.map((r) => r.workId), ...tracked.map((t) => t.workId)])].filter(
+    (id) => !finished.has(id) && statusOf.get(id) !== "read" && statusOf.get(id) !== "dnf",
+  );
+  return { libraryIds, statusOf };
+}
+
+/** Whether a challenge has begun and still takes finishes, also ones logged a little late. */
+const takesFinishes = (c: Challenge, today: string) => c.startsOn <= today && c.endsOn >= daysBefore(today, GRACE_DAYS);
+
+/**
+ * Brings a reader's card up to date with what they finished: each finished book goes on a square it certainly
+ * fits. Squares the reader chose, and books they took off, are left alone. Safe to run at any time.
+ */
+export async function fillCard(db: DbLike, userId: string, c: Challenge, today: string = todayUtc()) {
+  if (c.kind !== "bingo" || !c.card || !takesFinishes(c, today)) return;
+  const card = c.card;
+  const size = cardSize(card);
+  const [rows, skips, done] = await Promise.all([
+    squaresFor(db, c.id, [userId]),
+    db.select({ workId: bingoSkips.workId }).from(bingoSkips).where(and(eq(bingoSkips.challengeId, c.id), eq(bingoSkips.userId, userId))),
+    finishedIn(db, [userId], c.startsOn, c.endsOn),
+  ]);
+  const finished = done.get(userId) ?? new Map<string, string>();
+
+  // A finish that was undone takes the book off again, if Readmoth put it on.
+  const gone = rows.filter((r) => r.auto && !finished.has(r.workId));
+  if (gone.length > 0) {
+    await db.delete(bingoSquares).where(and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId), eq(bingoSquares.auto, true), inArray(bingoSquares.workId, gone.map((r) => r.workId))));
+  }
+  const squares = rows.filter((r) => !gone.includes(r));
+  const leave = new Set([...squares, ...skips].map((r) => r.workId));
+  const loose = [...finished.keys()].filter((id) => !leave.has(id));
+  const taken = new Set(squares.map((s) => s.square));
+  if (loose.length === 0 || taken.size >= squaresToFill(card)) return;
+
+  const open = (b: BookInfo) => certainSquares(card, b.facts).filter((i) => !taken.has(i));
+  const books = (await booksFor(db, userId, c, loose, today))
+    .map((b) => ({ workId: b.workId, squares: open(b), on: finished.get(b.workId)! }))
+    .filter((b) => b.squares.length > 0)
+    .sort((a, b) => a.on.localeCompare(b.on) || a.workId.localeCompare(b.workId));
+  if (books.length === 0) return;
+
+  // How many unread books could fill each square: only worth finding out when there's a choice to make.
+  const demand = new Map<number, number>();
+  if (books.some((b) => b.squares.length > 1)) {
+    const { libraryIds } = await unreadLibrary(db, userId, new Set(finished.keys()));
+    for (const b of await booksFor(db, userId, c, libraryIds, today)) for (const i of open(b)) demand.set(i, (demand.get(i) ?? 0) + 1);
+  }
+  const filled = new Set(squares.filter((s) => finished.has(s.workId)).map((s) => s.square));
+  const values = [...assignSquares(size, filled, books, demand)].map(([workId, square]) => ({ challengeId: c.id, userId, square, workId, auto: true }));
+  // Two pages opened at once can both get here; the first one's squares stand.
+  await db.insert(bingoSquares).values(values).onConflictDoNothing();
+}
+
+/** Every running card the reader has. Call it after anything that changes what they've finished. */
+export async function fillCards(db: DbLike, userId: string, today: string = todayUtc()) {
+  const mine = await db
+    .select({ c: challenges })
+    .from(challengeMembers)
+    .innerJoin(challenges, eq(challengeMembers.challengeId, challenges.id))
+    .where(and(eq(challengeMembers.userId, userId), eq(challenges.kind, "bingo"), lte(challenges.startsOn, today), gte(challenges.endsOn, daysBefore(today, GRACE_DAYS))));
+  for (const { c } of mine) await fillCard(db, userId, c, today);
+}
+
 export async function bingoBoard(db: DbLike, userId: string, c: Challenge, today: string = todayUtc()): Promise<BingoBoard> {
   if (c.kind !== "bingo" || !c.card) throw invalid("That isn't a bingo challenge");
   const card = c.card;
@@ -582,24 +723,18 @@ export async function bingoBoard(db: DbLike, userId: string, c: Challenge, today
   const squares = await squaresFor(db, c.id, [userId]);
   const finishedIds = [...((await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.keys() ?? [])];
 
-  // The library, for planning: owned copies and tracked books, minus what was read in the window.
-  const [ownedRows, tracked] = await Promise.all([
-    db.selectDistinct({ workId: editions.workId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(copies.userId, userId)),
-    db.select({ workId: readingStatus.workId, status: readingStatus.status }).from(readingStatus).where(eq(readingStatus.userId, userId)),
-  ]);
-  const statusOf = new Map(tracked.map((t) => [t.workId, t.status]));
-  const finishedSet = new Set(finishedIds);
-  const libraryIds = [...new Set([...ownedRows.map((r) => r.workId), ...tracked.map((t) => t.workId)])].filter(
-    (id) => !finishedSet.has(id) && statusOf.get(id) !== "read" && statusOf.get(id) !== "dnf",
-  );
+  // The library, for planning, minus what was read in the window.
+  const { libraryIds, statusOf } = await unreadLibrary(db, userId, new Set(finishedIds));
 
   const books = await booksFor(db, userId, c, [...finishedIds, ...libraryIds, ...squares.map((s) => s.workId)], today);
   const byWork = new Map(books.map((b) => [b.workId, b]));
+  const taken = new Set(squares.map((s) => s.square));
   const placed: PlacedSquare[] = squares.flatMap((s) => {
     const b = byWork.get(s.workId);
-    return b ? [{ square: s.square, workId: s.workId, title: b.title, author: b.author, coverUrl: b.coverUrl, genre: b.genre, counts: b.finished }] : [];
+    if (!b) return [];
+    const fits = fittingSquares(card, b.facts).filter((i) => !taken.has(i));
+    return [{ square: s.square, workId: s.workId, title: b.title, author: b.author, coverUrl: b.coverUrl, genre: b.genre, counts: b.finished, auto: s.auto, fits }];
   });
-  const taken = new Set(squares.map((s) => s.square));
   const onCard = new Set(squares.map((s) => s.workId));
   const candidate = (b: BookInfo): BingoCandidate => ({
     workId: b.workId,
@@ -628,7 +763,7 @@ export async function bingoBoard(db: DbLike, userId: string, c: Challenge, today
  * Puts a book on a square. Any book will do: one finished in the window counts straight away,
  * anything else is planned until it's finished.
  */
-export async function placeBook(db: DbLike, userId: string, challengeId: string, square: number, workId: string, opts: { readOn?: string | null; now?: Date } = {}) {
+export async function placeBook(db: DbLike, userId: string, challengeId: string, square: number, workId: string, opts: { readOn?: string | null; move?: boolean; now?: Date } = {}) {
   const { challenge: c, member } = await visibleChallenge(db, userId, challengeId);
   if (!member) throw invalid("Join the challenge first");
   if (c.kind !== "bingo" || !c.card) throw invalid("That isn't a bingo challenge");
@@ -638,12 +773,15 @@ export async function placeBook(db: DbLike, userId: string, challengeId: string,
   const elsewhere = await db.query.bingoSquares.findFirst({
     where: and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId), eq(bingoSquares.workId, workId)),
   });
-  if (elsewhere && elsewhere.square !== square) throw conflict(`That book is already on “${category(c.card[elsewhere.square]!)?.label ?? "another square"}”`);
+  if (elsewhere && elsewhere.square !== square && !elsewhere.auto && !opts.move) throw conflict(`That book is already on “${category(c.card[elsewhere.square]!)?.label ?? "another square"}”`);
   if (opts.readOn) await recordReadIn(db, userId, c, workId, opts.readOn, opts.now);
-  await db
-    .insert(bingoSquares)
-    .values({ challengeId: c.id, userId, square, workId })
-    .onConflictDoUpdate({ target: [bingoSquares.challengeId, bingoSquares.userId, bingoSquares.square], set: { workId } });
+  const mine = and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId));
+  await db.transaction(async (tx) => {
+    // Off the square it was on, and whatever was on the new one makes way.
+    await tx.delete(bingoSquares).where(and(mine, or(eq(bingoSquares.workId, workId), eq(bingoSquares.square, square))));
+    await tx.insert(bingoSquares).values({ challengeId: c.id, userId, square, workId });
+    await tx.delete(bingoSkips).where(and(eq(bingoSkips.challengeId, c.id), eq(bingoSkips.userId, userId), eq(bingoSkips.workId, workId)));
+  });
 }
 
 /**
@@ -662,7 +800,15 @@ async function recordReadIn(db: DbLike, userId: string, c: Challenge, workId: st
 }
 
 export async function clearSquare(db: DbLike, userId: string, challengeId: string, square: number) {
-  await db.delete(bingoSquares).where(and(eq(bingoSquares.challengeId, challengeId), eq(bingoSquares.userId, userId), eq(bingoSquares.square, square)));
+  const here = and(eq(bingoSquares.challengeId, challengeId), eq(bingoSquares.userId, userId), eq(bingoSquares.square, square));
+  await db.transaction(async (tx) => {
+    const [off] = await tx.delete(bingoSquares).where(here).returning();
+    const c = off && (await tx.query.challenges.findFirst({ where: eq(challenges.id, challengeId) }));
+    if (!off || !c) return;
+    // A plan dropped is only that; a book they read and took off shouldn't come straight back.
+    const read = (await finishedIn(tx, [userId], c.startsOn, c.endsOn)).get(userId)?.has(off.workId);
+    if (read) await tx.insert(bingoSkips).values({ challengeId, userId, workId: off.workId }).onConflictDoNothing();
+  });
 }
 
 export type BookChallengeNote =
@@ -675,6 +821,9 @@ export type BookChallengeNote =
       finished: boolean;
       squares: { square: number; label: string }[];
       placedOn: string | null;
+      /** The square it's on, and whether Readmoth chose it. */
+      square: number | null;
+      auto: boolean;
     };
 
 /**
@@ -713,6 +862,8 @@ export async function bookInChallenges(db: DbLike, userId: string, workId: strin
         finished: book.finished,
         squares: fits.map((i) => ({ square: i, label: category(c.card![i]!)?.label ?? "" })),
         placedOn: placed ? (category(c.card[placed.square]!)?.label ?? null) : null,
+        square: placed?.square ?? null,
+        auto: placed?.auto ?? false,
       });
     }
   }
@@ -742,7 +893,7 @@ async function worksFitting(db: DbLike, c: Challenge, workIds: string[]) {
           year: w.firstPublishYear,
           subjects: w.subjects,
           language: edition?.language ?? null,
-          ownedSince: null,
+          ownedSince: null, ...NO_HISTORY,
           finishedOn: c.startsOn,
         });
       })

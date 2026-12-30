@@ -2,6 +2,7 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import type { DbLike } from "@/db";
 import {
+  bingoSkips,
   bingoSquares,
   blocks,
   bookNotes,
@@ -171,6 +172,7 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.update(locations).set({ parentId: null }).where(eq(locations.userId, userId));
   await db.delete(locations).where(eq(locations.userId, userId));
   await db.delete(bingoSquares).where(eq(bingoSquares.userId, userId));
+  await db.delete(bingoSkips).where(eq(bingoSkips.userId, userId));
   await db.delete(challengeMembers).where(eq(challengeMembers.userId, userId));
   // What handOverChallenges left: challenges nobody else is in.
   await db.delete(challenges).where(eq(challenges.ownerId, userId));

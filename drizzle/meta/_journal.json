@@ -120,6 +120,13 @@
       "when": 1798641239506,
       "tag": "0016_reader_books",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798647254582,
+      "tag": "0017_bingo_autofill",
+      "breakpoints": true
     }
   ]
 }

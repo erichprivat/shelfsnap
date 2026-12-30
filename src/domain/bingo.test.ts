@@ -8,6 +8,7 @@ import {
   cardSize,
   freeSquare,
   isValidCard,
+  NO_HISTORY,
   squaresToFill,
   randomCard,
   rerollSquare,
@@ -16,7 +17,7 @@ import {
   type BookFacts,
 } from "./bingo-categories";
 
-const facts = (f: Partial<BookFacts>): BookFacts => ({ title: "Lantern Harbour", pages: 300, year: 2010, subjects: [], language: "eng", ownedSince: null, finishedOn: "2027-03-01", ...f });
+const facts = (f: Partial<BookFacts>): BookFacts => ({ title: "Lantern Harbour", pages: 300, year: 2010, subjects: [], language: "eng", ownedSince: null, finishedOn: "2027-03-01", ...NO_HISTORY, ...f });
 const fits = (id: string, f: Partial<BookFacts>) => category(id)!.rule!(facts(f));
 
 describe("bingo categories", () => {

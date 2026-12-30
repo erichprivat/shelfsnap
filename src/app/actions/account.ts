@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { user as userTable } from "@/db/schema";
 import { deleteAccount } from "@/domain/account";
 import { submitFeedback } from "@/domain/feedback";
+import { fillCards } from "@/domain/challenges";
 import { applyImport, type ImportReport } from "@/domain/import/apply";
 import { parseKindleClippings } from "@/domain/import/kindle";
 import { MAX_IMPORT_BYTES, parseImportCsv } from "@/domain/import/parse";
@@ -68,6 +69,7 @@ export async function importAction(_: unknown, form: FormData) {
     // Kindle's My Clippings.txt, or a Goodreads/StoryGraph CSV.
     const kindle = /\.txt$/i.test(file.name) || (/^={10}\s*$/m.test(text) && !/^\uFEFF?[^\n]*,/.test(text));
     const report = await applyImport(db, user.id, kindle ? parseKindleClippings(text) : parseImportCsv(text));
+    await fillCards(db, user.id).catch((e) => console.error("bingo cards not updated", e));
     revalidatePath("/library");
     after(enrichLibraryBooks);
     return report;

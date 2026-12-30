@@ -1,7 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { genreTags, readThroughs, works } from "@/db/schema";
-import { category, type BookFacts } from "./bingo-categories";
+import { category, type BookFacts, NO_HISTORY } from "./bingo-categories";
 import { invalid, notFound } from "./errors";
 
 /**
@@ -108,7 +108,7 @@ export async function finishedBooks(db: DbLike, userId: string, workIds?: string
         year: w.firstPublishYear,
         subjects: w.subjects,
         language: edition?.language ?? null,
-        ownedSince: null,
+        ownedSince: null, ...NO_HISTORY,
         finishedOn: first.get(w.id)!,
       },
       tags: tags.get(w.id) ?? {},
@@ -196,7 +196,7 @@ export async function genresOfBook(db: DbLike, userId: string, workId: string): 
     year: work.firstPublishYear,
     subjects: work.subjects,
     language: edition?.language ?? null,
-    ownedSince: null,
+    ownedSince: null, ...NO_HISTORY,
     finishedOn: "2000-01-01",
   };
   const tags = (await genreTagsOf(db, userId, [workId])).get(workId) ?? {};
