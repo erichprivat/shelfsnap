@@ -11,7 +11,7 @@ import {
   NO_HISTORY,
   squaresToFill,
   randomCard,
-  rerollSquare,
+  otherSquare,
   seededRng,
   THEMES,
   type BookFacts,
@@ -75,13 +75,13 @@ describe("random cards", () => {
     expect(randomCard("genre", 5, seededRng(3))).not.toEqual(randomCard("genre", 5, seededRng(4)));
   });
 
-  it("rerolls one square to something new, and never the centre", () => {
+  it("rerolls one square to something new, and says when there is nothing new", () => {
     const card = randomCard("classic", 5, seededRng(1));
-    const next = rerollSquare(card, 3, "classic", seededRng(2));
-    expect(next[3]).not.toBe(card[3]);
-    expect(next.filter((_, i) => i !== 3)).toEqual(card.filter((_, i) => i !== 3));
-    expect(isValidCard(next)).toBe(true);
-    expect(rerollSquare(card, 12, "classic")).toEqual(card);
+    const id = otherSquare(card, 3, THEMES.find((t) => t.id === "classic")!.categories, seededRng(2))!;
+    expect(card).not.toContain(id);
+    expect(isValidCard(card.map((x, i) => (i === 3 ? id : x)))).toBe(true);
+    // Nothing left in the pool: no swap to offer.
+    expect(otherSquare(card, 3, card.filter((x) => x !== FREE))).toBeNull();
   });
 
   it("deals 3×3, 4×4 and 5×5 cards, with a free middle only on odd sizes", () => {

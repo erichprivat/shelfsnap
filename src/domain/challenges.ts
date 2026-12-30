@@ -3,6 +3,9 @@ import type { Db, DbLike } from "@/db";
 import {
   bingoSkips,
   bingoSquares,
+  bookChecks,
+  challengeBooks,
+  challengeCounts,
   challengeMembers,
   challenges,
   copies,
@@ -10,6 +13,7 @@ import {
   genreTags,
   readingStatus,
   readThroughs,
+  sameBooks,
   snapSessions,
   snapSpines,
   user,
@@ -32,13 +36,20 @@ import {
   randomCard,
   seededRng,
   theme as themeById,
+  describeRule,
+  judgeRule,
+  tidyRule,
   type BookFacts,
+  type Rule,
   type ThemeId,
 } from "./bingo-categories";
+import { CHECK_VERSION } from "./book-check";
 import { BADGE_BY_ID, badgeMatches, genreTagsOf, monthlyFor, setGenreTag } from "./badges";
-import { goalTitle, MAX_TARGET, MAX_TITLE } from "./challenges-titles";
+import { customTitle, goalTitle, MAX_LIST_BOOKS, MAX_TARGET, MAX_THEME, MAX_TITLE } from "./challenges-titles";
 import { parseDate, todayUtc } from "./dates";
 import { blockedAround } from "./friends";
+import { visibleList } from "./list-shares";
+import { listBooks } from "./lists";
 import { mothsOf } from "./moths";
 import { shortName } from "./profile";
 import { normalizeText } from "./text";
@@ -73,13 +84,21 @@ export type NewChallenge = {
   endsOn: string;
   target?: number | null;
   card?: string[] | null;
+  /** Bingo: the theme the card was dealt from. Custom: what the books have in common, in the reader's words. */
   theme?: string | null;
+  /** Custom: what those words mean, if that could be worked out. */
+  rule?: Rule | null;
+  /** List: which books, and the list or challenge they come from. */
+  books?: string[] | null;
+  from?: { list?: string; challenge?: string } | null;
 };
+
+const tidyText = (raw: unknown) => String(raw ?? "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
 
 function validated(input: NewChallenge) {
   if (!input || !(challengeKinds as readonly string[]).includes(input.kind)) throw invalid("Pick a kind of challenge");
   // Invisible characters would leave a name that looks empty.
-  const title = String(input.title ?? "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  const title = tidyText(input.title);
   if (!title) throw invalid("Give the challenge a name");
   if (title.length > MAX_TITLE) throw invalid(`Keep the name under ${MAX_TITLE} characters`);
   const startsOn = parseDate(input.startsOn);
@@ -90,11 +109,37 @@ function validated(input: NewChallenge) {
   if (input.kind === "theme") throw invalid("Monthly challenges are Readmoth's own");
   if (input.kind === "bingo") {
     if (!isValidCard(input.card)) throw invalid("That bingo card isn't complete");
-    return { kind: input.kind, title, startsOn, endsOn, target: null, card: input.card, theme: themeById(input.theme).id };
+    return { kind: input.kind, title, startsOn, endsOn, target: null, card: input.card, theme: themeById(input.theme).id, rule: null };
   }
   const target = Number(input.target);
   if (!Number.isInteger(target) || target < 1 || target > MAX_TARGET) throw invalid(`Pick a goal between 1 and ${MAX_TARGET} books`);
-  return { kind: input.kind, title, startsOn, endsOn, target, card: null, theme: null };
+  const plain = { kind: input.kind, title, startsOn, endsOn, target, card: null, theme: null, rule: null };
+  if (input.kind === "custom") {
+    const theme = tidyText(input.theme);
+    if (!theme) throw invalid("Say which books count");
+    if (theme.length > MAX_THEME) throw invalid(`Keep the description under ${MAX_THEME} characters`);
+    return { ...plain, theme, rule: tidyRule(input.rule) };
+  }
+  return plain;
+}
+
+/** The books for a list challenge, in the order of the list they come from. Only books the reader can see there. */
+async function booksToRead(db: DbLike, userId: string, input: NewChallenge): Promise<string[]> {
+  const source = input.from?.challenge
+    ? await challengeBookIds(db, (await visibleChallenge(db, userId, input.from.challenge)).challenge.id)
+    : input.from?.list
+      ? (await visibleList(db, userId, input.from.list)).list.items.map((i) => i.workId)
+      : [];
+  const picked = new Set(Array.isArray(input.books) ? input.books : []);
+  const books = source.filter((w) => picked.has(w));
+  if (books.length === 0) throw invalid("Pick at least one book from the list");
+  if (books.length > MAX_LIST_BOOKS) throw invalid(`A challenge can have ${MAX_LIST_BOOKS} books at most`);
+  return books;
+}
+
+async function challengeBookIds(db: DbLike, challengeId: string) {
+  const rows = await db.select({ workId: challengeBooks.workId }).from(challengeBooks).where(eq(challengeBooks.challengeId, challengeId)).orderBy(asc(challengeBooks.position));
+  return rows.map((r) => r.workId);
 }
 
 /** Creates a challenge and makes its creator the first member. */
@@ -109,7 +154,12 @@ export async function createChallenge(db: Db, userId: string, input: NewChalleng
     if ((await tx.$count(challenges, and(eq(challenges.ownerId, userId), gte(challenges.endsOn, todayUtc())))) >= MAX_STARTED) {
       throw new DomainError("limit_reached", `You can have ${MAX_STARTED} challenges going at once. Delete one first`);
     }
+    const books = values.kind === "list" ? await booksToRead(tx, userId, input) : [];
+    if (values.kind === "list" && values.target! > books.length) throw invalid(`There ${books.length === 1 ? "is only 1 book" : `are only ${books.length} books`} to read. Pick a smaller number`);
     const c = await insertChallenge(tx, userId, values);
+    for (let i = 0; i < books.length; i += 200) {
+      await tx.insert(challengeBooks).values(books.slice(i, i + 200).map((workId, n) => ({ challengeId: c.id, workId, position: i + n })));
+    }
     await fillCard(tx, userId, c);
     return c;
   });
@@ -154,10 +204,15 @@ export async function changeGoal(db: Db, userId: string, id: string, rawTarget: 
   return db.transaction(async (tx) => {
     const { challenge: c, member } = await visibleChallenge(tx, userId, id);
     if (!member) throw invalid("Join the challenge first");
-    if (c.kind !== "books" && c.kind !== "shelf") throw invalid("Only reading goals have a number to change");
+    if (c.kind === "bingo" || c.kind === "theme") throw invalid("Only reading goals have a number to change");
+    if (c.kind === "list") {
+      const books = (await challengeBookIds(tx, id)).length;
+      if (Number(rawTarget) > books) throw invalid(`There ${books === 1 ? "is only 1 book" : `are only ${books} books`} to read. Pick a smaller number`);
+    }
     const year = c.startsOn.slice(0, 4);
-    const title = !c.featuredSlug && c.title !== goalTitle(c.kind, c.target ?? 0, year) ? c.title : goalTitle(c.kind, Number(rawTarget), year);
-    const values = validated({ kind: c.kind, title, startsOn: c.startsOn, endsOn: c.endsOn, target: rawTarget });
+    const named = (n: number) => (c.kind === "list" ? c.title : c.kind === "custom" ? customTitle(n, c.theme ?? "") : goalTitle(c.kind, n, year));
+    const title = !c.featuredSlug && c.title !== named(c.target ?? 0) ? c.title : named(Number(rawTarget));
+    const values = validated({ kind: c.kind, title, startsOn: c.startsOn, endsOn: c.endsOn, target: rawTarget, theme: c.theme, rule: c.rule });
     if (!c.featuredSlug) {
       if (c.ownerId !== userId) throw new DomainError("forbidden", "Only the person who started a challenge can change its goal");
       const [row] = await tx.update(challenges).set({ target: values.target, title }).where(eq(challenges.id, id)).returning();
@@ -294,6 +349,7 @@ export async function leaveChallenge(db: DbLike, userId: string, id: string) {
   if (c.ownerId === userId) throw conflict("You started this challenge. Delete it instead, or keep it going.");
   await db.delete(bingoSquares).where(and(eq(bingoSquares.challengeId, id), eq(bingoSquares.userId, userId)));
   await db.delete(bingoSkips).where(and(eq(bingoSkips.challengeId, id), eq(bingoSkips.userId, userId)));
+  await db.delete(challengeCounts).where(and(eq(challengeCounts.challengeId, id), eq(challengeCounts.userId, userId)));
   await db.delete(challengeMembers).where(and(eq(challengeMembers.challengeId, id), eq(challengeMembers.userId, userId)));
 }
 
@@ -407,6 +463,19 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
     }
     return out;
   }
+  if (c.kind === "list") {
+    const read = await readFromList(db, await challengeBookIds(db, c.id), userIds, finished);
+    for (const id of userIds) out.set(id, { done: Math.min(read.get(id)!.size, c.target ?? 0), goal: c.target ?? 0, lines: 0 });
+    return out;
+  }
+  if (c.kind === "custom") {
+    for (const id of userIds) {
+      const mine = [...(finished.get(id)?.keys() ?? [])];
+      const says = await customCounter(db, c, id, mine);
+      out.set(id, { done: mine.filter((w) => says(w).counts).length, goal: c.target ?? 0, lines: 0 });
+    }
+    return out;
+  }
   const allWorks = [...new Set([...finished.values()].flatMap((m) => [...m.keys()]))];
   if (c.kind === "theme") {
     const counts = await themeCounter(db, c, userIds, allWorks);
@@ -423,6 +492,22 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
     out.set(id, { done: counted.length, goal: c.target ?? 0, lines: 0 });
   }
   return out;
+}
+
+/** Which of a challenge's books each reader has finished. One they say is the same book, like a translation, counts too. */
+async function readFromList(db: DbLike, books: string[], userIds: string[], finished: Map<string, Map<string, string>>) {
+  const links = userIds.length ? await db.query.sameBooks.findMany({ where: inArray(sameBooks.userId, userIds) }) : [];
+  return new Map(
+    userIds.map((id) => {
+      const done = new Set(finished.get(id)?.keys() ?? []);
+      for (const l of links) {
+        if (l.userId !== id) continue;
+        if (finished.get(id)?.has(l.workA)) done.add(l.workB);
+        if (finished.get(id)?.has(l.workB)) done.add(l.workA);
+      }
+      return [id, new Set(books.filter((b) => done.has(b)))];
+    }),
+  );
 }
 
 /**
@@ -550,17 +635,19 @@ async function booksFor(db: DbLike, userId: string, c: Challenge, workIds: strin
   const ids = [...new Set(workIds)];
   if (ids.length === 0) return [];
   const finished = (await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId) ?? new Map<string, string>();
-  const [ws, owned, tags, history, mine] = await Promise.all([
+  const [ws, owned, tags, history, checks, mine] = await Promise.all([
     db.query.works.findMany({ where: inArray(works.id, ids), with: { editions: true } }),
     ownedSince(db, [userId], ids),
     genreTagsOf(db, userId, ids),
     historyOf(db, userId, ids),
+    db.select({ workId: bookChecks.workId, facts: bookChecks.facts }).from(bookChecks).where(inArray(bookChecks.workId, ids)),
     db
       .select({ workId: editions.workId, edition: editions, format: copies.format })
       .from(copies)
       .innerJoin(editions, eq(copies.editionId, editions.id))
       .where(and(eq(copies.userId, userId), inArray(editions.workId, ids))),
   ]);
+  const checkOf = new Map(checks.map((k) => [k.workId, k.facts]));
   return ws.map((w) => {
     const copy = mine.find((m) => m.workId === w.id);
     const edition = copy?.edition ?? w.editions.find((e) => e.pageCount) ?? w.editions[0];
@@ -583,6 +670,7 @@ async function booksFor(db: DbLike, userId: string, c: Challenge, workIds: strin
         authorCount: w.authors.length,
         // Only the reader's own copy says how they read it.
         binding: copy ? (copy.format === "physical" ? copy.edition.binding : copy.format) : "unknown",
+        check: checkOf.get(w.id) ?? null,
         ...history(w.id, w.authors[0] ?? null, finishedOn ?? null),
       },
     };
@@ -811,8 +899,58 @@ export async function clearSquare(db: DbLike, userId: string, challengeId: strin
   });
 }
 
+export type PlannedFromList = { placed: { square: number; title: string }[]; left: number };
+
+/**
+ * Plans the unread books of one of the reader's lists on the open squares of their card, as many as will fit.
+ * Squares only the reader can judge are left for them.
+ */
+export async function planFromList(db: DbLike, userId: string, challengeId: string, listId: string, today: string = todayUtc()): Promise<PlannedFromList> {
+  const { challenge: c, member } = await visibleChallenge(db, userId, challengeId);
+  if (!member) throw invalid("Join the challenge first");
+  if (c.kind !== "bingo" || !c.card) throw invalid("That isn't a bingo challenge");
+  if (c.endsOn < today) throw conflict("That challenge has ended");
+  const card = c.card;
+  const { list } = await visibleList(db, userId, listId);
+  const ids = list.items.map((i) => i.workId);
+  const [squares, state] = await Promise.all([squaresFor(db, c.id, [userId]), listBooks(db, userId, ids)]);
+  const taken = new Set(squares.map((s) => s.square));
+  const onCard = new Set(squares.map((s) => s.workId));
+  const unread = ids.filter((w) => !onCard.has(w) && !state.get(w)?.read && state.get(w)?.status !== "dnf");
+  if (unread.length === 0) throw invalid(ids.length ? "You've read the books on that list, or they're on your card already" : "That list is empty");
+  const infos = new Map((await booksFor(db, userId, c, unread, today)).map((b) => [b.workId, b]));
+  const books = unread.flatMap((w) => {
+    const b = infos.get(w);
+    if (!b) return [];
+    const sure = certainSquares(card, b.facts).filter((i) => !taken.has(i));
+    const open = sure.length ? sure : fittingSquares(card, b.facts).filter((i) => !taken.has(i));
+    return open.length ? [{ workId: w, squares: open }] : [];
+  });
+  const demand = new Map<number, number>();
+  for (const b of books) for (const i of b.squares) demand.set(i, (demand.get(i) ?? 0) + 1);
+  const put = [...assignSquares(cardSize(card), taken, books, demand)];
+  if (put.length > 0) await db.insert(bingoSquares).values(put.map(([workId, square]) => ({ challengeId: c.id, userId, square, workId }))).onConflictDoNothing();
+  return { placed: put.map(([w, square]) => ({ square, title: infos.get(w)!.title })), left: unread.length - put.length };
+}
+
+/** Takes planned books off again. Ones that count by now stay. */
+export async function clearPlans(db: DbLike, userId: string, challengeId: string, squares: number[]) {
+  const { challenge: c } = await visibleChallenge(db, userId, challengeId);
+  const wanted = new Set(squares);
+  const finished = (await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId);
+  for (const s of await squaresFor(db, c.id, [userId])) {
+    if (wanted.has(s.square) && !finished?.has(s.workId)) {
+      await db.delete(bingoSquares).where(and(eq(bingoSquares.challengeId, c.id), eq(bingoSquares.userId, userId), eq(bingoSquares.square, s.square)));
+    }
+  }
+}
+
 export type BookChallengeNote =
   | { kind: "counts"; challengeId: string; title: string }
+  /** On a list challenge, or of the right kind, and not finished yet. */
+  | { kind: "wanted"; challengeId: string; title: string }
+  /** Finished, and it might be what the challenge asks for: the reader says. */
+  | { kind: "ask"; challengeId: string; title: string; theme: string }
   | {
       kind: "bingo";
       challengeId: string;
@@ -848,6 +986,20 @@ export async function bookInChallenges(db: DbLike, userId: string, workId: strin
     if (book.finished && c.kind === "theme" && c.theme) {
       if ((await themeCounter(db, c, [userId], [workId]))(userId, workId)) notes.push({ kind: "counts", challengeId: c.id, title: c.title });
     }
+    if (c.kind === "list") {
+      const ids = await challengeBookIds(db, c.id);
+      const finished = await finishedIn(db, [userId], c.startsOn, c.endsOn);
+      if ((await linkedTo(db, userId, workId)).some((w) => ids.includes(w))) {
+        const counts = book.finished || [...(await readFromList(db, ids, [userId], finished)).get(userId)!].includes(workId);
+        notes.push({ kind: counts ? "counts" : "wanted", challengeId: c.id, title: c.title });
+      }
+    }
+    if (c.kind === "custom") {
+      const says = (await customCounter(db, c, userId, [workId]))(workId);
+      if (book.finished && says.counts) notes.push({ kind: "counts", challengeId: c.id, title: c.title });
+      else if (book.finished && !says.byReader && says.unsure) notes.push({ kind: "ask", challengeId: c.id, title: c.title, theme: c.theme ?? "" });
+      else if (!book.finished && says.counts) notes.push({ kind: "wanted", challengeId: c.id, title: c.title });
+    }
     if (c.kind === "bingo" && c.card) {
       const squares = await squaresFor(db, c.id, [userId]);
       const placed = squares.find((s) => s.workId === workId);
@@ -868,6 +1020,121 @@ export async function bookInChallenges(db: DbLike, userId: string, workId: strin
     }
   }
   return notes;
+}
+
+/** A book and the ones this reader says are the same. */
+async function linkedTo(db: DbLike, userId: string, workId: string) {
+  const rows = await db.query.sameBooks.findMany({ where: and(eq(sameBooks.userId, userId), or(eq(sameBooks.workA, workId), eq(sameBooks.workB, workId))) });
+  return [workId, ...rows.map((l) => (l.workA === workId ? l.workB : l.workA))];
+}
+
+/** What's on a reading list challenge, for someone deciding whether to join. */
+export async function challengeTitles(db: DbLike, challengeId: string) {
+  const rows = await db.select({ title: works.title }).from(challengeBooks).innerJoin(works, eq(challengeBooks.workId, works.id)).where(eq(challengeBooks.challengeId, challengeId)).orderBy(asc(challengeBooks.position));
+  return rows.map((r) => r.title);
+}
+
+// ─── Reading list challenges ─────────────────────────────────────────────────
+
+export type ListBoardBook = ThemeBook & {
+  /** Finished during the challenge. */
+  read: boolean;
+  /** Finished some other time: it needs another read to count. */
+  readBefore: boolean;
+  reading: boolean;
+  owned: boolean;
+  /** Others in the challenge who've finished it. */
+  readers: string[];
+};
+
+/** The challenge's books, with where the viewer stands on each and who else has read it. */
+export async function listBoard(db: DbLike, viewer: string, c: Challenge): Promise<ListBoardBook[]> {
+  if (c.kind !== "list") throw invalid("That isn't a reading list challenge");
+  const ids = await challengeBookIds(db, c.id);
+  if (ids.length === 0) return [];
+  const hidden = await blockedAround(db, viewer);
+  const members = (
+    await db
+      .select({ userId: challengeMembers.userId, name: user.name, handle: user.handle })
+      .from(challengeMembers)
+      .innerJoin(user, eq(challengeMembers.userId, user.id))
+      .where(eq(challengeMembers.challengeId, c.id))
+      .orderBy(asc(challengeMembers.joinedAt))
+  ).filter((m) => !hidden.has(m.userId));
+  const people = members.map((m) => m.userId);
+  const [read, mine, ws, tags] = await Promise.all([
+    finishedIn(db, people, c.startsOn, c.endsOn).then((f) => readFromList(db, ids, people, f)),
+    listBooks(db, viewer, ids),
+    db.query.works.findMany({ where: inArray(works.id, ids), with: { editions: true } }),
+    genreTagsOf(db, viewer, ids),
+  ]);
+  const byId = new Map(ws.map((w) => [w.id, w]));
+  return ids.flatMap((id) => {
+    const w = byId.get(id);
+    if (!w) return [];
+    const done = read.get(viewer)?.has(id) ?? false;
+    return [
+      {
+        workId: id,
+        title: w.title,
+        author: w.authors[0] ?? null,
+        coverUrl: w.editions.find((e) => e.coverUrl)?.coverUrl ?? null,
+        genre: genreOf({ title: w.title, year: w.firstPublishYear, subjects: w.subjects }, tags.get(id)),
+        read: done,
+        readBefore: !done && Boolean(mine.get(id)?.read),
+        reading: mine.get(id)?.status === "reading",
+        owned: Boolean(mine.get(id)?.owned),
+        readers: members.filter((m) => m.userId !== viewer && read.get(m.userId)?.has(id)).map((m) => shortName(m)),
+      },
+    ];
+  });
+}
+
+// ─── Challenges with a theme of the reader's own ─────────────────────────────
+
+/** What counts, in words; null when everyone judges for themselves. */
+export const whatCounts = (c: Pick<Challenge, "kind" | "rule">) => (c.kind === "custom" && c.rule ? describeRule(c.rule) : null);
+
+/** Whether a book counts for one reader: their own say first, else what the challenge's words mean. */
+async function customCounter(db: DbLike, c: Challenge, userId: string, workIds: string[], today: string = todayUtc()) {
+  const [books, own] = await Promise.all([
+    c.rule ? booksFor(db, userId, c, workIds, today) : Promise.resolve([] as BookInfo[]),
+    workIds.length
+      ? db.select().from(challengeCounts).where(and(eq(challengeCounts.challengeId, c.id), eq(challengeCounts.userId, userId), inArray(challengeCounts.workId, workIds)))
+      : Promise.resolve([] as (typeof challengeCounts.$inferSelect)[]),
+  ]);
+  const said = new Map(own.map((o) => [o.workId, o.counts]));
+  const facts = new Map(books.map((b) => [b.workId, b.facts]));
+  return (workId: string) => {
+    const b = facts.get(workId);
+    // Without a rule nothing is ruled out; the reader is asked.
+    const verdict = c.rule && b ? judgeRule(c.rule, b) : c.rule ? ("no" as const) : ("maybe" as const);
+    const mine = said.get(workId);
+    // Worth asking the reader about, once they've finished it: it may fit, or nobody knows the book.
+    const unsure = !c.rule || (b !== undefined && judgeRule(c.rule, b, "maybe") === "maybe");
+    return { counts: mine ?? verdict === "yes", byReader: mine !== undefined, verdict, unsure };
+  };
+}
+
+async function customBoard(db: DbLike, userId: string, c: Challenge): Promise<ThemeBoard> {
+  const finishedIds = [...((await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.keys() ?? [])];
+  const { libraryIds } = await unreadLibrary(db, userId, new Set(finishedIds));
+  const all = [...finishedIds, ...(c.rule ? libraryIds : [])];
+  const [says, infos, looked] = await Promise.all([
+    customCounter(db, c, userId, all),
+    booksFor(db, userId, c, all, todayUtc()),
+    c.rule && libraryIds.length ? db.select({ id: bookChecks.workId }).from(bookChecks).where(and(inArray(bookChecks.workId, libraryIds), eq(bookChecks.version, CHECK_VERSION))) : Promise.resolve([]),
+  ]);
+  const info = new Map(infos.map((b) => [b.workId, { workId: b.workId, title: b.title, author: b.author, coverUrl: b.coverUrl, genre: b.genre }]));
+  const byTitle = (a: ThemeBook, b: ThemeBook) => a.title.localeCompare(b.title);
+  const pick = (ids: string[], keep: (w: string) => boolean) => ids.filter((w) => info.has(w) && keep(w)).map((w) => info.get(w)!).sort(byTitle);
+  return {
+    counted: pick(finishedIds, (w) => says(w).counts).map((b) => ({ ...b, byReader: says(b.workId).byReader })),
+    others: pick(finishedIds, (w) => !says(w).counts),
+    // Sure ones first, then ones that might fit.
+    suggestions: [...pick(libraryIds, (w) => says(w).verdict === "yes"), ...pick(libraryIds, (w) => c.rule !== null && says(w).verdict === "maybe")].slice(0, 8),
+    waiting: c.rule ? libraryIds.length - looked.length : 0,
+  };
 }
 
 // ─── Monthly (theme) challenges ──────────────────────────────────────────────
@@ -933,9 +1200,12 @@ export type ThemeBoard = {
   others: ThemeBook[];
   /** Unread books in the library that fit the genre. */
   suggestions: ThemeBook[];
+  /** Unread books nobody has looked at yet, so they may still turn out to fit. */
+  waiting: number;
 };
 
 export async function themeBoard(db: DbLike, userId: string, c: Challenge): Promise<ThemeBoard> {
+  if (c.kind === "custom") return customBoard(db, userId, c);
   themeBadge(c);
   const finishedIds = [...((await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.keys() ?? [])];
   const [ownedRows, statuses] = await Promise.all([
@@ -966,6 +1236,7 @@ export async function themeBoard(db: DbLike, userId: string, c: Challenge): Prom
       .sort(byTitle),
     others: finishedIds.filter((w) => info.has(w) && !fits(w)).map((w) => info.get(w)!).sort(byTitle),
     suggestions: unread.filter((w) => fits(w) && info.has(w)).map((w) => info.get(w)!).sort(byTitle).slice(0, 8),
+    waiting: 0,
   };
 }
 
@@ -973,8 +1244,18 @@ export async function themeBoard(db: DbLike, userId: string, c: Challenge): Prom
 export async function countForTheme(db: DbLike, userId: string, challengeId: string, workId: string, fits: boolean) {
   const { challenge: c, member } = await visibleChallenge(db, userId, challengeId);
   if (!member) throw invalid("Join the challenge first");
+  if (fits && !(await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.has(workId)) {
+    throw invalid(c.kind === "theme" ? "Only books finished this month can count" : "Only books finished during the challenge can count");
+  }
+  if (c.kind === "custom") {
+    const key = and(eq(challengeCounts.challengeId, c.id), eq(challengeCounts.userId, userId), eq(challengeCounts.workId, workId));
+    await db.delete(challengeCounts).where(key);
+    // Saying what Readmoth thinks anyway needs no exception.
+    const { counts } = (await customCounter(db, c, userId, [workId]))(workId);
+    if (counts !== fits || !c.rule) await db.insert(challengeCounts).values({ challengeId: c.id, userId, workId, counts: fits });
+    return;
+  }
   const badge = themeBadge(c);
-  if (fits && !(await finishedIn(db, [userId], c.startsOn, c.endsOn)).get(userId)?.has(workId)) throw invalid("Only books finished this month can count");
   // "It fits" and "Doesn't fit" are the reader's say on the book's genre, the same as on the book
   // page, so the badge follows too. Saying what the details already say clears the override.
   const auto = (await worksFitting(db, c, [workId])).has(workId);

@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { setStatusAction, updateReadAction } from "@/app/actions/books";
-import { clearSquareAction, placeBookAction } from "@/app/actions/challenges";
+import { clearSquareAction, countForThemeAction, placeBookAction } from "@/app/actions/challenges";
 import type { FinishChallenge, FinishSummary } from "@/domain/finish";
 import { BadgeArt } from "@/components/badge-art";
 import { Cover } from "@/components/cover";
 import { Rating } from "@/components/rating";
 import { Button, ErrorText, Field, Input, ProgressBar, Textarea } from "@/components/ui";
+import { creatureName } from "@/lib/creature";
 import { plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 
@@ -168,17 +169,17 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
 
         {s.badges.length > 0 && (
           <section className="drawer flex flex-col gap-3">
-            <h3 className="label">{s.badges.length === 1 ? "New badge" : "New badges"}</h3>
+            <h3 className="label">{s.badges.every((b) => b.tier > 1) ? (s.badges.length === 1 ? "Your badge has grown" : "Your badges have grown") : s.badges.length === 1 ? "New badge" : "New badges"}</h3>
             <ul className="flex flex-col gap-3">
               {s.badges.map((b) => (
                 <li key={b.id}>
                   <Link href="/badges" onClick={follow("/badges")} className="group flex items-center gap-4">
-                    <BadgeArt id={b.id} tier={b.tier} size={72} className="finish-badge-in" />
+                    <BadgeArt id={b.id} tier={b.tier} size={112} className="finish-badge-in" />
                     <span className="flex flex-col">
                       <span className="text-[17px] leading-tight font-semibold group-hover:underline">
                         {b.genre}, level {b.tier}
                       </span>
-                      <span className="text-[15px]">{["Your first one.", "Five books read.", "Fifteen books read."][b.tier - 1]}</span>
+                      <span className="text-[15px]">{[`Your first one, so the ${creatureName(b.id)?.toLowerCase()} has arrived.`, `Five books read. The ${creatureName(b.id)?.toLowerCase()} has grown.`, `Fifteen books read. The ${creatureName(b.id)?.toLowerCase()} is fully grown.`][b.tier - 1]}</span>
                     </span>
                   </Link>
                 </li>
@@ -240,9 +241,11 @@ function ChallengeLine({ workId, c, onOpen }: { workId: string; c: FinishChallen
   // Where it is on the card now: it can move or come off without leaving the sheet.
   const [on, setOn] = useState(bingo?.stampedOn && bingo.square !== null ? { square: bingo.square, label: bingo.stampedOn } : null);
   const [changing, setChanging] = useState(false);
+  // A theme only the reader can judge: their answer.
+  const [fits, setFits] = useState<boolean | null>(null);
   const { pending, error, go } = useAction();
   const href = `/challenges/${c.id}`;
-  const done = c.progress.done + (bingo ? Number(on !== null) - Number(bingo.stampedOn !== null) : 0);
+  const done = c.progress.done + (bingo ? Number(on !== null) - Number(bingo.stampedOn !== null) : 0) + Number(fits === true);
   const others = [...(bingo?.auto && bingo.square !== null ? [{ square: bingo.square, label: bingo.stampedOn! }] : []), ...(bingo?.squares ?? [])].filter((q) => q.square !== on?.square);
   const settle = (next: typeof on) => () => {
     setOn(next);
@@ -257,6 +260,22 @@ function ChallengeLine({ workId, c, onOpen }: { workId: string; c: FinishChallen
       <span className="data">
         {done} of {plural(c.progress.goal, bingo ? "square" : "book")}
       </span>
+      {c.kind === "ask" && fits === null && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[15px]">Does it fit “{c.theme}”?</span>
+          <button type="button" disabled={pending} onClick={() => go(() => countForThemeAction(c.id, workId, true), () => setFits(true))} className="choice bg-paper disabled:opacity-60">
+            Yes, count it
+          </button>
+          <button type="button" disabled={pending} onClick={() => go(() => countForThemeAction(c.id, workId, false), () => setFits(false))} className="choice bg-paper disabled:opacity-60">
+            No
+          </button>
+        </div>
+      )}
+      {c.kind === "ask" && (
+        <span role="status" className={fits === null ? "sr-only" : "text-[15px]"}>
+          {fits === null ? "" : fits ? (done === c.progress.goal ? "Counted. Goal reached." : "Counted.") : "Left out. You can still count it on the challenge's page."}
+        </span>
+      )}
       {c.kind === "counts" && c.justCompleted && <span className="font-semibold">Goal reached.</span>}
       {bingo && on && (
         <div className="flex flex-wrap items-center gap-x-4">

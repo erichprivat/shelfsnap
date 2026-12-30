@@ -2,16 +2,17 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
-import { clearSquareAction, placeBookAction } from "@/app/actions/challenges";
+import { clearPlansAction, clearSquareAction, placeBookAction, planFromListAction } from "@/app/actions/challenges";
 import { Cover } from "@/components/cover";
-import { Button, ErrorText, Field, Input } from "@/components/ui";
-import { category, FREE } from "@/domain/bingo-categories";
+import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
+import { category, FREE, readerDecides } from "@/domain/bingo-categories";
 import type { BingoBoard, BingoCandidate } from "@/domain/challenges";
 import { GENRES } from "@/lib/genre";
 import { formatDate, plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 import { CARD_WIDTH, SQUARE, SQUARE_TEXT } from "./card-style";
 
+type PlanList = { id: string; name: string };
 type Window = { startsOn: string; endsOn: string; today: string };
 /** A book picked up, on its way to a square. `move`: it was on the card already. */
 type Held = { workId: string; title: string; fits: number[]; move?: boolean };
@@ -22,7 +23,7 @@ const labelOf = (id: string) => category(id)?.label ?? "";
  * The card. Press a square to choose its book, or pick a book first and then a square: with a mouse,
  * a finger or the keyboard. Covers can be dragged too.
  */
-export function BingoCard({ challengeId, board, window, readOnly = false }: { challengeId: string; board: BingoBoard; window: Window; readOnly?: boolean }) {
+export function BingoCard({ challengeId, board, window, lists = [], readOnly = false }: { challengeId: string; board: BingoBoard; window: Window; lists?: PlanList[]; readOnly?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
   const [held, setHeld] = useState<Held | null>(null);
   const [dropOn, setDropOn] = useState<number | null>(null);
@@ -147,7 +148,7 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
               key={open}
               square={open}
               label={labelOf(board.card[open]!)}
-              judged={!category(board.card[open]!)?.rule}
+              judged={readerDecides(board.card[open]!)}
               placed={placed.get(open) ?? null}
               finished={board.finished}
               planned={board.planned}
@@ -162,7 +163,10 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
               onClose={close}
             />
           ) : (
-            <Tray finished={board.finished} planned={board.planned} held={held} onHold={setHeld} />
+            <div className="flex min-w-0 flex-col gap-3">
+              <Tray finished={board.finished} planned={board.planned} held={held} onHold={setHeld} />
+              {lists.length > 0 && !held && <PlanFromList challengeId={challengeId} lists={lists} />}
+            </div>
           ))}
       </div>
     </section>
@@ -184,7 +188,7 @@ function PlacedBook({ book, label }: { book: BingoBoard["placed"][number]; label
       />
       {book.counts && <span className="bingo-stamp absolute top-1.5 right-1.5 size-4 rounded-full bg-pin outline-2 outline-label sm:size-5" aria-hidden />}
       <span className="absolute inset-x-0.5 bottom-0.5 bg-label px-0.5 py-0.5 text-[11px] leading-[1.1] sm:inset-x-1 sm:bottom-1 sm:px-1 sm:leading-tight text-label-ink sm:text-[13px]">
-        <span lang="en" className="line-clamp-3 hyphens-auto [overflow-wrap:anywhere] sm:line-clamp-2">{label}</span>
+        <span lang="en" className="line-clamp-3 hyphens-auto [hyphenate-limit-chars:9_4_4] [overflow-wrap:anywhere] sm:line-clamp-2">{label}</span>
       </span>
     </>
   );
@@ -426,6 +430,62 @@ function Search({ onPick, disabled }: { onPick: (workId: string, title: string) 
         </ul>
       )}
     </div>
+  );
+}
+
+/** Puts a reading list's unread books on the open squares they fit, all at once. */
+function PlanFromList({ challengeId, lists }: { challengeId: string; lists: PlanList[] }) {
+  const [list, setList] = useState(lists[0]!.id);
+  const [done, setDone] = useState<{ squares: number[]; left: number } | null>(null);
+  const { pending, error, go } = useAction();
+  return (
+    <section className="drawer flex flex-col gap-3 sm:p-5" aria-labelledby="plan-title">
+      <h3 id="plan-title" className="display text-[1.4rem]">
+        Plan from a list
+      </h3>
+      <p className="text-[15px]">Puts the books you haven&apos;t read yet on open squares they fit.</p>
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setDone(null);
+          go(async () => {
+            const res = await planFromListAction(challengeId, list);
+            if (res.ok) setDone({ squares: res.data.placed.map((p) => p.square), left: res.data.left });
+            return res;
+          });
+        }}
+      >
+        <div className="min-w-0 flex-1">
+          <Field label="List">
+            <Select value={list} onChange={(e) => (setList(e.target.value), setDone(null))}>
+              {lists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+        <Button variant="line" className="min-h-12" disabled={pending}>
+          {pending ? "Planning…" : "Plan them"}
+        </Button>
+      </form>
+      <div role="status">
+        {done && (
+          <p className="text-[15px]">
+            {done.squares.length > 0 ? `${plural(done.squares.length, "book")} planned.` : "None of them clearly fit an open square."}
+            {done.squares.length > 0 && done.left > 0 && ` No open square clearly fits the other ${done.left}.`}
+          </p>
+        )}
+      </div>
+      {done && done.squares.length > 0 && (
+        <button type="button" disabled={pending} className="link min-h-11 self-start text-[15px]" onClick={() => go(() => clearPlansAction(challengeId, done.squares), () => setDone(null))}>
+          Undo
+        </button>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </section>
   );
 }
 

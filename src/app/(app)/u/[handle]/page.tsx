@@ -119,7 +119,7 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
           <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6 lg:grid-cols-8">
             {p.badges.map((b) => (
               <li key={b.id} className="flex flex-col items-center gap-2 text-center text-[15px] leading-tight">
-                <BadgeArt id={b.id} tier={b.tier} size={84} />
+                <BadgeArt id={b.id} tier={b.tier} size={104} />
                 <span className="font-semibold">{b.genre}</span>
                 <span className="text-ink-2">Level {b.tier}</span>
               </li>

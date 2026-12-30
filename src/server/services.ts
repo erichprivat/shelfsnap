@@ -2,13 +2,16 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
 import { enrichPending, enrichWork, type EnrichSources } from "@/domain/enrich";
+import { checkBooks } from "@/domain/librarian";
 import { expireSnapPhotos } from "@/domain/snap";
 import { GoogleBooksSource } from "@/sources/googlebooks";
+import { defaultLibrarian } from "@/sources/librarian";
 import { OpenLibrarySource } from "@/sources/openlibrary";
 import { defaultSpineReader } from "@/sources/spine-reader";
 
 export const catalogueSource = new OpenLibrarySource();
 const enrichSources: EnrichSources = { openLibrary: catalogueSource, googleBooks: new GoogleBooksSource() };
+export const librarian = defaultLibrarian();
 export const spineReader = defaultSpineReader();
 /** Only real model reads cost money, so only they count against the monthly snap limit. */
 export const snapsAreMetered = spineReader.name === "claude";
@@ -63,6 +66,32 @@ export function enrichLibraryBooks() {
       enriching = null;
     });
   return enriching;
+}
+
+let checking: Promise<void> | null = null;
+let checkAgain = false;
+
+/**
+ * Has Claude look at books that matter to a running challenge and haven't been looked at yet. One run at a time;
+ * a call during a run has it look once more when it's done, for books that came in meanwhile.
+ */
+export function checkLibraryBooks(): Promise<void> {
+  checkAgain = true;
+  checking ??= (async () => {
+    while (checkAgain) {
+      checkAgain = false;
+      await checkBooks(db, librarian).catch((e) => console.error("Book checks failed", e));
+    }
+  })().finally(() => {
+    checking = null;
+  });
+  return checking;
+}
+
+/** New books in the library: their details first, as those help Claude tell which book it is. */
+export async function lookUpNewBooks() {
+  await enrichLibraryBooks();
+  await checkLibraryBooks();
 }
 
 /** Details for one book, e.g. when its page is opened before the sweep got to it. */

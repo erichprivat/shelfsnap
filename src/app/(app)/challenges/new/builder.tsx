@@ -1,191 +1,183 @@
 "use client";
 
 import { useState } from "react";
-import { changeGoalAction, createChallengeAction } from "@/app/actions/challenges";
+import { changeGoalAction, createChallengeAction, understandThemeAction } from "@/app/actions/challenges";
 import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
-import { CARD_SIZES, category, FREE, randomCard, rerollSquare, THEMES, type CardSize, type ThemeId } from "@/domain/bingo-categories";
-import { goalTitle, MAX_TITLE } from "@/domain/challenges-titles";
 import type { ChallengeKind } from "@/db/schema";
+import { customTitle, goalTitle, MAX_TITLE } from "@/domain/challenges-titles";
 import { useAction } from "@/lib/use-action";
-import { CARD_WIDTH, SQUARE, SQUARE_TEXT } from "../[id]/card-style";
 import { NumberField } from "../number-field";
+import { CardMaker, type CardDraft } from "./card-maker";
+import type { ListChoice, ListDraft } from "./list-draft";
+import { ListMaker } from "./list-maker";
+import { OPTION } from "./option";
+import { ThemeMaker, type ThemeDraft } from "./theme-maker";
 
-type Kind = Exclude<ChallengeKind, "theme">;
+export type Kind = Exclude<ChallengeKind, "theme">;
 type Goal = { year: number; id: string; title: string; target: number; shared: boolean };
 
 const KINDS: { kind: Kind; title: string; body: string }[] = [
   { kind: "books", title: "Reading goal", body: "Read a number of books in a year." },
-  { kind: "bingo", title: "Book bingo", body: "Fill a card with books: one from before 1700, one you were given." },
+  { kind: "bingo", title: "Book bingo", body: "Fill a card with books, on a theme of ours or your own." },
+  { kind: "list", title: "Reading list", body: "Read the books on one of your lists, alone or with friends." },
+  { kind: "custom", title: "Your own theme", body: "Five Japanese novels by June. You say what counts." },
   { kind: "shelf", title: "Read your shelf", body: "Only books you already own count." },
 ];
 
-const SIZE_NOTE: Record<CardSize, string> = { 3: "8 books", 4: "16 books", 5: "24 books" };
+export type Start = { kind: Kind; card: CardDraft; list: ListDraft; theme: ThemeDraft; title: string | null };
 
-/** Black when chosen, like every other choice. */
-const option = "flex flex-col gap-1.5 bg-lining p-4 text-left hover:bg-sunk aria-pressed:bg-ink aria-pressed:text-paper";
-
-export function Builder({ years, initialCard, goals }: { years: number[]; initialCard: string[]; goals: Goal[] }) {
-  const [kind, setKind] = useState<Kind>("books");
+export function Builder({ years, today, inThreeMonths, goals, lists, start }: { years: number[]; today: string; inThreeMonths: string; goals: Goal[]; lists: ListChoice[]; start: Start }) {
+  const [kind, setKind] = useState<Kind>(start.kind);
   const [year, setYear] = useState(years[0]!);
   const [targets, setTargets] = useState({ books: 24, shelf: 12 });
-  const [themeId, setThemeId] = useState<ThemeId>("classic");
-  const [size, setSize] = useState<CardSize>(5);
-  // Dealt on the server, so the first render matches; shuffles happen here.
-  const [card, setCard] = useState(initialCard);
-  const [title, setTitle] = useState<string | null>(null);
+  const [card, setCard] = useState(start.card);
+  const [list, setList] = useState(start.list);
+  const [theme, setTheme] = useState(start.theme);
+  // Goals run for a year. A card does too unless it's given dates; a list or theme starts today.
+  const [ownDates, setOwnDates] = useState(false);
+  const [dates, setDates] = useState({ from: today, to: inThreeMonths });
+  const [title, setTitle] = useState(start.title);
   const { pending, error, go } = useAction();
-  const target = kind === "bingo" ? 0 : targets[kind];
-  const shownTitle = title ?? (kind === "bingo" ? `${THEMES.find((t) => t.id === themeId)!.name} ${year}` : goalTitle(kind, target, year));
+
+  const dated = kind === "list" || kind === "custom" || (kind === "bingo" && ownDates);
+  const startsOn = dated ? dates.from : `${year}-01-01`;
+  const endsOn = dated ? dates.to : `${year}-12-31`;
+  const target = kind === "bingo" ? 0 : kind === "list" ? (list.any ?? list.picked.length) : kind === "custom" ? theme.target : targets[kind];
+  const suggested =
+    kind === "bingo" ? (dated ? card.name : `${card.name} ${year}`) : kind === "list" ? list.name || "Reading list" : kind === "custom" ? customTitle(target, theme.text || "books") : goalTitle(kind, target, year);
+  const shownTitle = title ?? suggested;
   // One reading goal a year: a second one changes the first.
   const existing = kind === "books" ? goals.find((g) => g.year === year) : undefined;
+  const datesOk = !dated || (dates.from !== "" && dates.to !== "" && dates.to >= dates.from && dates.to >= today);
+  const missing =
+    kind === "list" && !list.source
+      ? "Pick a list first."
+      : kind === "list" && list.picked.length === 0
+        ? "Pick at least one book."
+        : kind === "custom" && theme.text.trim().length < 3
+          ? "Say which books count first."
+          : !datesOk
+            ? dates.to && dates.to < today
+              ? "Pick an end date from today on."
+              : "Pick a start and an end, in that order."
+            : null;
 
   const submit = () =>
-    go(() =>
-      existing
-        ? changeGoalAction(existing.id, target)
-        : createChallengeAction({
-            kind,
-            title: shownTitle,
-            startsOn: `${year}-01-01`,
-            endsOn: `${year}-12-31`,
-            target: kind === "bingo" ? null : target,
-            card: kind === "bingo" ? card : null,
-            theme: kind === "bingo" ? themeId : null,
-          }),
-    );
+    go(async () => {
+      if (existing) return changeGoalAction(existing.id, target);
+      let { meaning } = theme;
+      if (kind === "custom" && !meaning) {
+        const res = await understandThemeAction(theme.text);
+        // Without an answer they'd find out later that nothing counts by itself, so it's said here.
+        if (!res.ok) return { ok: false, error: `${res.error}. To count them yourself, press “See what counts” first.` };
+        meaning = res.data;
+        setTheme({ ...theme, meaning });
+      }
+      return createChallengeAction({
+        kind,
+        title: shownTitle,
+        startsOn,
+        endsOn,
+        target: kind === "bingo" ? null : target,
+        card: kind === "bingo" ? card.card : null,
+        theme: kind === "bingo" ? card.theme : kind === "custom" ? theme.text : null,
+        rule: kind === "custom" ? (meaning?.rule ?? null) : null,
+        books: kind === "list" ? list.picked : null,
+        from: kind === "list" ? list.source : null,
+      });
+    });
 
   return (
     <div className="flex flex-col gap-10">
-      <div role="group" aria-label="Kind of challenge" className="grid gap-3 sm:grid-cols-3">
+      <div role="group" aria-label="Kind of challenge" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {KINDS.map((k) => (
-          <button key={k.kind} type="button" aria-pressed={kind === k.kind} onClick={() => setKind(k.kind)} className={option}>
+          <button
+            key={k.kind}
+            type="button"
+            aria-pressed={kind === k.kind}
+            onClick={() => {
+              setKind(k.kind);
+              setTitle(null);
+            }}
+            className={OPTION}
+          >
             <span className="display text-[1.4rem]">{k.title}</span>
             <span className="text-[15px]">{k.body}</span>
           </button>
         ))}
       </div>
 
-      {kind === "bingo" && (
-        <>
-          <section className="flex flex-col gap-3">
-            <h2 className="display text-[1.4rem]">Theme</h2>
-            <div role="group" aria-label="Theme" className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-              {THEMES.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  aria-pressed={t.id === themeId}
-                  onClick={() => {
-                    setThemeId(t.id);
-                    setCard(randomCard(t.id, size));
-                  }}
-                  className={option}
-                >
-                  <span className="font-semibold">{t.name}</span>
-                  <span className="text-[15px] leading-snug">{t.blurb}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-          <section className="flex flex-col gap-3">
-            <h2 className="display text-[1.4rem]">Size</h2>
-            <div role="group" aria-label="Card size" className="flex flex-wrap gap-1.5">
-              {CARD_SIZES.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  aria-pressed={size === n}
-                  onClick={() => {
-                    setSize(n);
-                    setCard(randomCard(themeId, n));
-                  }}
-                  className="choice"
-                >
-                  {n} by {n}, {SIZE_NOTE[n]}
-                </button>
-              ))}
-            </div>
-          </section>
-          <section className="flex flex-col gap-3">
-            <h2 className="display text-[1.4rem]">Your card</h2>
-            <div className={`flex flex-wrap items-center justify-between gap-3 ${CARD_WIDTH[size]}`}>
-              <p className="flex-[1_1_14rem] text-[15px]">Press a square to swap it for another.</p>
-              <Button variant="line" onClick={() => setCard(randomCard(themeId, size))}>
-                Shuffle all
-              </Button>
-            </div>
-            <BingoPreview card={card} onReroll={(i) => setCard(rerollSquare(card, i, themeId))} />
-          </section>
-        </>
-      )}
+      {kind === "bingo" && <CardMaker draft={card} onChange={setCard} />}
+      {kind === "list" && <ListMaker lists={lists} draft={list} onChange={setList} />}
+      {kind === "custom" && <ThemeMaker draft={theme} onChange={setTheme} />}
 
-      <section className="flex max-w-2xl flex-col gap-5">
-        <div className="flex flex-wrap items-end gap-4">
-          {kind !== "bingo" && (
-            <div className="flex flex-col gap-1.5">
-              <span className="label">Books</span>
-              <NumberField value={target} onChange={(n) => setTargets({ ...targets, [kind]: n })} />
-            </div>
-          )}
-          <div className="w-32">
-            <Field label="Year">
-              <Select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                {years.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </Select>
-            </Field>
+      {(kind !== "list" || list.source) && (
+        <section className="flex max-w-2xl flex-col gap-5">
+          <div className="flex flex-wrap items-end gap-4">
+            {(kind === "books" || kind === "shelf" || kind === "custom") && (
+              <div className="flex flex-col gap-1.5">
+                <span className="label">Books</span>
+                <NumberField value={target} onChange={(n) => (kind === "custom" ? setTheme({ ...theme, target: n }) : setTargets({ ...targets, [kind]: n }))} />
+              </div>
+            )}
+            {(kind === "books" || kind === "shelf" || kind === "bingo") && (
+              <div className={kind === "bingo" ? "w-44" : "w-32"}>
+                <Field label={kind === "bingo" ? "When" : "Year"}>
+                  <Select
+                    value={ownDates && kind === "bingo" ? "own" : year}
+                    onChange={(e) => {
+                      setOwnDates(e.target.value === "own");
+                      if (e.target.value !== "own") setYear(Number(e.target.value));
+                    }}
+                  >
+                    {years.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                    {kind === "bingo" && <option value="own">Other dates</option>}
+                  </Select>
+                </Field>
+              </div>
+            )}
+            {dated && (
+              <>
+                <div className="w-44">
+                  <Field label="Starts">
+                    <Input type="date" value={dates.from} onChange={(e) => setDates({ ...dates, from: e.target.value })} />
+                  </Field>
+                </div>
+                <div className="w-44">
+                  <Field label="Ends">
+                    <Input type="date" value={dates.to} min={dates.from > today ? dates.from : today} onChange={(e) => setDates({ ...dates, to: e.target.value })} />
+                  </Field>
+                </div>
+              </>
+            )}
+            {!existing && (
+              <div className="min-w-0 flex-[1_1_16rem]">
+                <Field label="Name">
+                  <Input value={shownTitle} onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== null && !title.trim() && setTitle(null)} maxLength={MAX_TITLE} />
+                </Field>
+              </div>
+            )}
           </div>
-          {!existing && (
-            <div className="min-w-0 flex-[1_1_16rem]">
-              <Field label="Name">
-                <Input value={shownTitle} onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== null && !title.trim() && setTitle(null)} maxLength={MAX_TITLE} />
-              </Field>
-            </div>
+          {existing && (
+            <p className="bg-lining p-4 text-[17px]" role="status">
+              You already have a goal for {year}: <b className="font-semibold">{existing.title}</b>.{" "}
+              {existing.target === target ? "Pick another number to change it." : `This changes it to ${target}.`}
+              {existing.shared && existing.target !== target && " You'll leave the shared goal and get one of your own."}
+            </p>
           )}
-        </div>
-        {existing && (
-          <p className="bg-lining p-4 text-[17px]" role="status">
-            You already have a goal for {year}: <b className="font-semibold">{existing.title}</b>.{" "}
-            {existing.target === target ? "Pick another number to change it." : `This changes it to ${target}.`}
-            {existing.shared && existing.target !== target && " You'll leave the shared goal and get one of your own."}
-          </p>
-        )}
-        <div className="flex flex-col items-start gap-3">
-          <Button size="lg" disabled={pending || existing?.target === target} onClick={submit}>
-            {pending ? "Saving…" : existing ? "Change my goal" : "Create challenge"}
-          </Button>
-          <ErrorText>{error}</ErrorText>
-        </div>
-      </section>
+          <div className="flex flex-col items-start gap-3">
+            <Button size="lg" disabled={pending || existing?.target === target || missing !== null} onClick={submit}>
+              {pending ? "Saving…" : existing ? "Change my goal" : "Create challenge"}
+            </Button>
+            {missing && <p className="text-[15px] text-ink-2">{missing}</p>}
+            <ErrorText>{error}</ErrorText>
+          </div>
+        </section>
+      )}
     </div>
-  );
-}
-
-function BingoPreview({ card, onReroll }: { card: string[]; onReroll: (square: number) => void }) {
-  const size = Math.round(Math.sqrt(card.length));
-  return (
-    <ol className={`grid ${CARD_WIDTH[size]} gap-1 bg-lining p-1 sm:gap-1.5 sm:p-1.5`} style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
-      {card.map((id, i) => {
-        if (id === FREE)
-          return (
-            <li key={i} className={`${SQUARE[size]} bg-ink font-semibold text-paper`}>
-              Free
-            </li>
-          );
-        const label = category(id)?.label ?? "";
-        return (
-          <li key={i}>
-            <button type="button" onClick={() => onReroll(i)} aria-label={`${label}. Swap it`} className={`${SQUARE[size]} bg-paper hover:bg-sunk`}>
-              <span lang="en" className={SQUARE_TEXT[size]}>
-                {label}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ol>
   );
 }

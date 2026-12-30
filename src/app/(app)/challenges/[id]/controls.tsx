@@ -35,7 +35,7 @@ export function InviteLink({ url, seats }: { url: string; seats: number }) {
 }
 
 /** A new number for a goal. On Readmoth's shared goal it moves the reader to one of their own. */
-export function ChangeGoal({ id, target, shared }: { id: string; target: number; shared: boolean }) {
+export function ChangeGoal({ id, target, shared, max, alone }: { id: string; target: number; shared: boolean; max?: number; alone: boolean }) {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState(target);
   const { pending, error, go } = useAction();
@@ -56,7 +56,7 @@ export function ChangeGoal({ id, target, shared }: { id: string; target: number;
       }}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <NumberField value={n} onChange={setN} />
+        <NumberField value={n} max={max} onChange={setN} />
         <Button disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
         <Button
           type="button"
@@ -70,7 +70,7 @@ export function ChangeGoal({ id, target, shared }: { id: string; target: number;
         </Button>
       </div>
       {shared && <p className="text-[15px] text-ink-2">You&apos;ll get a goal of your own and leave the shared one. Books you&apos;ve finished still count.</p>}
-      {!shared && <p className="text-[15px] text-ink-2">This changes it for anyone else in the challenge too.</p>}
+      {!shared && !alone && <p className="text-[15px] text-ink-2">This changes it for anyone else in the challenge too.</p>}
       <ErrorText>{error}</ErrorText>
     </form>
   );

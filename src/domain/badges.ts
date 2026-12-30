@@ -5,7 +5,7 @@ import { category, type BookFacts, NO_HISTORY } from "./bingo-categories";
 import { invalid, notFound } from "./errors";
 
 /**
- * Badges: one per genre, drawn as an eyespot that gains a pair of rings with each of its three
+ * Badges: one per genre, drawn as a creature (`lib/creature.ts`) that grows with each of its three
  * levels as more of the genre is read. Nothing is stored: badges are worked
  * out from finished reads, so editing a read date or a book's details moves them too.
  */

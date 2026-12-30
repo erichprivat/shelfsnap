@@ -5,7 +5,9 @@ import { DomainError } from "./errors";
 
 /** List prices in USD per million tokens. Unknown models are priced as the most expensive, so spend is never under-reported. */
 const PRICES: Record<string, { input: number; output: number }> = {
+  "claude-opus-5-6": { input: 4, output: 20 },
   "claude-opus-5-5": { input: 4, output: 20 },
+  "claude-sonnet-5-6": { input: 2, output: 10 },
   "claude-sonnet-5-5": { input: 2, output: 10 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5 },
 };

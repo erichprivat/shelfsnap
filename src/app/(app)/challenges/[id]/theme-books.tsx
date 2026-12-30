@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { countForThemeAction } from "@/app/actions/challenges";
 import type { ThemeBoard, ThemeBook } from "@/domain/challenges";
 import { Cover } from "@/components/cover";
 import { ErrorText } from "@/components/ui";
 import type { Fill } from "@/lib/genre";
+import { plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 
 function Row({ b, fill, children }: { b: ThemeBook; fill: Fill; children?: React.ReactNode }) {
@@ -23,16 +26,43 @@ function Row({ b, fill, children }: { b: ThemeBook; fill: Fill; children?: React
   );
 }
 
-/** A monthly challenge's books: what counts, what was read but doesn't count yet, and what's in the library that would. */
-export function ThemeBooks({ challengeId, board, reads, member }: { challengeId: string; board: ThemeBoard; reads: string; member: boolean }) {
+/** Looks again while books are being looked up, for five minutes at most: the day's budget may have run out. */
+function useLookAgain(waiting: boolean) {
+  const router = useRouter();
+  const left = useRef(30);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      if (left.current-- > 0) router.refresh();
+      else clearInterval(timer);
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [waiting, router]);
+}
+
+/**
+ * The books of a monthly or themed challenge: what counts, what was read but doesn't count yet, and what's in the
+ * library that would. `reads` is the monthly badge's kind of book; without it the challenge has the reader's own theme,
+ * and `judged` says nobody but them can tell what fits.
+ */
+export function ThemeBooks({ challengeId, board, reads, judged = false, over = false, member }: { challengeId: string; board: ThemeBoard; reads?: string; judged?: boolean; over?: boolean; member: boolean }) {
   const { pending, error, go } = useAction();
+  useLookAgain(!over && member && board.waiting > 0);
   const toggle = (workId: string, fits: boolean) => go(() => countForThemeAction(challengeId, workId, fits));
   return (
     <div className="grid items-start gap-3 lg:grid-cols-2">
       <section className="drawer flex flex-col gap-3 sm:p-5">
         <h2 className="display text-[1.4rem]">Books that count</h2>
         {board.counted.length === 0 ? (
-          <p>None yet. Finish one of the {reads} this month and it counts by itself.</p>
+          <p>
+            {over
+              ? "None. If you finished one before the end, mark it Read with that day and it still counts."
+              : reads
+                ? `None yet. Finish one of the ${reads} this month and it counts by itself.`
+                : judged
+                  ? "None yet. When you finish a book, say here or on the finish screen whether it fits."
+                  : "None yet. Finish a book that fits and it counts by itself."}
+          </p>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {board.counted.map((b) => (
@@ -48,8 +78,8 @@ export function ThemeBooks({ challengeId, board, reads, member }: { challengeId:
         )}
         {member && board.others.length > 0 && (
           <div className="mt-3 flex flex-col gap-2">
-            <h3 className="label">Also finished this month</h3>
-            <p className="text-[15px] text-ink-2">If one of these fits, count it yourself. It counts for the badge too.</p>
+            <h3 className="label">Also finished {reads ? "this month" : "during the challenge"}</h3>
+            <p className="text-[15px] text-ink-2">If one of these fits, count it yourself.{reads && " It counts for the badge too."}</p>
             <ul className="flex flex-col gap-1.5">
               {board.others.map((b) => (
                 <Row key={b.workId} b={b} fill="full">
@@ -63,10 +93,16 @@ export function ThemeBooks({ challengeId, board, reads, member }: { challengeId:
         )}
         <ErrorText>{error}</ErrorText>
       </section>
+      {!judged && !over && (
       <section className="drawer flex flex-col gap-3 sm:p-5">
         <h2 className="display text-[1.4rem]">In your library, not read yet</h2>
+        {board.waiting > 0 && (
+          <p role="status">
+            Claude has {plural(board.waiting, "more book", "more books")} of yours to look at. The ones that fit show up here.
+          </p>
+        )}
         {board.suggestions.length === 0 ? (
-          <p>None of your unread books are listed as {reads}. Any other that fits will do.</p>
+          board.waiting === 0 && <p>{reads ? `None of your unread books are listed as ${reads}. Any other that fits will do.` : "None of your unread books clearly fit. Any other that does will do."}</p>
         ) : (
           <ul className="flex flex-col gap-1.5">
             {board.suggestions.map((b) => (
@@ -75,6 +111,7 @@ export function ThemeBooks({ challengeId, board, reads, member }: { challengeId:
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }

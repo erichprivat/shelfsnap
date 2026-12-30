@@ -65,7 +65,7 @@ export default function PrivacyPage() {
             <strong>Friends</strong> also see the books you&apos;re reading and the ones you&apos;ve just finished, with dates. They don&apos;t see your ratings, reviews, notes, shelves or the rest of your library. If you lend a friend a book through Readmoth, they see its title and when it&apos;s due back.
           </p>
           <p>
-            <strong>In a challenge</strong>, the others see your first name or handle, your moth, your progress and the books on your bingo card. Leaving a challenge removes you from it.
+            <strong>In a challenge</strong>, the others see your first name or handle, your moth, your progress and the books on your bingo card. In a reading list challenge they see which of its books you&apos;ve finished. If you write your own squares or theme, they see those words too. Leaving a challenge removes you from it.
           </p>
           <p>
             <strong>Lists</strong> are private until you share them. People you share one with see its books and that it&apos;s from you. With a public link, anyone who has it can read the list, without your name on it, until you turn it off.
@@ -87,6 +87,9 @@ export default function PrivacyPage() {
         <Part title="Companies that help">
           <p>
             <strong>Anthropic</strong> reads the spines in your shelf photos. The photo is sent to its API for that one task, under terms that don&apos;t allow it to be used for training models.
+          </p>
+          <p>
+            It also helps with challenges. To tell which books fit, it&apos;s given the title, author, year and subjects of books, without saying whose they are. If you describe a theme or write your own bingo square, it gets those words. Your name, ratings, reviews and notes are never sent.
           </p>
           <p>
             <strong>Resend</strong> sends the emails, from its servers in Ireland. It sees your email address and what the email says.

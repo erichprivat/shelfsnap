@@ -6,6 +6,8 @@ import {
   bingoSquares,
   blocks,
   bookNotes,
+  challengeBooks,
+  challengeCounts,
   challengeMembers,
   challenges,
   editions,
@@ -16,6 +18,7 @@ import {
   copies,
   feedback,
   importRecords,
+  librarianRuns,
   listItems,
   lists,
   locations,
@@ -128,6 +131,7 @@ async function removeTypedBooks(db: DbLike, userId: string) {
       await db.select({ id: readThroughs.userId }).from(readThroughs).where(eq(readThroughs.workId, w.id)).limit(1),
       await db.select({ id: lists.userId }).from(listItems).innerJoin(lists, eq(listItems.listId, lists.id)).where(eq(listItems.workId, w.id)).limit(1),
       await db.select({ id: bingoSquares.userId }).from(bingoSquares).where(eq(bingoSquares.workId, w.id)).limit(1),
+      await db.select({ id: challengeMembers.userId }).from(challengeBooks).innerJoin(challengeMembers, eq(challengeBooks.challengeId, challengeMembers.challengeId)).where(eq(challengeBooks.workId, w.id)).limit(1),
       await db.select({ id: bookNotes.userId }).from(bookNotes).where(eq(bookNotes.workId, w.id)).limit(1),
     ].flat();
     const next = holders[0]?.id;
@@ -173,9 +177,12 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.delete(locations).where(eq(locations.userId, userId));
   await db.delete(bingoSquares).where(eq(bingoSquares.userId, userId));
   await db.delete(bingoSkips).where(eq(bingoSkips.userId, userId));
+  await db.delete(challengeCounts).where(eq(challengeCounts.userId, userId));
   await db.delete(challengeMembers).where(eq(challengeMembers.userId, userId));
   // What handOverChallenges left: challenges nobody else is in.
+  await db.delete(challengeBooks).where(inArray(challengeBooks.challengeId, db.select({ id: challenges.id }).from(challenges).where(eq(challenges.ownerId, userId))));
   await db.delete(challenges).where(eq(challenges.ownerId, userId));
+  await db.update(librarianRuns).set({ userId: null }).where(eq(librarianRuns.userId, userId));
   await db.delete(sameBooks).where(eq(sameBooks.userId, userId));
   await db.delete(blocks).where(or(eq(blocks.userId, userId), eq(blocks.blockedId, userId)));
   // Handles stay reserved, tied to nobody, so an old link never leads to a different person.

@@ -7,7 +7,7 @@ import { searchBooksAction, type FoundBook } from "@/app/actions/books";
 import { addToListAction, copySharedListAction, deleteListAction, leaveSharedListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
 import { ReaderMoth } from "@/components/reader-moth";
-import { Button, ErrorText, Field, Input, Textarea } from "@/components/ui";
+import { Button, ErrorText, Field, Input, LinkButton, Textarea } from "@/components/ui";
 import type { Reader } from "@/domain/friends";
 import type { ShareEntry } from "@/domain/list-shares";
 import type { ListGoal, ListProgress } from "@/domain/lists";
@@ -98,6 +98,11 @@ export function ListEditor({
           <button type="button" className="choice" aria-pressed={panel === "share"} onClick={() => show("share")}>
             {shared ? "Sharing" : "Share"}
           </button>
+          {items.length > 0 && (
+            <Link href={`/challenges/new?list=${list.id}`} className="choice">
+              Make it a challenge
+            </Link>
+          )}
           <button type="button" className="choice" aria-pressed={panel === "edit"} onClick={() => show("edit")}>
             Rename or describe
           </button>
@@ -239,6 +244,11 @@ export function FriendView({ list, items, progress, from, fromHandle, fromMoth }
             <Button disabled={pending} onClick={() => go(() => copySharedListAction(list.id))}>
               Copy to my lists
             </Button>
+            {items.length > 0 && (
+              <LinkButton href={`/challenges/new?list=${list.id}`} variant="line">
+                Make it a challenge
+              </LinkButton>
+            )}
             <Button variant="quiet" onClick={() => setConfirm(true)}>
               Remove…
             </Button>

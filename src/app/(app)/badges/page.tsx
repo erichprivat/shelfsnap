@@ -6,7 +6,8 @@ import { challengesFor } from "@/domain/challenges";
 import { todayUtc } from "@/domain/dates";
 import { BadgeArt } from "@/components/badge-art";
 import { PageHead, Section } from "@/components/ui";
-import { formatDate, plural } from "@/lib/labels";
+import { creatureName } from "@/lib/creature";
+import { formatDate } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 
 export const metadata: Metadata = { title: "Badges" };
@@ -29,30 +30,30 @@ export default async function BadgesPage() {
         <Link href="/challenges" className="link flex min-h-11 items-center self-start text-[15px]">
           All challenges
         </Link>
-        <PageHead title="Badges">One for each genre you read. Your first book gets level 1, five books level 2 and fifteen level 3.</PageHead>
+        <PageHead title="Badges">A creature for each genre you read. It arrives with your first book, and grows when you reach five and again at fifteen.</PageHead>
       </div>
 
       <Section title="Genres" action={<span className="data">{earned} of {BADGES.length}</span>}>
-        <ul className="drawer grid grid-cols-2 gap-x-4 gap-y-8 py-6 sm:grid-cols-3 sm:p-6 lg:grid-cols-5">
+        <ul className="drawer grid grid-cols-2 gap-x-4 gap-y-10 py-6 sm:grid-cols-3 sm:p-6 lg:grid-cols-4">
           {ordered.map((b) => {
             const p = byId.get(b.id)!;
             const since = when(p.tierDates.at(-1));
             return (
               <li key={b.id} className="flex flex-col items-center gap-2.5 text-center">
-                <BadgeArt id={b.id} tier={p.tier} locked={p.tier === 0} size={92} />
+                <BadgeArt id={b.id} tier={p.tier} locked={p.tier === 0} size={144} />
                 <span className="leading-tight font-semibold">{b.genre}</span>
                 <span className="text-[15px] leading-snug text-ink-2">
                   {p.tier > 0 ? (
                     <>
-                      {p.count} read, level {p.tier}
+                      {creatureName(b.id)}, level {p.tier}
+                      <br />
+                      {p.count} read, {p.nextAt ? `${p.nextAt - p.count} more to grow` : "fully grown"}
                       {since && (
                         <>
                           <br />
                           since {since}
                         </>
                       )}
-                      <br />
-                      {p.nextAt && `${plural(p.nextAt - p.count, "more book", "more books")} to level ${p.tier + 1}`}
                     </>
                   ) : (
                     "None read yet"
@@ -73,7 +74,7 @@ export default async function BadgesPage() {
               return (
                 <li key={c.id}>
                   <Link href={`/challenges/${c.id}`} className="group flex flex-col items-center gap-2.5 text-center">
-                    <BadgeArt id={c.theme!} locked={!done} size={72} />
+                    <BadgeArt id={c.theme!} tier={2} locked={!done} size={112} />
                     <span className="leading-tight font-semibold group-hover:underline">
                       {c.title.split(":")[0]} {c.startsOn.slice(0, 4)}
                     </span>

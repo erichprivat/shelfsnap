@@ -28,7 +28,7 @@ export function BookGenres({ workId, genres }: { workId: string; genres: BookGen
         {counting.length === 0 && <span className="mr-2">None yet.</span>}
         {counting.map((g) => (
           <Link key={g.id} href="/badges" className="choice bg-paper" title={`${g.genre} badge`}>
-            <BadgeArt id={g.id} size={22} />
+            <BadgeArt id={g.id} size={30} />
             {g.genre}
           </Link>
         ))}
@@ -49,7 +49,7 @@ export function BookGenres({ workId, genres }: { workId: string; genres: BookGen
                 onClick={() => flip(g)}
                 className="choice disabled:opacity-60"
               >
-                <BadgeArt id={g.id} size={20} locked={!g.counts} />
+                <BadgeArt id={g.id} size={26} locked={!g.counts} />
                 {g.genre}
               </button>
             ))}

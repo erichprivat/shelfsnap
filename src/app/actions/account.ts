@@ -16,7 +16,7 @@ import { invalid } from "@/domain/errors";
 import { run } from "@/server/action";
 import { auth, canSignUp, requireUser } from "@/server/auth";
 import { sendFeedbackEmail } from "@/server/email";
-import { enrichLibraryBooks } from "@/server/services";
+import { lookUpNewBooks } from "@/server/services";
 import { deleteUploads } from "@/server/services";
 import { headers } from "next/headers";
 import { finishGuide } from "@/domain/onboarding";
@@ -71,7 +71,7 @@ export async function importAction(_: unknown, form: FormData) {
     const report = await applyImport(db, user.id, kindle ? parseKindleClippings(text) : parseImportCsv(text));
     await fillCards(db, user.id).catch((e) => console.error("bingo cards not updated", e));
     revalidatePath("/library");
-    after(enrichLibraryBooks);
+    after(lookUpNewBooks);
     return report;
   });
 }

@@ -1,6 +1,7 @@
 import { inArray } from "drizzle-orm";
 import { db } from ".";
 import { user } from "./schema";
+import { librarianSpend } from "@/domain/librarian";
 import { spendSince, startOfMonthUtc } from "@/domain/usage";
 
 /** Usage: bun run usage [YYYY-MM] — spine-reading spend per user for a month (default: this month). */
@@ -18,3 +19,6 @@ for (const r of rows) {
   console.log(`${usd(Number(r.costMicros)).padStart(9)}  ${String(r.reads).padStart(4)} snaps  ${email.get(r.userId) ?? r.userId}`);
 }
 console.log(`${usd(total).padStart(9)}  ${String(reads).padStart(4)} snaps  total since ${since.toISOString().slice(0, 10)}${reads ? ` · ${usd(total / reads)} per snap` : ""}`);
+for (const r of await librarianSpend(db, since)) {
+  console.log(`${usd(Number(r.costMicros)).padStart(9)}  ${String(r.runs).padStart(4)} ${{ check: "rounds of book checks", understand: "themes worked out", draft: "cards drafted" }[r.purpose]}`);
+}
