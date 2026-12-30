@@ -150,7 +150,7 @@ function Challenges({ home, today, wide }: { home: Home; today: string; wide: bo
         </Link>
       </div>
       <ul className="flex flex-col gap-5">
-        {home.challenges.slice(0, 2).map((c) => (
+        {home.challenges.slice(0, 3).map((c) => (
           <li key={c.id}>
             <Link href={`/challenges/${c.id}`} className="group flex flex-col gap-1">
               <span className="font-semibold group-hover:underline">{c.title}</span>

@@ -21,6 +21,10 @@ export type ImportRow = {
   ownedFormat: CopyFormat;
   reads: ImportedRead[];
   rating: number | null;
+  /** What an earlier version of the import made of this rating, when that was wrong ("4.25" came in as five stars). */
+  misreadRating?: number | null;
+  /** The reader's own shelf this book stands on, when it says nothing about reading: it becomes a list. */
+  shelf?: string | null;
   review: string | null;
   /** Notes that aren't a review: Goodreads "Private Notes", Kindle highlights and notes. */
   notes: ImportedNote[];

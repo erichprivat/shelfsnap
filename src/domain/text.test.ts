@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editDistance, normalizeText, stripSeries, tokenCoverage, workMatchKey, matchesSearch } from "./text";
+import { editDistance, normalizeText, stripSeries, tokenCoverage, workMatchKey, matchesSearch, isSameTitle } from "./text";
 
 describe("normalizeText", () => {
   it("folds case, diacritics and punctuation", () => {
@@ -67,4 +67,19 @@ describe("matchesSearch", () => {
     expect(matchesSearch("Sult Knut Hamsun", "knut su")).toBe(true);
     expect(matchesSearch("Unread", "read")).toBe(false);
   });
+});
+
+describe("isSameTitle", () => {
+  it.each([
+    ["The Hobbit", "Hobbit: or There and Back Again"],
+    ["Mothwing: A Novel", "Mothwing"],
+    ["Basquiat - 40th Anniversary Edition", "Basquiat"],
+    ["Mothwing (The Lamp Cycle, #1)", "Mothwing"],
+  ])("%s is %s", (a, b) => expect(isSameTitle(a, b)).toBe(true));
+  it.each([
+    ["Sandman: Dream Country", "Sandman: The Doll's House"],
+    ["Saga: Volume 1", "Saga: Volume 2"],
+    ["Saga: Volume 1", "Saga"],
+    ["Mothwing", "Lantern Harbour"],
+  ])("%s isn't %s", (a, b) => expect(isSameTitle(a, b)).toBe(false));
 });

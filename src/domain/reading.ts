@@ -6,7 +6,7 @@ import { latestAllowedDate, requireDate, todayUtc, type IsoDate } from "./dates"
 
 type ReadThrough = typeof readThroughs.$inferSelect;
 
-const MAX_REVIEW = 20_000;
+export const MAX_REVIEW = 20_000;
 
 async function assertWork(db: DbLike, workId: string) {
   const w = await db.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
@@ -81,6 +81,11 @@ export async function setStatus(
   status: ReadingStatus,
   opts: SetStatusOptions = {},
 ) {
+  // In one step, so a double tap can't record the same read twice.
+  await db.transaction((tx) => moveToStatus(tx, userId, workId, status, opts));
+}
+
+async function moveToStatus(db: DbLike, userId: string, workId: string, status: ReadingStatus, opts: SetStatusOptions) {
   await assertWork(db, workId);
   const now = opts.now ?? new Date();
   const current = await getStatus(db, userId, workId);
@@ -146,6 +151,10 @@ async function hasRead(db: DbLike, userId: string, workId: string, outcome: Read
 
 /** Starts a fresh read of a book that's already been read or abandoned. Earlier reads stay in history. */
 export async function startReread(db: DbLike, userId: string, workId: string, opts: { date?: string | null; now?: Date } = {}) {
+  await db.transaction((tx) => openReread(tx, userId, workId, opts));
+}
+
+async function openReread(db: DbLike, userId: string, workId: string, opts: { date?: string | null; now?: Date }) {
   const current = await getStatus(db, userId, workId);
   if (current !== "read" && current !== "dnf") throw invalid("Only finished or abandoned books can be started again");
   const now = opts.now ?? new Date();

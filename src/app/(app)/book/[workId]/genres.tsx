@@ -27,7 +27,7 @@ export function BookGenres({ workId, genres }: { workId: string; genres: BookGen
         <span className="label w-full">Badges it counts towards</span>
         {counting.length === 0 && <span className="mr-2">None yet.</span>}
         {counting.map((g) => (
-          <Link key={g.id} href="/badges" className="choice bg-paper" title={`${g.art} badge`}>
+          <Link key={g.id} href="/badges" className="choice bg-paper" title={`${g.genre} badge`}>
             <BadgeArt id={g.id} size={22} />
             {g.genre}
           </Link>

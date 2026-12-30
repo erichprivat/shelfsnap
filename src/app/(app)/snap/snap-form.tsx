@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPlaceAction } from "@/app/actions/places";
 import { readSnapAction } from "@/app/actions/snap";
-import { Button, ErrorText, Input, Select } from "@/components/ui";
+import { Button, ErrorText, Input, LinkButton, Select } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 import { shrinkForUpload, uploadWithProgress } from "@/lib/shrink-image";
@@ -129,7 +129,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
     const startedAt = clock();
     setNow(startedAt);
     update(item.key, { phase: "reading", sessionId, startedAt });
-    const read = await readSnapAction(sessionId);
+    const read = await readSnapAction(sessionId).catch(() => ({ ok: false as const, error: "The connection dropped while reading. Your photo is saved, so you can try again." }));
     if (!read.ok) update(item.key, { phase: "failed", error: read.error });
     else if (read.data.status === "failed") update(item.key, { phase: "failed", outcome: read.data, error: read.data.error });
     else {
@@ -165,8 +165,8 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
   const spinesFound = done.reduce((n, i) => n + (i.outcome?.spines ?? 0), 0);
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[1.4fr_1fr]">
-      <div className="flex flex-col gap-4">
+    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="flex min-w-0 flex-col gap-3">
         <div
           onDragEnter={(e) => {
             if (e.dataTransfer.types.includes("Files")) setDragging(true);
@@ -185,16 +185,10 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
             setDragging(false);
             add(e.dataTransfer.files);
           }}
-          className={`relative flex flex-col items-center justify-center gap-4 border border-dashed p-6 text-center transition-colors ${
-            items.length ? "min-h-40" : "aspect-[4/3]"
-          } ${dragging ? "border-pin bg-accent/[0.07]" : "bg-lining"}`}
+          className={`relative flex flex-col items-center justify-center gap-4 border-3 border-dashed p-6 text-center ${items.length ? "min-h-40" : "min-h-72 sm:min-h-96"} ${dragging ? "border-pin bg-sunk" : "border-ink-2 bg-lining"}`}
         >
-          <svg viewBox="0 0 48 48" className={`h-12 w-12 transition-transform ${dragging ? "scale-110 text-pin-text" : "text-ink-2"}`} fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden>
-            <path d="M6 15h7l3-4h16l3 4h7v24H6z" strokeLinejoin="round" />
-            <circle cx="24" cy="26" r="7.5" />
-          </svg>
-          <p className="display text-xl">{dragging ? "Drop to add these photos" : items.length ? "Add more shelves" : "Photos of your shelves"}</p>
-          <p className="max-w-sm text-sm text-ink-2">
+          <p className="display text-[1.6rem]">{dragging ? "Drop to add these photos" : items.length ? "Add more shelves" : "Photos of your shelves"}</p>
+          <p className="max-w-sm">
             <span className="[@media(pointer:coarse)]:hidden">Drop them here, or choose several at once. </span>One shelf per photo. JPEG, PNG or HEIC, up to 20 MB.
           </p>
           <div className="flex flex-wrap justify-center gap-2">
@@ -237,7 +231,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
         </div>
 
         {items.length > 0 && (
-          <ol className="flex flex-col border-t border-sunk" aria-label="Shelf photos" aria-live="polite">
+          <ol className="flex flex-col gap-1" aria-label="Shelf photos">
             {items.map((item, i) => (
               <Row
                 key={item.key}
@@ -245,7 +239,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
                 item={item}
                 now={now}
                 places={places}
-                locked={running || item.phase !== "ready"}
+                locked={running || (item.phase !== "ready" && item.phase !== "failed")}
                 waiting={running && item.phase === "ready"}
                 onShelf={(locationId) => update(item.key, { locationId })}
                 onRemove={() => remove(item.key)}
@@ -256,8 +250,8 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
         )}
       </div>
 
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-1.5">
+      <div className="drawer flex flex-col gap-6 sm:p-5">
+        <div className="flex flex-col gap-2">
           <span className="label" id="snap-shelf">
             Which shelf is this?
           </span>
@@ -276,7 +270,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
                 {p.label}
               </option>
             ))}
-            <option value={NEW_SHELF}>New shelf…</option>
+            <option value={NEW_SHELF}>New shelf</option>
           </Select>
           {creating && (
             <NewShelf
@@ -292,11 +286,11 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
               }}
             />
           )}
-          <span className="text-sm text-ink-2">
+          <p className="text-[15px] text-ink-2">
             {places.length === 0 ? (
               <>
-                Pick <span className="text-ink-2">New shelf…</span> to place books as you go, or{" "}
-                <Link href="/places" className="underline underline-offset-4">
+                Choose New shelf to name this one, or{" "}
+                <Link href="/places" className="link">
                   set up all your rooms
                 </Link>
                 .
@@ -304,20 +298,20 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
             ) : items.length ? (
               "For photos you add next. Each photo can have its own shelf."
             ) : (
-              "Books are added in the order they stand, after anything already there."
+              "Books line up in the order they stand, after anything already there."
             )}
-          </span>
+          </p>
         </div>
-        <ol className="flex flex-col gap-2 border-t border-sunk pt-5 text-sm text-ink-2">
-          {["Hold the phone level, square to the shelf.", "Get close enough that spine text is readable.", "Avoid glare from lamps and windows."].map((t, i) => (
-            <li key={t} className="flex gap-3">
-              <span className="data text-ink-2">0{i + 1}</span>
-              {t}
-            </li>
-          ))}
-        </ol>
+        <div className="flex flex-col gap-2">
+          <h2 className="label">For a photo that reads well</h2>
+          <ul className="flex list-disc flex-col gap-1 pl-5">
+            <li>Hold the phone level, square to the shelf.</li>
+            <li>Get close enough to read the spines yourself.</li>
+            <li>Keep lamps and windows from shining on them.</li>
+          </ul>
+        </div>
         {remaining !== null && ready.length > remaining && (
-          <p className="border-l-2 border-pin pl-3 text-sm text-ink-2">
+          <p>
             {remaining === 0 ? "You have no snaps left this month." : `You have ${plural(remaining, "snap")} left this month, so the first ${remaining} ${remaining === 1 ? "photo is" : "photos are"} read. The rest stay here.`}
           </p>
         )}
@@ -325,13 +319,13 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
           {running ? "Reading shelves…" : willRead > 1 ? `Read ${willRead} shelves` : "Read this shelf"}
         </Button>
         {done.length > 0 && !running && (
-          <div className="flex flex-col gap-2 border-t border-sunk pt-4">
-            <p className="text-[15px]">
-              {plural(done.length, "shelf", "shelves")} read · {plural(spinesFound, "spine")} found
+          <div className="flex flex-col gap-3" role="status">
+            <p>
+              {plural(done.length, "shelf", "shelves")} read, {plural(spinesFound, "spine")} found.
             </p>
-            <Button variant="line" onClick={() => router.push(`/snap/${done[0]!.sessionId}`)}>
-              Review {done.length > 1 ? "the first shelf" : "it"}
-            </Button>
+            <LinkButton href={`/snap/${done[0]!.sessionId}`} variant="line" className="self-start">
+              Check {done.length > 1 ? "the first shelf" : "it"}
+            </LinkButton>
           </div>
         )}
       </div>
@@ -354,7 +348,7 @@ function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: str
       return res;
     });
   return (
-    <div className="flex flex-col gap-2 bg-lining p-3">
+    <div className="flex flex-col gap-2 bg-paper p-3">
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -368,10 +362,9 @@ function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: str
         aria-label="New shelf name"
         maxLength={60}
         autoFocus
-        
       />
       {rooms.length > 0 && (
-        <Select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Inside" >
+        <Select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Inside which room">
           <option value="">On its own</option>
           {rooms.map((r) => (
             <option key={r.id} value={r.id}>
@@ -380,7 +373,7 @@ function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: str
           ))}
         </Select>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-3">
         <Button type="button" size="sm" disabled={pending || !name.trim()} onClick={save}>
           Add shelf
         </Button>
@@ -395,7 +388,7 @@ function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: str
 
 const STATUS: Record<Phase, string> = {
   ready: "Ready",
-  preparing: "Getting it ready…",
+  preparing: "Getting it ready",
   uploading: "Uploading",
   reading: "Reading spines",
   done: "Done",
@@ -426,82 +419,74 @@ function Row({
   const [previewOk, setPreviewOk] = useState(true);
   const seconds = item.startedAt && now ? Math.max(0, Math.round((now - item.startedAt) / 1000)) : 0;
   const busy = item.phase === "preparing" || item.phase === "uploading" || item.phase === "reading";
+  const failed = item.phase === "failed";
   return (
-    <li className="grid grid-cols-[72px_minmax(0,1fr)] gap-4 py-3">
-      <div className="relative h-[72px] w-[72px] overflow-hidden bg-lining">
+    <li className="grid grid-cols-[72px_minmax(0,1fr)] gap-4 bg-lining p-2">
+      <div className="relative h-[72px] w-[72px] overflow-hidden bg-sunk">
         {previewOk ? (
           // eslint-disable-next-line @next/next/no-img-element -- local photo before upload
           <img src={item.preview} alt="" className="h-full w-full object-cover" onError={() => setPreviewOk(false)} />
         ) : (
-          <span className="flex h-full items-center justify-center data text-ink-2">HEIC</span>
+          <span className="data flex h-full items-center justify-center">HEIC</span>
         )}
-        {item.phase === "reading" && (
-          <span className="absolute inset-0 bg-lining">
-            <span className="absolute inset-x-0 h-8 animate-[scan_1.8s_ease-in-out_infinite_alternate] bg-gradient-to-b from-transparent via-paper/50 to-transparent" />
-          </span>
-        )}
-        {item.phase === "done" && <span className="absolute right-1 bottom-1 flex h-5 w-5 items-center justify-center bg-ink text-sm text-paper">✓</span>}
       </div>
-      <div className="flex min-w-0 flex-col gap-1.5">
+      <div className="flex min-w-0 flex-col justify-center gap-1">
         <div className="flex items-baseline justify-between gap-3">
-          <span className="truncate text-[15px]">
-            <span className="mr-2 data text-ink-2">{n}</span>
+          <span className="truncate font-semibold">
+            <span className="data mr-2 font-normal">{n}</span>
             {item.file.name}
           </span>
-          {item.phase === "ready" && !locked ? (
-            <button type="button" onClick={onRemove} className="shrink-0 text-sm text-ink-2 hover:text-ink">
+          {(item.phase === "ready" || failed) && !locked ? (
+            <button type="button" onClick={onRemove} className="link shrink-0 py-1 text-[15px]" aria-label={`Remove photo ${n}`}>
               Remove
             </button>
           ) : (
-            <span className="shrink-0 text-sm text-ink-2">{mb(item.file.size)}</span>
+            <span className="data shrink-0">{mb(item.file.size)}</span>
           )}
         </div>
         {waiting ? (
-          <p className="text-sm text-ink-2">Waiting for its turn…</p>
+          <p>Waiting for its turn</p>
         ) : item.phase === "ready" ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-ink">Ready · {mb(item.file.size)}</span>
-            {places.length > 0 && (
-              <select
-                value={item.locationId}
-                disabled={locked}
-                onChange={(e) => onShelf(e.target.value)}
-                className="h-7 max-w-full min-w-0 bg-lining px-1.5 text-sm text-ink-2"
-                aria-label={`Shelf for photo ${n}`}
-              >
-                <option value="">Decide later</option>
-                {places.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
+          places.length > 0 ? (
+            <Select value={item.locationId} disabled={locked} onChange={(e) => onShelf(e.target.value)} className="min-h-11! py-1! sm:max-w-sm" aria-label={`Shelf for photo ${n}`}>
+              <option value="">Decide later</option>
+              {places.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <p>Ready, {mb(item.file.size)}</p>
+          )
+        ) : failed ? (
+          <ErrorText>{item.error ?? STATUS.failed}</ErrorText>
         ) : (
-          <p className={`text-sm ${item.phase === "failed" ? "text-pin-text" : item.phase === "done" ? "text-ink" : "text-ink-2"}`}>
-            {STATUS[item.phase]}
-            {item.phase === "uploading" && ` ${Math.round(item.progress * 100)}%`}
-            {item.phase === "reading" && `… ${seconds}s · usually about half a minute`}
-            {item.phase === "done" && item.outcome && ` · ${plural(item.outcome.spines, "spine")} found, ${item.outcome.recognised} recognised`}
-            {item.phase === "failed" && item.error && `: ${item.error}`}
+          <p role="status">
+            {item.phase === "uploading"
+              ? `Uploading, ${Math.round(item.progress * 100)}%`
+              : item.phase === "reading"
+                ? `Reading spines, ${seconds} s. It usually takes about half a minute.`
+                : item.phase === "done" && item.outcome
+                  ? `${plural(item.outcome.spines, "spine")} found, ${item.outcome.recognised} matched`
+                  : STATUS[item.phase]}
           </p>
         )}
         {busy && (
-          <div className="h-1 overflow-hidden rounded-full bg-lining" aria-hidden>
+          <div className="h-1.5 overflow-hidden bg-sunk" aria-hidden>
             <div
-              className={`h-full bg-pin transition-[width] duration-300 ${item.phase === "reading" ? "animate-pulse" : ""}`}
+              className="h-full bg-pin transition-[width] duration-300"
               style={{ width: `${item.phase === "preparing" ? 8 : item.phase === "uploading" ? 10 + item.progress * 40 : Math.min(95, 50 + seconds * 1.5)}%` }}
             />
           </div>
         )}
         {item.phase === "done" && item.sessionId && (
-          <Link href={`/snap/${item.sessionId}`} className="self-start text-sm font-medium text-pin-text hover:underline">
-            Review →
+          <Link href={`/snap/${item.sessionId}`} className="link self-start py-1">
+            Check this shelf
           </Link>
         )}
-        {item.phase === "failed" && item.file.size <= MAX_BYTES && !locked && (
-          <button type="button" onClick={onRetry} className="self-start text-sm text-ink-2 underline underline-offset-4 hover:text-ink">
+        {failed && item.file.size <= MAX_BYTES && !locked && (
+          <button type="button" onClick={onRetry} className="link self-start py-1">
             Try again
           </button>
         )}

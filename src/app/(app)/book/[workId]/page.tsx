@@ -14,12 +14,14 @@ import { bookInChallenges } from "@/domain/challenges";
 import { isOverdue } from "@/domain/copies";
 import { todayUtc } from "@/domain/dates";
 import { friendsOverview } from "@/domain/friends";
-import { shelvesFor } from "@/domain/library";
+import { libraryItems, shelvesFor } from "@/domain/library";
+import { linksOf } from "@/domain/library-links";
 import { mothOf } from "@/domain/moths";
 import { notesFor } from "@/domain/notes";
 import { getStatus, readThroughsFor } from "@/domain/reading";
 import { normalizeText } from "@/domain/text";
 import { fillOf, GENRES, genreOf } from "@/lib/genre";
+import { languageName } from "@/lib/language";
 import { formatDate, FORMAT_LABEL, plural } from "@/lib/labels";
 import { placeOrder, placePaths } from "@/lib/places";
 import { requireUser } from "@/server/auth";
@@ -29,6 +31,7 @@ import { AddCopy, CopyCard, ListPicker, ReadHistory, StatusControl, TopRating } 
 import { Description } from "./description";
 import { BookGenres } from "./genres";
 import { BookNotes } from "./notes";
+import { SameBook } from "./same-book";
 
 const getWork = cache(async (id: string) => db.query.works.findFirst({ where: eq(works.id, id), with: { editions: true } }));
 
@@ -36,16 +39,6 @@ export async function generateMetadata({ params }: PageProps<"/book/[workId]">):
   const work = await getWork((await params).workId);
   return { title: work?.editions[0]?.title || work?.title || "Book" };
 }
-
-const LANGUAGE = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
-const languageName = (code: string | null | undefined) => {
-  if (!code) return null;
-  try {
-    return LANGUAGE.of(code) ?? null;
-  } catch {
-    return null;
-  }
-};
 
 function Panel({ title, id, aside, children }: { title: string; id?: string; aside?: ReactNode; children: ReactNode }) {
   return (
@@ -84,7 +77,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
   // Never looked up (a snap candidate, or added while the catalogues were down): fetch details for next time.
   if (!work.enrichedAt) after(() => enrichBook(work.id));
 
-  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes, overview, genres, tags, moth] = await Promise.all([
+  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes, overview, genres, tags, moth, links] = await Promise.all([
     db
       .select({ copy: copies, edition: editions })
       .from(copies)
@@ -101,7 +94,13 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
     genresOfBook(db, user.id, workId),
     genreTagsOf(db, user.id, [workId]),
     mothOf(db, user.id),
+    linksOf(db, user.id),
   ]);
+  const linkedIds = links.get(workId) ?? [];
+  const linked = linkedIds.length ? (await libraryItems(db, user.id)).filter((i) => linkedIds.includes(i.workId)) : [];
+  const ownedAs = myCopies.length === 0 ? linked.find((i) => i.copies.length > 0) : undefined;
+  // Editions another reader typed in are theirs alone.
+  const visible = work.editions.filter((e) => !e.addedBy || e.addedBy === user.id || myCopies.some((c) => c.edition.id === e.id));
   // Loans to friends link to their profile.
   const borrowerIds = myCopies.map(({ copy }) => copy.lentToUser).filter((id): id is string => Boolean(id));
   const borrowers = borrowerIds.length ? await db.query.user.findMany({ where: inArray(userTable.id, borrowerIds), columns: { id: true, handle: true } }) : [];
@@ -111,8 +110,8 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
 
   const paths = placePaths(places);
   const placeOptions = placeOrder(places).map((p) => ({ id: p.id, label: (paths.get(p.id) ?? []).join(" / ") }));
-  const lead = myCopies[0]?.edition ?? work.editions.find((e) => e.coverUrl) ?? work.editions[0];
-  const coverUrl = lead?.coverUrl ?? work.editions.find((e) => e.coverUrl)?.coverUrl ?? null;
+  const lead = myCopies[0]?.edition ?? visible.find((e) => e.coverUrl) ?? visible[0];
+  const coverUrl = lead?.coverUrl ?? visible.find((e) => e.coverUrl)?.coverUrl ?? null;
   const title = lead?.title || work.title;
   const genre = genreOf({ title: work.title, year: work.firstPublishYear, subjects: work.subjects }, tags.get(workId));
   const language = languageName(lead?.language);
@@ -141,7 +140,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
               </span>
             ))
           ) : (
-            <b>{myCopies.length ? "Without a shelf" : status === "want_to_read" ? "To buy" : "Not owned"}</b>
+            <b>{myCopies.length ? "Without a shelf" : ownedAs ? "Owned in another edition" : status === "want_to_read" ? "To buy" : "Not owned"}</b>
           )}
           {[myCopies[0] && FORMAT_LABEL[myCopies[0].copy.format], language].filter(Boolean).join(", ")}
           {lead?.pageCount && <span className="block">{lead.pageCount} pages</span>}
@@ -199,7 +198,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
 
       <div className="flex min-w-0 flex-col gap-3">
         <Panel title={myCopies.length > 1 ? "Your copies" : "Your copy"} id="copies" aside={myCopies.length > 1 && myCopies.length}>
-          {myCopies.length === 0 && <p>{status === "want_to_read" ? "You don't own this one. It's on your To buy list." : "You don't own this one."}</p>}
+          {myCopies.length === 0 && <p>{ownedAs ? `You own it as ${ownedAs.title}.` : status === "want_to_read" ? "You don't own this one. It's on your To buy list." : "You don't own this one."}</p>}
           {myCopies.length > 0 && (
             <ul className="flex flex-col gap-3">
               {myCopies.map(({ copy, edition }) => (
@@ -231,10 +230,16 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
           )}
           <AddCopy
             workId={work.id}
-            editions={work.editions.map((e) => ({ id: e.id, label: [e.publisher, e.publishYear, e.binding !== "unknown" ? e.binding : null, languageName(e.language), e.isbn13].filter(Boolean).join(", ") || "Edition" }))}
+            editions={visible.map((e) => ({ id: e.id, label: [e.publisher, e.publishYear, e.binding !== "unknown" ? e.binding : null, languageName(e.language), e.isbn13].filter(Boolean).join(", ") || "Edition" }))}
             places={placeOptions}
             first={myCopies.length === 0}
           />
+          {(status || myCopies.length > 0) && (
+            <SameBook
+              workId={work.id}
+              linked={linked.map((i) => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, language: languageName(i.copies[0]?.language), owned: i.copies.length > 0 }))}
+            />
+          )}
         </Panel>
 
         {shelf && shelf.of > 1 && (

@@ -1,9 +1,9 @@
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { DbLike as Db } from "@/db";
 import { editions, works } from "@/db/schema";
 import { DomainError } from "./errors";
 import { parseIsbn, type Isbn13 } from "./isbn";
-import { normalizeText, stripSeries, workMatchKey } from "./text";
+import { isSameTitle, mainTitle, normalizeText, stripSeries, subtitleOf, workMatchKey } from "./text";
 
 export type Binding = (typeof editions.$inferSelect)["binding"];
 
@@ -61,19 +61,69 @@ const plausibleYear = (y: number | null | undefined) =>
   y && Number.isInteger(y) && y > 0 && y <= new Date().getFullYear() + 2 ? y : null;
 const plausiblePages = (p: number | null | undefined) => (p && Number.isInteger(p) && p > 0 && p < 20000 ? p : null);
 
-async function findOrCreateWork(db: Db, rec: BookRecord): Promise<string> {
+/**
+ * Who a book is looked up or stored for. Books typed in by hand are theirs alone (`typed`): nobody else finds
+ * them or gets merged onto them, until a catalogue confirms the same book exists.
+ */
+export type ForReader = { id: string; typed?: boolean } | null;
+
+const visibleWork = (reader: ForReader) => or(isNull(works.addedBy), isNotNull(works.openLibraryKey), reader ? eq(works.addedBy, reader.id) : undefined);
+const canSeeEdition = (e: { addedBy: string | null; openLibraryKey: string | null }, reader: ForReader) => !e.addedBy || e.openLibraryKey !== null || e.addedBy === reader?.id;
+const canSeeWork = canSeeEdition;
+
+const fullTitle = (title: string, subtitle?: string | null) => (subtitle && !subtitleOf(title) ? `${title}: ${subtitle}` : title);
+
+/**
+ * The stored work this title and author name, if there is one. A work also answers to the titles of its editions,
+ * so "The Plague" finds "La Peste" once a copy of the translation is known. Import, search and snap all match by this.
+ */
+async function findWork(db: Db, reader: ForReader, title: string, authors: string[]) {
+  const matchKey = workMatchKey(title, authors);
+  const [, surname] = matchKey.split("|") as [string, string];
+  const start = mainTitle(title).replace(/[\\%_]/g, "\\$&");
+  const viaEdition = await db
+    .selectDistinct({ id: works.id })
+    .from(editions)
+    .innerJoin(works, eq(editions.workId, works.id))
+    .where(sql`${editions.title} LIKE ${`${start}%`} ESCAPE '\\'`)
+    .limit(50);
+  const found = await db.query.works.findMany({
+    where: and(visibleWork(reader), or(eq(works.matchKey, matchKey), viaEdition.length ? inArray(works.id, viaEdition.map((w) => w.id)) : undefined)),
+    with: { editions: true },
+    orderBy: [asc(works.createdAt)],
+  });
+  const named = found
+    .filter((w) => w.matchKey === matchKey || (surname !== "" && w.authors.some((a) => workMatchKey("", [a]) === `|${surname}`)))
+    .map((w) => ({ w, own: fullTitle(w.title, w.subtitle), others: w.editions.filter((e) => canSeeEdition(e, reader)).map((e) => e.title) }));
+  const wanted = subtitleOf(title);
+  const same = named.filter(({ own, others }) => {
+    if (isSameTitle(own, title)) {
+      // Its editions may already have settled which volume "Sandman" is.
+      const settled = others.filter((t) => isSameTitle(t, own) && subtitleOf(t));
+      return !wanted || subtitleOf(own) !== "" || settled.length === 0 || settled.some((t) => isSameTitle(t, title));
+    }
+    // An edition that only repeats the main title says nothing about which volume this is.
+    return others.some((t) => isSameTitle(t, title) && (subtitleOf(t) || !isSameTitle(t, own)));
+  });
+  const exact = same.find(({ own, others }) => [own, ...others].some((t) => normalizeText(subtitleOf(t)) === normalizeText(wanted)));
+  // "Sandman" alone could be any of several volumes: that's no match.
+  return (exact ?? (same.length === 1 || wanted ? same[0] : undefined))?.w;
+}
+
+async function findOrCreateWork(db: Db, rec: BookRecord, reader: ForReader): Promise<string> {
   const title = clean(rec.title);
   if (!title) throw new DomainError("invalid_input", "A book needs a title");
   const authors = cleanAuthors(rec.authors);
-  const matchKey = workMatchKey(title, authors);
 
   // Open Library carries duplicate work records for many books, so a different
   // key alone doesn't make it a different book: fall back to title + author.
   const existing =
     (rec.openLibraryKey ? await db.query.works.findFirst({ where: eq(works.openLibraryKey, rec.openLibraryKey) }) : undefined) ??
-    (await db.query.works.findFirst({ where: eq(works.matchKey, matchKey) }));
+    (await findWork(db, reader, fullTitle(title, clean(rec.subtitle)), authors));
   if (existing) {
     const patch: Partial<typeof works.$inferInsert> = {};
+    // The reader typed this one in and a catalogue has it after all: it stops being theirs alone, under the catalogue's name.
+    if (existing.addedBy && !reader?.typed) Object.assign(patch, { addedBy: null, title: stripSeries(title), subtitle: clean(rec.subtitle), matchKey: workMatchKey(title, authors), ...(authors.length ? { authors } : {}) });
     if (!existing.openLibraryKey && rec.openLibraryKey) patch.openLibraryKey = rec.openLibraryKey;
     if (!existing.firstPublishYear && plausibleYear(rec.firstPublishYear)) patch.firstPublishYear = rec.firstPublishYear;
     if (existing.subjects.length === 0 && rec.subjects?.length) patch.subjects = rec.subjects.slice(0, 20);
@@ -91,10 +141,17 @@ async function findOrCreateWork(db: Db, rec: BookRecord): Promise<string> {
       firstPublishYear: plausibleYear(rec.firstPublishYear),
       subjects: (rec.subjects ?? []).slice(0, 20),
       openLibraryKey: rec.openLibraryKey ?? null,
-      matchKey,
+      matchKey: workMatchKey(title, authors),
+      addedBy: reader?.typed ? reader.id : null,
     })
     .returning({ id: works.id });
   return row!.id;
+}
+
+/** The edition with this ISBN, as far as this reader may know. */
+async function editionByIsbn(db: Db, isbn: Isbn13, reader: ForReader) {
+  const e = await db.query.editions.findFirst({ where: eq(editions.isbn13, isbn), with: { work: true } });
+  return e ? { edition: e, visible: canSeeEdition(e, reader) && canSeeWork(e.work, reader) } : null;
 }
 
 /**
@@ -102,16 +159,24 @@ async function findOrCreateWork(db: Db, rec: BookRecord): Promise<string> {
  * Editions are deduped by ISBN-13; a book without an ISBN gets one placeholder
  * edition per binding so copies always point at something concrete.
  */
-export async function upsertBook(db: Db, rec: BookRecord): Promise<CatalogueEntry> {
+export async function upsertBook(db: Db, rec: BookRecord, reader: ForReader = null): Promise<CatalogueEntry> {
+  // One transaction, so two of these at once can't both find nothing and store the book twice.
+  return db.transaction((tx) => storeBook(tx, rec, reader));
+}
+
+async function storeBook(db: Db, rec: BookRecord, reader: ForReader): Promise<CatalogueEntry> {
   const ed = rec.edition ?? {};
-  const isbn = ed.isbn13 ? parseIsbn(ed.isbn13) : null;
+  let isbn = ed.isbn13 ? parseIsbn(ed.isbn13) : null;
 
   if (isbn) {
-    const byIsbn = await db.query.editions.findFirst({ where: eq(editions.isbn13, isbn) });
-    if (byIsbn) {
-      await fillEditionGaps(db, byIsbn, ed);
-      return { workId: byIsbn.workId, editionId: byIsbn.id };
+    const known = await editionByIsbn(db, isbn, reader);
+    if (known?.visible) {
+      await fillEditionGaps(db, known.edition, ed);
+      return { workId: known.edition.workId, editionId: known.edition.id };
     }
+    // Another reader typed this number in for a book of their own. The catalogue's word beats theirs; a second typed one doesn't.
+    if (known && !reader?.typed) await db.update(editions).set({ isbn13: null }).where(eq(editions.id, known.edition.id));
+    else if (known) isbn = null;
   }
   if (ed.openLibraryKey) {
     const byKey = await db.query.editions.findFirst({ where: eq(editions.openLibraryKey, ed.openLibraryKey) });
@@ -121,11 +186,12 @@ export async function upsertBook(db: Db, rec: BookRecord): Promise<CatalogueEntr
     }
   }
 
-  const workId = await findOrCreateWork(db, rec);
+  const workId = await findOrCreateWork(db, rec, reader);
   const binding = ed.binding ?? "unknown";
+  const title = clean(ed.title) ?? stripSeries(clean(rec.title)!);
 
   if (!isbn && !ed.openLibraryKey) {
-    const placeholder = await db.query.editions.findFirst({
+    const placeholders = await db.query.editions.findMany({
       where: and(
         eq(editions.workId, workId),
         isNull(editions.isbn13),
@@ -133,6 +199,8 @@ export async function upsertBook(db: Db, rec: BookRecord): Promise<CatalogueEntr
         eq(editions.binding, binding),
       ),
     });
+    // A translation without an ISBN is its own edition: it keeps the title on its cover.
+    const placeholder = placeholders.find((e) => canSeeEdition(e, reader) && isSameTitle(e.title, title));
     if (placeholder) return { workId, editionId: placeholder.id };
   }
 
@@ -141,7 +209,7 @@ export async function upsertBook(db: Db, rec: BookRecord): Promise<CatalogueEntr
     .values({
       workId,
       isbn13: isbn,
-      title: clean(ed.title) ?? stripSeries(clean(rec.title)!),
+      title,
       publisher: clean(ed.publisher),
       publishYear: plausibleYear(ed.publishYear),
       pageCount: plausiblePages(ed.pageCount),
@@ -149,6 +217,7 @@ export async function upsertBook(db: Db, rec: BookRecord): Promise<CatalogueEntr
       binding,
       coverUrl: clean(ed.coverUrl),
       openLibraryKey: ed.openLibraryKey ?? null,
+      addedBy: reader?.typed ? reader.id : null,
     })
     .returning({ id: editions.id });
   return { workId, editionId: row!.id };
@@ -156,7 +225,7 @@ export async function upsertBook(db: Db, rec: BookRecord): Promise<CatalogueEntr
 
 export async function fillEditionGaps(db: Db, existing: typeof editions.$inferSelect, ed: EditionRecord) {
   const patch: Partial<typeof editions.$inferInsert> = {};
-  if (!existing.isbn13 && ed.isbn13) patch.isbn13 = ed.isbn13;
+  if (!existing.isbn13 && ed.isbn13 && !(await db.query.editions.findFirst({ where: eq(editions.isbn13, ed.isbn13), columns: { id: true } }))) patch.isbn13 = ed.isbn13;
   if (!existing.coverUrl && clean(ed.coverUrl)) patch.coverUrl = clean(ed.coverUrl);
   if (!existing.pageCount && plausiblePages(ed.pageCount)) patch.pageCount = ed.pageCount;
   if (!existing.publisher && clean(ed.publisher)) patch.publisher = clean(ed.publisher);
@@ -167,11 +236,11 @@ export async function fillEditionGaps(db: Db, existing: typeof editions.$inferSe
 }
 
 /** Local catalogue first; falls back to the external source and caches the result. */
-export async function resolveIsbn(db: Db, source: CatalogueSource, raw: string): Promise<CatalogueEntry> {
+export async function resolveIsbn(db: Db, source: CatalogueSource, raw: string, reader: ForReader = null): Promise<CatalogueEntry> {
   const isbn = parseIsbn(raw);
   if (!isbn) throw new DomainError("invalid_input", "That doesn't look like a valid ISBN");
-  const local = await db.query.editions.findFirst({ where: eq(editions.isbn13, isbn) });
-  if (local) return { workId: local.workId, editionId: local.id };
+  const local = await editionByIsbn(db, isbn, reader);
+  if (local?.visible) return { workId: local.edition.workId, editionId: local.edition.id };
 
   let rec: BookRecord | null;
   try {
@@ -180,7 +249,7 @@ export async function resolveIsbn(db: Db, source: CatalogueSource, raw: string):
     throw new DomainError("upstream_unavailable", "The book catalogue is unreachable right now. Try again shortly.");
   }
   if (!rec) throw new DomainError("not_found", `No book found for ISBN ${isbn}`);
-  return upsertBook(db, { ...rec, edition: { ...rec.edition, isbn13: isbn } });
+  return upsertBook(db, { ...rec, edition: { ...rec.edition, isbn13: isbn } }, reader);
 }
 
 export type SearchHit = {
@@ -192,22 +261,38 @@ export type SearchHit = {
   record: BookRecord;
 };
 
-export async function searchLocal(db: Db, query: string, limit = 10) {
+/** Stored books whose title, translated title or author contains the query. Books other readers typed in stay out of it. */
+export async function searchLocal(db: Db, query: string, limit = 10, reader: ForReader = null) {
   const q = query.trim();
   if (q.length < 2) return [];
   const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  return db.query.works.findMany({
-    where: or(sql`${works.title} LIKE ${pattern} ESCAPE '\\'`, sql`${works.authors} LIKE ${pattern} ESCAPE '\\'`),
+  const found = await db.query.works.findMany({
+    where: and(
+      visibleWork(reader),
+      or(
+        sql`${works.title} LIKE ${pattern} ESCAPE '\\'`,
+        sql`${works.authors} LIKE ${pattern} ESCAPE '\\'`,
+        inArray(works.id, db.select({ id: editions.workId }).from(editions).where(sql`${editions.title} LIKE ${pattern} ESCAPE '\\'`)),
+      ),
+    ),
     with: { editions: true },
     limit,
   });
+  return found.map((w) => ({ ...w, editions: w.editions.filter((e) => canSeeEdition(e, reader)) }));
 }
 
-const MAX_TITLE = 300;
-const MAX_AUTHOR = 200;
+/** A book one reader typed in is theirs alone; nobody else can pick it by its id either. */
+export async function getVisibleEdition(db: Db, editionId: string, reader: ForReader) {
+  const e = await db.query.editions.findFirst({ where: eq(editions.id, editionId), with: { work: true } });
+  if (!e || !canSeeEdition(e, reader) || !canSeeWork(e.work, reader)) throw new DomainError("not_found", "Edition not found");
+  return e;
+}
 
-/** A book the user typed in because the catalogue doesn't have it. Reuses an existing match if there is one. */
-export async function createManualBook(db: Db, input: { title: string; author?: string | null; isbn?: string | null }) {
+export const MAX_TITLE = 300;
+export const MAX_AUTHOR = 200;
+
+/** A book the reader typed in because the catalogue doesn't have it. Reuses an existing match if there is one. */
+export async function createManualBook(db: Db, userId: string, input: { title: string; author?: string | null; isbn?: string | null }) {
   const title = clean(input.title);
   if (!title) throw new DomainError("invalid_input", "Give the book a title");
   if (title.length > MAX_TITLE) throw new DomainError("invalid_input", "That title is too long");
@@ -216,7 +301,7 @@ export async function createManualBook(db: Db, input: { title: string; author?: 
   let isbn13: Isbn13 | null = null;
   if (clean(input.isbn)) {
     isbn13 = parseIsbn(input.isbn);
-    if (!isbn13) throw new DomainError("invalid_input", "That ISBN doesn't look right — leave it empty if unsure");
+    if (!isbn13) throw new DomainError("invalid_input", "That ISBN doesn't look right. Leave it empty if you're not sure");
   }
-  return upsertBook(db, { title, authors: author ? [author] : [], edition: { isbn13, binding: "unknown" } });
+  return upsertBook(db, { title, authors: author ? [author] : [], edition: { isbn13, binding: "unknown" } }, { id: userId, typed: true });
 }

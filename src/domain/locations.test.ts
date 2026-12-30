@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { locations } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { addCopy } from "./copies";
-import { createLocation, deleteLocation, locationPath, locationTree, MAX_LOCATION_DEPTH, moveLocation, renameLocation } from "./locations";
+import { createLocation, deleteLocation, locationPath, locationTree, MAX_LOCATION_DEPTH, moveLocation, renameLocation, reorderLocation } from "./locations";
 
 let db: TestDb;
 let me: string;
@@ -104,4 +106,30 @@ it("locationTree nests and counts copies", async () => {
   const tree = await locationTree(db, me);
   expect(tree).toHaveLength(1);
   expect(tree[0]!.children[0]).toMatchObject({ name: "Shelf", copyCount: 1 });
+});
+
+describe("order and loops", () => {
+  it("moves a shelf up and down among its neighbours", async () => {
+    const [a, b, c] = [await createLocation(db, me, { name: "A" }), await createLocation(db, me, { name: "B" }), await createLocation(db, me, { name: "C" })];
+    const names = async () => (await locationTree(db, me)).map((l) => l.name).join("");
+    await reorderLocation(db, me, c.id, -1);
+    expect(await names()).toBe("ACB");
+    await reorderLocation(db, me, a.id, -1);
+    expect(await names()).toBe("ACB");
+    await reorderLocation(db, me, a.id, 1);
+    expect(await names()).toBe("CAB");
+    const other = await makeUser(db, "Other");
+    await expect(reorderLocation(db, other, b.id, 1)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("still shows rooms that ended up inside each other, and ends", async () => {
+    const a = await createLocation(db, me, { name: "A" });
+    const b = await createLocation(db, me, { name: "B", parentId: a.id });
+    await db.update(locations).set({ parentId: b.id }).where(eq(locations.id, a.id));
+    const tree = await locationTree(db, me);
+    expect(tree.map((l) => [l.name, l.children.map((c) => c.name)])).toEqual([["A", ["B"]]]);
+    // And they can be taken apart again.
+    await moveLocation(db, me, a.id, null);
+    expect((await locationTree(db, me))[0]!.parentId).toBeNull();
+  });
 });

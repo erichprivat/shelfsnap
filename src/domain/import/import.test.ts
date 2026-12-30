@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { copies, readThroughs, works } from "@/db/schema";
+import { eq } from "drizzle-orm";
+import { copies, importRecords, listItems, readThroughs, works } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
+import { exportLibraryCsv } from "../account";
 import { addCopy } from "../copies";
 import { setStatus, getStatus } from "../reading";
 import { applyImport } from "./apply";
@@ -60,7 +62,7 @@ describe("parseImportCsv", () => {
     expect(kindle!.ownedCopies).toBe(1);
 
     expect(weird!.status).toBeNull();
-    expect(weird!.warnings[0]).toMatch(/Unknown shelf/);
+    expect(weird!.warnings[0]).toMatch(/On your shelf/);
   });
 
   it("parses a StoryGraph export", () => {
@@ -170,5 +172,99 @@ describe("applyImport", () => {
     await applyImport(db, me, parsed);
     const theirs = await applyImport(db, other, parsed);
     expect(theirs.imported).toBe(5);
+  });
+});
+
+describe("reading damaged files", () => {
+  const head = "Book Id,Title,Author,My Rating,Exclusive Shelf\n";
+  it("skips rows with the wrong number of columns and says so", () => {
+    const { rows, skipped } = parseImportCsv(`${head}1,Lantern Harbour,Bo Ferren,4,read\n2,Lost, Comma,Bo Ferren,4,read\n3,Short\n4,Mothwing,Ada Quill,5,read`);
+    expect(rows.map((x) => x.record.title)).toEqual(["Lantern Harbour", "Mothwing"]);
+    expect(skipped.map((x) => x.line)).toEqual([3, 4]);
+    expect(skipped[0]!.reason).toMatch(/more columns/);
+    expect(skipped[1]!.reason).toMatch(/columns are missing/);
+  });
+  it("doesn't import a row whose quotation mark never closes", () => {
+    const { rows, skipped } = parseImportCsv(`${head}1,Lantern Harbour,Bo Ferren,4,read\n2,"Mothwing,Ada Quill,5,read\n3,Brick,Bo Ferren,3,read`);
+    expect(rows).toHaveLength(1);
+    expect(skipped).toHaveLength(1);
+  });
+});
+
+describe("importing on top of an earlier import", () => {
+  let db: TestDb;
+  let me: string;
+  const csv = (rating: string, shelf = "read") => parseImportCsv(`Book Id,Title,Author,My Rating,Date Read,Exclusive Shelf\n7,Lantern Harbour,Bo Ferren,${rating},2024/03/02,${shelf}`);
+  const reads = () => db.query.readThroughs.findMany();
+  /** The state an import left before decimals were read properly. */
+  const oldImport = async () => {
+    await applyImport(db, me, csv("4.25"));
+    await db.update(readThroughs).set({ rating: 10 });
+    await db.delete(importRecords).where(eq(importRecords.externalId, "7#rating"));
+  };
+  beforeEach(async () => {
+    db = await testDb();
+    me = await makeUser(db);
+  });
+
+  it("puts a misread rating right, once", async () => {
+    await oldImport();
+    expect(await applyImport(db, me, csv("4.25"))).toMatchObject({ imported: 0, alreadyImported: 1, ratingsCorrected: 1 });
+    expect((await reads())[0]!.rating).toBe(9);
+    // Five stars after that is the reader's own opinion.
+    await db.update(readThroughs).set({ rating: 10 });
+    expect((await applyImport(db, me, csv("4.25"))).ratingsCorrected).toBe(0);
+    expect((await reads())[0]!.rating).toBe(10);
+  });
+
+  it("leaves a rating or date the reader changed alone", async () => {
+    await oldImport();
+    await db.update(readThroughs).set({ rating: 6 });
+    expect((await applyImport(db, me, csv("4.25"))).ratingsCorrected).toBe(0);
+    expect((await reads())[0]!.rating).toBe(6);
+    const other = await makeUser(db, "Other");
+    me = other;
+    await oldImport();
+    await db.update(readThroughs).set({ finishedAt: "2024-05-05" }).where(eq(readThroughs.userId, other));
+    expect((await applyImport(db, me, csv("4.25"))).ratingsCorrected).toBe(0);
+  });
+
+  it("doesn't touch a rating this version imported", async () => {
+    await applyImport(db, me, csv("4.25"));
+    await db.update(readThroughs).set({ rating: 10 });
+    expect((await applyImport(db, me, csv("4.25"))).ratingsCorrected).toBe(0);
+  });
+
+  it("puts books from the reader's own shelves on a list", async () => {
+    const report = await applyImport(db, me, csv("0", "summer-house"));
+    expect(report.lists).toEqual([{ name: "summer house", books: 1 }]);
+    expect(await db.query.listItems.findMany()).toHaveLength(1);
+    await applyImport(db, me, csv("0", "summer-house"));
+    expect(await db.query.lists.findMany()).toHaveLength(1);
+    // Taken off the list by hand: it stays off.
+    await db.delete(listItems);
+    await applyImport(db, me, csv("0", "summer-house"));
+    expect(await db.query.listItems.findMany()).toHaveLength(0);
+  });
+
+  it("counts only what really went in", async () => {
+    const parsed = csv("4");
+    parsed.rows[0]!.record.title = "x".repeat(400);
+    expect(await applyImport(db, me, parsed)).toMatchObject({ imported: 0, failed: [{ reason: "the title is too long" }] });
+    expect(await reads()).toEqual([]);
+  });
+});
+
+describe("importing our own export", () => {
+  it("gives titles that look like formulas back as they were", async () => {
+    const db = await testDb();
+    const me = await makeUser(db);
+    for (const title of ["=1+1", "+1 Lamp", "-273 Degrees", "@home", "'Tis the Season"]) {
+      const { workId } = await addBook(db, title, "Bo Ferren");
+      await setStatus(db, me, workId, "read");
+    }
+    const csv = await exportLibraryCsv(db, me);
+    expect(csv).toContain(`"'=1+1"`);
+    expect(parseImportCsv(csv).rows.map((r) => r.record.title).sort()).toEqual(["'Tis the Season", "+1 Lamp", "-273 Degrees", "=1+1", "@home"].sort());
   });
 });

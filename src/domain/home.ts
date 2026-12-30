@@ -3,8 +3,8 @@ import type { Db } from "@/db";
 import type { Genre } from "@/lib/genre";
 import { lists, readThroughs, snapSessions, works } from "@/db/schema";
 import { category } from "./bingo-categories";
-import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard } from "./challenges";
-import { libraryItems, type LibraryItem } from "./library";
+import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard, justEnded } from "./challenges";
+import { isToBuy, libraryItems, type LibraryItem } from "./library";
 import { friendsOverview } from "./friends";
 import { listsSharedWith } from "./list-shares";
 import { listBooks, listGoal, listProgress } from "./lists";
@@ -29,7 +29,7 @@ export type Home = {
   tracked: number;
   reading: HomeBook[];
   needs: NeedsYou[];
-  /** Running challenges, the one most behind first. */
+  /** Running challenges, the one most behind first; then ones yet to start, then ones that just ended. */
   challenges: (ChallengeCard & { behindBy: number })[];
   counts: { wantToRead: number; wishlist: number; lent: number; unshelved: number };
 };
@@ -170,7 +170,8 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
     needs.push({ kind: "rate", title: `How was ${title}?`, body: "You finished it recently. A rating and a line or two help you remember it.", href: `/book/${unrated.workId}#history`, cta: "Rate it" });
   }
 
-  const running = (await challengesFor(db, userId)).filter((c) => c.startsOn <= today && c.endsOn >= today);
+  const joined = await challengesFor(db, userId);
+  const running = joined.filter((c) => c.startsOn <= today && c.endsOn >= today);
   for (const c of running.filter((c) => c.kind === "bingo")) {
     const board = await bingoBoard(db, userId, c, today);
     const fit = board.finished.find((b) => b.fits.length > 0);
@@ -192,13 +193,17 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
     });
   }
 
-  const challenges = running
+  const still = running
     .map((c) => ({ ...c, behindBy: Math.round(expectedByNow(c, c.progress.goal, today) - c.progress.done) }))
     .sort((a, b) => b.behindBy - a.behindBy);
-  const behind = challenges.find((c) => c.behindBy >= 2 && c.progress.done < c.progress.goal);
+  const behind = still.find((c) => c.behindBy >= 2 && c.progress.done < c.progress.goal);
   if (behind) {
     needs.push({ kind: "behind", title: `${behind.title} needs you`, body: `${behind.behindBy} ${behind.kind === "bingo" ? "squares" : "books"} behind pace.`, href: `/challenges/${behind.id}`, cta: "Open it" });
   }
+
+  const upcoming = joined.filter((c) => c.startsOn > today).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  const ended = joined.filter((c) => justEnded(c, today)).sort((a, b) => b.endsOn.localeCompare(a.endsOn));
+  const challenges = [...still, ...[...upcoming, ...ended].map((c) => ({ ...c, behindBy: 0 }))];
 
   return {
     books: owned.length,
@@ -208,7 +213,7 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
     challenges,
     counts: {
       wantToRead: items.filter((i) => i.status === "want_to_read").length,
-      wishlist: items.filter((i) => i.copies.length === 0 && i.status === "want_to_read").length,
+      wishlist: items.filter(isToBuy).length,
       lent: copies.filter(({ copy }) => copy.lentTo).length,
       unshelved,
     },

@@ -29,7 +29,7 @@ export function Cover({ seed, title, authors, url, className = "", size = "md", 
   }, [url]);
   const showImage = url && !failed;
   return (
-    <div className={`relative aspect-[2/3] overflow-hidden bg-lining ${className}`} style={{ containerType: "inline-size" }}>
+    <div className={`relative aspect-[2/3] overflow-hidden bg-sunk ${className}`} style={{ containerType: "inline-size" }}>
       {showImage ? (
         // eslint-disable-next-line @next/next/no-img-element -- covers come from many hosts; next/image would need every one allow-listed
         <img

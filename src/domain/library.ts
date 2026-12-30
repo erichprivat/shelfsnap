@@ -3,6 +3,7 @@ import type { DbLike } from "@/db";
 import { copies, editions, locations, readingStatus, readThroughs, works, type CopyFormat, type ReadingStatus } from "@/db/schema";
 import { genreOf, type Genre } from "@/lib/genre";
 import { genreTagsOf } from "./badges";
+import { linksOf } from "./library-links";
 import { matchesSearch } from "./text";
 
 export type LibraryCopy = {
@@ -32,6 +33,8 @@ export type LibraryItem = {
   pageCount: number | null;
   status: ReadingStatus | null;
   copies: LibraryCopy[];
+  /** A copy of a book the reader linked to this one, when they have no copy of this one itself. */
+  ownedAs: { workId: string; title: string; language: string | null } | null;
   lastFinishedAt: string | null;
   addedAt: number;
 };
@@ -77,6 +80,7 @@ export async function libraryItems(db: DbLike, userId: string): Promise<LibraryI
         pageCount: null,
         status: null,
         copies: [],
+        ownedAs: null,
         lastFinishedAt: null,
         addedAt: Number.POSITIVE_INFINITY,
       };
@@ -130,16 +134,25 @@ export async function libraryItems(db: DbLike, userId: string): Promise<LibraryI
     if (item && f.finishedAt && !item.lastFinishedAt) item.lastFinishedAt = f.finishedAt;
   }
   const result = [...items.values()];
+  const links = await linksOf(db, userId);
+  for (const item of result) {
+    if (item.copies.length > 0) continue;
+    const other = (links.get(item.workId) ?? []).map((id) => items.get(id)).find((o) => o && o.copies.length > 0);
+    if (other) item.ownedAs = { workId: other.workId, title: other.title, language: other.copies[0]!.language };
+  }
   const tags = await genreTagsOf(db, userId, result.map((i) => i.workId));
   for (const item of result) item.genre = genreOf(item, tags.get(item.workId));
   for (const item of result) if (!Number.isFinite(item.addedAt)) item.addedAt = 0;
   return result;
 }
 
+/** Wanted, and neither it nor a book linked to it is in the house. */
+export const isToBuy = (i: Pick<LibraryItem, "copies" | "status" | "ownedAs">) => i.copies.length === 0 && !i.ownedAs && i.status === "want_to_read";
+
 export function filterLibrary(items: LibraryItem[], f: LibraryFilter): LibraryItem[] {
   return items.filter((item) => {
     if (f.ownership === "owned" && item.copies.length === 0) return false;
-    if (f.ownership === "wishlist" && (item.copies.length > 0 || item.status !== "want_to_read")) return false;
+    if (f.ownership === "wishlist" && !isToBuy(item)) return false;
     if (f.status === "none" && item.status !== null) return false;
     if (f.status && f.status !== "any" && f.status !== "none" && item.status !== f.status) return false;
     if (f.format && f.format !== "any" && !item.copies.some((c) => c.format === f.format)) return false;
@@ -170,7 +183,7 @@ export function libraryStats(items: LibraryItem[], today: string): LibraryStats 
     owned: items.filter((i) => i.copies.length > 0).length,
     physical: all.filter((c) => c.format === "physical").length,
     digital: all.filter((c) => c.format !== "physical").length,
-    wishlist: items.filter((i) => i.copies.length === 0 && i.status === "want_to_read").length,
+    wishlist: items.filter(isToBuy).length,
     reading: items.filter((i) => i.status === "reading").length,
     lent: all.filter((c) => c.lentTo).length,
     overdue: all.filter((c) => c.lentTo && c.dueBackAt && c.dueBackAt < today).length,

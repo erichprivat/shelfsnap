@@ -9,8 +9,12 @@ import { addCopy, changeDueDate, lendCopy, moveCopies, moveCopy, removeCopy, reo
 import { invalid } from "@/domain/errors";
 import { finishSummary } from "@/domain/finish";
 import { setGenreTag } from "@/domain/badges";
+import { libraryItems } from "@/domain/library";
+import { linkBooks, linksOf, unlinkBook } from "@/domain/library-links";
 import { createLocation } from "@/domain/locations";
 import { clearStatus, deleteReadThrough, setStatus, startReread, updateReadThrough } from "@/domain/reading";
+import { matchesSearch } from "@/domain/text";
+import { languageName } from "@/lib/language";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
 import { catalogueSource, enrichBook } from "@/server/services";
@@ -170,12 +174,12 @@ export type FoundBook = {
 
 /** Searches the local catalogue, then Open Library; remote hits are cached so they can be added by id. */
 export async function searchBooksAction(query: string) {
-  await requireUser();
+  const user = await requireUser();
   return run(async (): Promise<FoundBook[]> => {
-    const q = query.trim().slice(0, 200);
+    const q = String(query).trim().slice(0, 200);
     if (q.length < 2) return [];
     const found = new Map<string, FoundBook>();
-    for (const w of await searchLocal(db, q, 8)) {
+    for (const w of await searchLocal(db, q, 8, { id: user.id })) {
       const e = w.editions.find((x) => x.coverUrl) ?? w.editions[0];
       if (e) found.set(w.id, { workId: w.id, editionId: e.id, title: w.title, authors: w.authors, year: w.firstPublishYear, coverUrl: e.coverUrl, isbn13: e.isbn13 });
     }
@@ -186,7 +190,7 @@ export async function searchBooksAction(query: string) {
       if (found.size === 0) throw invalid("The book catalogue is unreachable right now. Try again shortly.");
     }
     for (const rec of remote) {
-      const { workId, editionId } = await upsertBook(db, rec);
+      const { workId, editionId } = await upsertBook(db, rec, { id: user.id });
       if (found.has(workId)) continue;
       found.set(workId, {
         workId,
@@ -203,17 +207,17 @@ export async function searchBooksAction(query: string) {
 }
 
 export async function lookupIsbnAction(isbn: string) {
-  await requireUser();
-  return run(async () => resolveIsbn(db, catalogueSource, isbn));
+  const user = await requireUser();
+  return run(async () => resolveIsbn(db, catalogueSource, String(isbn), { id: user.id }));
 }
 
-/** Adds a book the catalogue doesn't know, typed in by the user, as owned or wanted. */
-export async function addManualBookAction(input: { title: string; author?: string | null; isbn?: string | null }, intent: "own" | "want") {
+/** Adds a book the catalogue doesn't know, typed in by the user, as owned, wanted or being read. */
+export async function addManualBookAction(input: { title: string; author?: string | null; isbn?: string | null }, intent: "own" | "want" | "reading") {
   const user = await requireUser();
   return run(async () => {
-    const { workId, editionId } = await createManualBook(db, input);
+    const { workId, editionId } = await createManualBook(db, user.id, input);
     if (intent === "own") await addCopy(db, user.id, { editionId });
-    else await setStatus(db, user.id, workId, "want_to_read");
+    else await setStatus(db, user.id, workId, intent === "reading" ? "reading" : "want_to_read");
     touched(workId);
     after(() => enrichBook(workId));
     return workId;
@@ -226,5 +230,41 @@ export async function setGenreTagAction(workId: string, badgeId: string, fits: b
     await setGenreTag(db, user.id, String(workId), String(badgeId), fits === null ? null : Boolean(fits));
     revalidatePath(`/book/${workId}`);
     revalidatePath("/badges");
+  });
+}
+
+/** Two of the reader's books are the same one, e.g. a translation: a copy of either counts for both. */
+export async function linkBooksAction(workId: string, otherId: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await linkBooks(db, user.id, String(workId), String(otherId));
+    touched(workId);
+    revalidatePath(`/book/${otherId}`);
+  });
+}
+
+export async function unlinkBookAction(workId: string, otherId: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await unlinkBook(db, user.id, String(otherId));
+    touched(workId);
+    revalidatePath(`/book/${otherId}`);
+  });
+}
+
+export type LinkChoice = { workId: string; title: string; author: string | null; language: string | null; owned: boolean };
+
+/** The reader's own books matching a search, to pick the one that's the same as `workId`. */
+export async function myBooksAction(workId: string, query: string) {
+  const user = await requireUser();
+  return run(async (): Promise<LinkChoice[]> => {
+    const q = String(query).trim().slice(0, 120);
+    if (!q) return [];
+    const [items, links] = await Promise.all([libraryItems(db, user.id), linksOf(db, user.id)]);
+    const already = new Set([workId, ...(links.get(workId) ?? [])]);
+    return items
+      .filter((i) => !already.has(i.workId) && matchesSearch(`${i.title} ${i.authors.join(" ")}`, q))
+      .slice(0, 8)
+      .map((i) => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, language: languageName(i.copies[0]?.language), owned: i.copies.length > 0 }));
   });
 }

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/db";
 import { libraryItems, shelvesFor } from "@/domain/library";
-import { PageHead } from "@/components/ui";
-import { plural } from "@/lib/labels";
+import { LibraryTabs } from "@/components/section-tabs";
+import { LinkButton, PageHead } from "@/components/ui";
 import { placeOrder, placePaths } from "@/lib/places";
 import { requireUser } from "@/server/auth";
 import { ShelveForm, type ShelveBook } from "./shelve-form";
@@ -36,55 +36,43 @@ export default async function ShelvePage({ searchParams }: PageProps<"/library/s
 
   const ordered = placeOrder(places);
   const sources = [
-    { id: null, label: "Not yet shelved", count: bySource.get(null)?.length ?? 0 },
-    ...ordered.map((p) => ({ id: p.id, label: paths.get(p.id)!.join(" / "), count: bySource.get(p.id)?.length ?? 0 })),
+    { id: null, label: "Without a shelf", count: bySource.get(null)?.length ?? 0 },
+    ...ordered.map((p) => ({ id: p.id, label: paths.get(p.id)!.join(", "), count: bySource.get(p.id)?.length ?? 0 })),
   ].filter((s) => s.count > 0 || s.id === from);
 
   return (
-    <div className="flex flex-col gap-8 pb-40 lg:pb-28">
+    <div className="flex flex-col gap-6">
+      <LibraryTabs current="/library" />
       <PageHead title="Shelve books">
         Pick the books that stand together, then choose their shelf. They line up in the order you pick them.
       </PageHead>
 
       {sources.length > 1 && (
-        <nav className="-mx-1 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Books from">
+        <nav className="flex gap-1 overflow-x-auto pb-2 [scrollbar-width:thin]" aria-label="Books from">
           {sources.map((s) => (
             <Link
               key={s.id ?? "unplaced"}
               href={s.id ? `/library/shelve?from=${s.id}` : "/library/shelve"}
               aria-current={s.id === from ? "true" : undefined}
-              className="choice shrink-0 gap-1.5"
+              className="choice shrink-0"
             >
-              <span className={s.id ? "" : "text-pin-text"}>{s.label}</span>
-              <span className="num text-ink-2">{s.count}</span>
+              {s.label}
+              <span className="data">{s.count}</span>
             </Link>
           ))}
         </nav>
       )}
 
       {books.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <p className="display text-2xl">{from ? "This shelf is empty." : "Every book has a place."}</p>
-          <p className="text-ink-2">
-            {places.length === 0 ? (
-              <>
-                Set up your{" "}
-                <Link href="/places" className="underline underline-offset-4">
-                  rooms &amp; shelves
-                </Link>{" "}
-                first, or make one when you shelve.
-              </>
-            ) : (
-              <Link href="/library" className="underline underline-offset-4">
-                Back to the library
-              </Link>
-            )}
-          </p>
+        <div className="drawer flex flex-col items-start gap-3 p-6 sm:p-8">
+          <p className="display text-[1.6rem]">{from ? "This shelf is empty" : "Every book has a shelf"}</p>
+          <LinkButton href="/library" variant="line">
+            Back to the library
+          </LinkButton>
         </div>
       ) : (
         <>
-          <p className="-mt-4 text-sm text-ink-2">{plural(books.length, "book")} {from ? "on this shelf" : "without a shelf"}</p>
-          <ShelveForm from={from} books={books.map((b) => ({ copyId: b.copyId, workId: b.workId, title: b.title, author: b.author, coverUrl: b.coverUrl, lentTo: b.lentTo }))} places={ordered.map((p) => ({ id: p.id, parentId: p.parentId, label: paths.get(p.id)!.join(" / ") }))} />
+          <ShelveForm from={from} books={books.map((b) => ({ copyId: b.copyId, workId: b.workId, title: b.title, author: b.author, coverUrl: b.coverUrl, lentTo: b.lentTo }))} places={ordered.map((p) => ({ id: p.id, parentId: p.parentId, label: paths.get(p.id)!.join(", ") }))} />
         </>
       )}
     </div>

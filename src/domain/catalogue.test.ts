@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { editions, works } from "@/db/schema";
-import { book, testDb, type TestDb } from "@/test/db";
-import { resolveIsbn, searchLocal, upsertBook, type CatalogueSource } from "./catalogue";
+import { book, makeUser, testDb, type TestDb } from "@/test/db";
+import { createManualBook, getVisibleEdition, resolveIsbn, searchLocal, upsertBook, type BookRecord, type CatalogueSource } from "./catalogue";
 import { DomainError } from "./errors";
 
 let db: TestDb;
@@ -137,5 +137,68 @@ describe("searchLocal", () => {
   it("treats SQL wildcards as plain text", async () => {
     await upsertBook(db, book("Middlemarch", "George Eliot"));
     expect(await searchLocal(db, "%%")).toEqual([]);
+  });
+});
+
+describe("books of a series", () => {
+  it("keeps volumes apart that share the name of the series", async () => {
+    const a = await upsertBook(db, book("Night Ferry: Dream Country", "Ada Quill"));
+    const b = await upsertBook(db, book("Night Ferry: The Doll House", "Ada Quill"));
+    const again = await upsertBook(db, book("Night Ferry: Dream Country", "Ada Quill"));
+    expect(b.workId).not.toBe(a.workId);
+    expect(again).toEqual(a);
+  });
+  it("tells volumes apart by the subtitle a catalogue keeps separately", async () => {
+    const a = await upsertBook(db, book("Night Ferry", "Ada Quill", undefined, { subtitle: "Dream Country" }));
+    const b = await upsertBook(db, book("Night Ferry: The Doll House", "Ada Quill"));
+    expect(b.workId).not.toBe(a.workId);
+  });
+  it("knows a translation by the title on its cover", async () => {
+    const a = await upsertBook(db, book("La Lampe", "Ada Quill", undefined, { openLibraryKey: "/works/OL9W", edition: { title: "The Lamp", openLibraryKey: "/books/OL9M" } }));
+    expect((await upsertBook(db, book("The Lamp", "Ada Quill"))).workId).toBe(a.workId);
+    expect((await upsertBook(db, book("The Lamp", "Bo Ferren"))).workId).not.toBe(a.workId);
+  });
+});
+
+describe("books typed in by hand", () => {
+  const isbn = "9781590171998";
+  const source = (found: BookRecord | null = null): CatalogueSource => ({ lookupIsbn: async () => found, search: async () => [], searchByTitle: async () => [] });
+  let ada: string;
+  let bo: string;
+  beforeEach(async () => {
+    ada = await makeUser(db, "Ada");
+    bo = await makeUser(db, "Bo");
+  });
+
+  it("are found by the reader who typed them and nobody else", async () => {
+    const mine = await createManualBook(db, ada, { title: "Letters to my sister", author: "Ada Quill", isbn });
+    expect(await searchLocal(db, "letters", 10, { id: ada })).toHaveLength(1);
+    expect(await searchLocal(db, "letters", 10, { id: bo })).toEqual([]);
+    expect(await searchLocal(db, "letters")).toEqual([]);
+    expect(await resolveIsbn(db, source(), isbn, { id: ada })).toEqual(mine);
+    await expect(resolveIsbn(db, source(), isbn, { id: bo })).rejects.toMatchObject({ code: "not_found" });
+    await expect(getVisibleEdition(db, mine.editionId, { id: bo })).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("don't merge with the same book typed by someone else", async () => {
+    const a = await createManualBook(db, ada, { title: "Letters to my sister", author: "Ada Quill" });
+    const b = await createManualBook(db, bo, { title: "Letters to my sister", author: "Ada Quill" });
+    expect(b.workId).not.toBe(a.workId);
+    expect(await createManualBook(db, ada, { title: "Letters to my sister", author: "Ada Quill" })).toEqual(a);
+  });
+
+  it("give up an ISBN to the book the catalogue has under it", async () => {
+    await createManualBook(db, ada, { title: "Wrong title", isbn });
+    const real = await resolveIsbn(db, source(book("Lantern Harbour", "Bo Ferren")), isbn, { id: bo });
+    const work = await db.query.works.findFirst({ where: (t, { eq }) => eq(t.id, real.workId) });
+    expect(work).toMatchObject({ title: "Lantern Harbour", addedBy: null });
+    expect((await createManualBook(db, ada, { title: "Another", isbn })).workId).toBe(real.workId);
+  });
+
+  it("join the catalogue once it turns out to have them", async () => {
+    const a = await createManualBook(db, ada, { title: "lantern harbour", author: "Bo Ferren" });
+    const found = await upsertBook(db, book("Lantern Harbour", "Bo Ferren", undefined, { openLibraryKey: "/works/OL5W" }), { id: ada });
+    expect(found.workId).toBe(a.workId);
+    expect((await searchLocal(db, "lantern", 10, { id: bo })).map((w) => w.title)).toEqual(["Lantern Harbour"]);
   });
 });
