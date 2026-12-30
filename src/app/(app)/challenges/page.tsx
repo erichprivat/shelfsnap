@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/db";
 import { todayUtc } from "@/domain/dates";
-import { BADGES, badgesFor, TIERS } from "@/domain/badges";
-import { challengesFor, featuredFor, type ChallengeCard } from "@/domain/challenges";
+import { BADGES, badgesFor } from "@/domain/badges";
+import { challengesFor, featuredFor, justEnded, type ChallengeCard } from "@/domain/challenges";
 import { BadgeArt } from "@/components/badge-art";
-import { LinkButton, PageHead, ProgressBar } from "@/components/ui";
+import { LinkButton, PageHead, ProgressBar, Section } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 import { JoinFeatured } from "./join-button";
@@ -17,122 +17,155 @@ export default async function ChallengesPage() {
   const user = await requireUser();
   const today = todayUtc();
   const [mine, featured, badges] = await Promise.all([challengesFor(db, user.id), featuredFor(db, user.id, today), badgesFor(db, user.id)]);
+  const genreOf = new Map(BADGES.map((b) => [b.id, b.genre]));
   const earned = badges.filter((b) => b.tier > 0).sort((a, b) => b.tier - a.tier || b.count - a.count);
-  const running = mine.filter((c) => c.endsOn >= today);
-  const past = mine.filter((c) => c.endsOn < today);
+  const running = mine.filter((c) => c.startsOn <= today && c.endsOn >= today);
+  const upcoming = mine.filter((c) => c.startsOn > today);
+  const fresh = mine.filter((c) => justEnded(c, today)).reverse();
+  const past = mine.filter((c) => c.endsOn < today && !justEnded(c, today)).reverse();
   // This month's challenge leads: it's the one that changes.
   const toJoin = featured.filter((c) => !c.joined).sort((a, b) => Number(b.kind === "theme") - Number(a.kind === "theme"));
 
   return (
-    <div className="flex flex-col gap-12">
-      <PageHead
-        title="Challenges"
-        actions={
-          <LinkButton href="/challenges/new" size="sm">
-            New challenge
-          </LinkButton>
-        }
-      >
-        Set a reading goal, play book bingo, or finally read the books already on your shelves. Invite friends with a link.
+    <div className="flex flex-col gap-10">
+      <PageHead title="Challenges" actions={<LinkButton href="/challenges/new">New challenge</LinkButton>}>
+        Set a reading goal, play book bingo, or read the books you already own. Invite friends with a link.
       </PageHead>
 
-      <section className="flex flex-col gap-4">
-        <h2 className="display text-2xl">Yours</h2>
-        {running.length === 0 ? (
-          <p className="text-[15px] text-ink-2">
-            Nothing running yet. Join one below, or{" "}
-            <Link href="/challenges/new" className="underline underline-offset-4">
+      {fresh.length > 0 && (
+        <Section title="How it went">
+          <ul className="grid gap-3 md:grid-cols-2">
+            {fresh.map((c) => (
+              <Result key={c.id} c={c} />
+            ))}
+          </ul>
+          <p className="text-[15px] text-ink-2">Finished a book before the end and not marked it yet? Mark it Read with the day you finished, and it still counts.</p>
+        </Section>
+      )}
+
+      <Section title="Your challenges">
+        {running.length + upcoming.length === 0 ? (
+          <p className="text-[17px]">
+            {toJoin.length > 0 ? "You're not in a challenge right now. Join one below, or " : "You're not in a challenge right now. You can "}
+            <Link href="/challenges/new" className="link">
               start your own
             </Link>
             .
           </p>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2">
-            {running.map((c) => (
-              <ChallengeTile key={c.id} c={c} today={today} />
+          <ul className="grid gap-3 md:grid-cols-2">
+            {[...running, ...upcoming].map((c) => (
+              <Tile key={c.id} c={c} today={today} />
             ))}
           </ul>
         )}
-      </section>
+      </Section>
 
       {toJoin.length > 0 && (
-        <section className="flex flex-col gap-4">
-          <h2 className="display text-2xl">Join in</h2>
-          <ul className="grid gap-4 sm:grid-cols-3">
+        <Section title="Join a challenge">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {toJoin.map((c) => (
-              <li key={c.id} className="flex flex-col justify-between gap-4 bg-lining p-5">
-                <div className="flex flex-col gap-1">
-                  {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} size={64} className="mb-2" />}
-                  <span className="label">{KIND_LABEL[c.kind]}</span>
-                  <Link href={`/challenges/${c.id}`} className="display text-xl hover:underline">
+              <li key={c.id} className="drawer flex flex-col justify-between gap-5">
+                <div className="flex flex-col gap-2">
+                  {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} size={56} />}
+                  <Link href={`/challenges/${c.id}`} className="display text-[1.3rem] hover:underline">
                     {c.title}
                   </Link>
-                  <span className="text-sm text-ink-2">{c.members ? `${plural(c.members, "reader")} in` : "Be the first in"}</span>
+                  <span className="text-[15px] text-ink-2">{c.members ? `${plural(c.members, "reader")} in it` : "Nobody in it yet"}</span>
                 </div>
-                <JoinFeatured id={c.id} />
+                <JoinFeatured id={c.id} title={c.title} />
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
 
-      <section className="flex flex-col gap-4">
-        <h2 className="flex items-baseline justify-between">
-          <span className="display text-2xl">Badges</span>
-          <Link href="/badges" className="text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
-            {earned.length} of {BADGES.length} earned →
+      <Section
+        title="Badges"
+        action={
+          <Link href="/badges" className="link text-[15px]">
+            All {BADGES.length} badges
           </Link>
-        </h2>
-        <Link href="/badges" className="group flex flex-wrap items-center gap-3">
-          {earned.slice(0, 8).map((b) => (
-            <span key={b.id} title={`${BADGES.find((d) => d.id === b.id)!.art} · ${TIERS[b.tier - 1]!.name}`}>
-              <BadgeArt id={b.id} tier={b.tier} size={56} />
-            </span>
-          ))}
-          {earned.length === 0 && (
-            <>
-              {BADGES.slice(0, 5).map((b) => (
-                <BadgeArt key={b.id} id={b.id} locked size={56} />
+        }
+      >
+        <div className="drawer">
+          {earned.length === 0 ? (
+            <p className="flex items-center gap-4 text-[17px]">
+              <BadgeArt id="noir" locked size={56} />
+              Finish your first book of a genre to get its badge.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-x-5 gap-y-4">
+              {earned.slice(0, 8).map((b) => (
+                <li key={b.id} className="flex w-24 flex-col items-center gap-1.5 text-center text-sm leading-tight">
+                  <BadgeArt id={b.id} tier={b.tier} size={64} />
+                  <span className="font-semibold">{genreOf.get(b.id)}</span>
+                  <span className="text-ink-2">Level {b.tier}</span>
+                </li>
               ))}
-              <span className="text-sm text-ink-2 group-hover:text-ink">Your first book of a genre earns its badge.</span>
-            </>
+            </ul>
           )}
-        </Link>
-      </section>
+        </div>
+      </Section>
 
       {past.length > 0 && (
-        <section className="flex flex-col gap-4">
-          <h2 className="display text-2xl text-ink-2">Finished</h2>
-          <ul className="grid gap-4 sm:grid-cols-2">
+        <Section title="Finished">
+          <ul className="grid gap-3 md:grid-cols-2">
             {past.map((c) => (
-              <ChallengeTile key={c.id} c={c} today={today} />
+              <Tile key={c.id} c={c} today={today} />
             ))}
           </ul>
-        </section>
+        </Section>
       )}
     </div>
   );
 }
 
-function ChallengeTile({ c, today }: { c: ChallengeCard; today: string }) {
+function Tile({ c, today }: { c: ChallengeCard; today: string }) {
   return (
     <li>
-      <Link href={`/challenges/${c.id}`} className="group flex h-full flex-col gap-4 bg-lining p-5 transition-colors">
-        <div className="flex items-start justify-between gap-3">
-          {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} tier={c.progress.done >= c.progress.goal ? 3 : 1} size={52} />}
-          <div className="flex flex-1 flex-col gap-1">
-            <span className="label">{KIND_LABEL[c.kind]}</span>
-            <span className="display text-xl group-hover:underline">{c.title}</span>
-          </div>
-          {c.members > 1 && <span className="shrink-0 text-sm text-ink-2">{plural(c.members, "reader")}</span>}
-        </div>
-        <div className="mt-auto flex flex-col gap-2">
-          <ProgressBar done={c.progress.done} goal={c.progress.goal} />
-          <div className="flex flex-wrap justify-between gap-2 text-sm">
-            <span className="num text-ink">{progressText(c.kind, c.progress)}</span>
-            <span className="text-ink-2">{paceText(c, c.progress, today)}</span>
-          </div>
-        </div>
+      <Link href={`/challenges/${c.id}`} className="drawer group flex h-full flex-col gap-4 sm:p-5">
+        <span className="flex items-start gap-3">
+          {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} locked={c.progress.done < c.progress.goal} size={44} />}
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="display text-[1.4rem] group-hover:underline">{c.title}</span>
+            <span className="text-[15px] text-ink-2">
+              {KIND_LABEL[c.kind]}
+              {c.members > 1 && `, ${plural(c.members, "reader")}`}
+            </span>
+          </span>
+        </span>
+        <span className="mt-auto flex flex-col gap-1">
+          <ProgressBar done={c.progress.done} goal={c.progress.goal} label={c.title} />
+          <span className="data flex max-w-xl flex-wrap justify-between gap-x-4">
+            <span>{progressText(c.kind, c.progress)}</span>
+            <span>{paceText(c, c.progress, today)}</span>
+          </span>
+        </span>
+      </Link>
+    </li>
+  );
+}
+
+/** A challenge that has just ended, by its result. */
+function Result({ c }: { c: ChallengeCard }) {
+  const reached = c.progress.done >= c.progress.goal;
+  return (
+    <li>
+      <Link href={`/challenges/${c.id}`} className="drawer group flex h-full flex-col gap-4 sm:p-5">
+        <span className="flex items-end gap-3">
+          <span className="display num text-[3.5rem]">{c.progress.done}</span>
+          <span className="pb-1.5 text-[17px] leading-tight">
+            of {plural(c.progress.goal, c.kind === "bingo" ? "square" : "book")}
+            {c.kind === "bingo" && c.progress.lines > 0 && `, ${plural(c.progress.lines, "line")}`}
+            <br />
+            {reached ? "You made it." : "That's where it ended."}
+          </span>
+        </span>
+        <span className="flex flex-col gap-1">
+          <span className="font-semibold group-hover:underline">{c.title}</span>
+          <ProgressBar done={c.progress.done} goal={c.progress.goal} label={c.title} />
+        </span>
       </Link>
     </li>
   );

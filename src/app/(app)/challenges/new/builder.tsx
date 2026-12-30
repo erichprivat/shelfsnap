@@ -1,219 +1,186 @@
 "use client";
 
 import { useState } from "react";
-import { createChallengeAction } from "@/app/actions/challenges";
+import { changeGoalAction, createChallengeAction } from "@/app/actions/challenges";
 import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
 import { CARD_SIZES, category, FREE, randomCard, rerollSquare, THEMES, type CardSize, type ThemeId } from "@/domain/bingo-categories";
-import { CARD_WIDTH, squareTint } from "../[id]/bingo-card";
+import { goalTitle, MAX_TITLE } from "@/domain/challenges-titles";
 import type { ChallengeKind } from "@/db/schema";
 import { useAction } from "@/lib/use-action";
+import { CARD_WIDTH, SQUARE, SQUARE_TEXT } from "../[id]/card-style";
+import { NumberField } from "../number-field";
 
-const KINDS: { kind: ChallengeKind; title: string; body: string }[] = [
+type Kind = Exclude<ChallengeKind, "theme">;
+type Goal = { year: number; id: string; title: string; target: number; shared: boolean };
+
+const KINDS: { kind: Kind; title: string; body: string }[] = [
   { kind: "books", title: "Reading goal", body: "Read a number of books in a year." },
-  { kind: "bingo", title: "Book bingo", body: "Fill a card of 24 prompts, from “before 1700” to “a book you were given”." },
-  { kind: "shelf", title: "Read your shelf", body: "Read books you already owned when it started. No buying your way out." },
+  { kind: "bingo", title: "Book bingo", body: "Fill a card with books: one from before 1700, one you were given." },
+  { kind: "shelf", title: "Read your shelf", body: "Only books you already own count." },
 ];
 
-const DEFAULT_TARGET = { books: 24, shelf: 12, bingo: 0, theme: 2 } as const;
+const SIZE_NOTE: Record<CardSize, string> = { 3: "8 books", 4: "16 books", 5: "24 books" };
 
-function defaultTitle(kind: ChallengeKind, target: number, year: number, themeName: string) {
-  if (kind === "books") return `Read ${target} books in ${year}`;
-  if (kind === "shelf") return `Read your shelf: ${target} in ${year}`;
-  return `${themeName} ${year}`;
-}
+/** Black when chosen, like every other choice. */
+const option = "flex flex-col gap-1.5 bg-lining p-4 text-left hover:bg-sunk aria-pressed:bg-ink aria-pressed:text-paper";
 
-export function Builder({ years, initialCard }: { years: number[]; initialCard: string[] }) {
-  const [kind, setKind] = useState<ChallengeKind>("bingo");
+export function Builder({ years, initialCard, goals }: { years: number[]; initialCard: string[]; goals: Goal[] }) {
+  const [kind, setKind] = useState<Kind>("books");
   const [year, setYear] = useState(years[0]!);
-  const [target, setTarget] = useState(24);
+  const [targets, setTargets] = useState({ books: 24, shelf: 12 });
   const [themeId, setThemeId] = useState<ThemeId>("classic");
   const [size, setSize] = useState<CardSize>(5);
   // Dealt on the server, so the first render matches; shuffles happen here.
   const [card, setCard] = useState(initialCard);
   const [title, setTitle] = useState<string | null>(null);
   const { pending, error, go } = useAction();
-  const theme = THEMES.find((t) => t.id === themeId)!;
-  const shownTitle = title ?? defaultTitle(kind, target, year, theme.name);
+  const target = kind === "bingo" ? 0 : targets[kind];
+  const shownTitle = title ?? (kind === "bingo" ? `${THEMES.find((t) => t.id === themeId)!.name} ${year}` : goalTitle(kind, target, year));
+  // One reading goal a year: a second one changes the first.
+  const existing = kind === "books" ? goals.find((g) => g.year === year) : undefined;
 
-  const pickKind = (k: ChallengeKind) => {
-    setKind(k);
-    if (k !== "bingo") setTarget(DEFAULT_TARGET[k]);
-  };
-  const pickTheme = (id: ThemeId) => {
-    setThemeId(id);
-    setCard(randomCard(id, size));
-  };
-
-  const create = () =>
+  const submit = () =>
     go(() =>
-      createChallengeAction({
-        kind,
-        title: shownTitle,
-        startsOn: `${year}-01-01`,
-        endsOn: `${year}-12-31`,
-        target: kind === "bingo" ? null : target,
-        card: kind === "bingo" ? card : null,
-        theme: kind === "bingo" ? themeId : null,
-      }),
+      existing
+        ? changeGoalAction(existing.id, target)
+        : createChallengeAction({
+            kind,
+            title: shownTitle,
+            startsOn: `${year}-01-01`,
+            endsOn: `${year}-12-31`,
+            target: kind === "bingo" ? null : target,
+            card: kind === "bingo" ? card : null,
+            theme: kind === "bingo" ? themeId : null,
+          }),
     );
 
   return (
     <div className="flex flex-col gap-10">
-      <div role="radiogroup" aria-label="Kind of challenge" className="grid gap-3 sm:grid-cols-3">
+      <div role="group" aria-label="Kind of challenge" className="grid gap-3 sm:grid-cols-3">
         {KINDS.map((k) => (
-          <button
-            key={k.kind}
-            type="button"
-            role="radio"
-            aria-checked={kind === k.kind}
-            onClick={() => pickKind(k.kind)}
-            className="flex flex-col gap-1.5 bg-lining p-4 text-left transition-colors aria-checked:border-ink"
-          >
-            <span className="display text-xl">{k.title}</span>
-            <span className="text-sm text-ink-2">{k.body}</span>
+          <button key={k.kind} type="button" aria-pressed={kind === k.kind} onClick={() => setKind(k.kind)} className={option}>
+            <span className="display text-[1.4rem]">{k.title}</span>
+            <span className="text-[15px]">{k.body}</span>
           </button>
         ))}
       </div>
 
       {kind === "bingo" && (
-        <section className="flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
-            <h2 className="display text-2xl">Pick a theme</h2>
-            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+        <>
+          <section className="flex flex-col gap-3">
+            <h2 className="display text-[1.4rem]">Theme</h2>
+            <div role="group" aria-label="Theme" className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
               {THEMES.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   aria-pressed={t.id === themeId}
-                  onClick={() => pickTheme(t.id)}
-                  className="w-52 shrink-0 border border-sunk p-3 text-left transition-colors hover:border-ink-2 aria-pressed:border-pin aria-pressed:bg-accent/[0.06] sm:w-auto sm:max-w-56"
+                  onClick={() => {
+                    setThemeId(t.id);
+                    setCard(randomCard(t.id, size));
+                  }}
+                  className={option}
                 >
-                  <span className="block text-lg font-semibold">{t.name}</span>
-                  <span className="block text-sm text-ink-2">{t.blurb}</span>
+                  <span className="font-semibold">{t.name}</span>
+                  <span className="text-[15px] leading-snug">{t.blurb}</span>
                 </button>
               ))}
             </div>
-          </div>
-          <div className="flex flex-col gap-2">
-            <h2 className="display text-2xl">How big?</h2>
-            <div role="radiogroup" aria-label="Card size" className="flex flex-wrap gap-2">
+          </section>
+          <section className="flex flex-col gap-3">
+            <h2 className="display text-[1.4rem]">Size</h2>
+            <div role="group" aria-label="Card size" className="flex flex-wrap gap-1.5">
               {CARD_SIZES.map((n) => (
                 <button
                   key={n}
                   type="button"
-                  role="radio"
-                  aria-checked={size === n}
+                  aria-pressed={size === n}
                   onClick={() => {
                     setSize(n);
                     setCard(randomCard(themeId, n));
                   }}
-                  className="flex items-center gap-3 border border-sunk px-3 py-2 text-left transition-colors hover:border-ink-2 aria-checked:border-pin aria-checked:bg-accent/[0.06]"
+                  className="choice"
                 >
-                  <MiniGrid size={n} />
-                  <span className="flex flex-col">
-                    <span className="text-lg leading-tight font-semibold">
-                      {n}×{n}
-                    </span>
-                    <span className="text-sm text-ink-2">{SIZE_NOTE[n]}</span>
-                  </span>
+                  {n} by {n}, {SIZE_NOTE[n]}
                 </button>
               ))}
             </div>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-ink-2">Tap a square to swap it for another. Squares marked “you decide” are on your honour.</p>
-            <Button variant="line" size="sm" onClick={() => setCard(randomCard(themeId, size))}>
-              Shuffle card
-            </Button>
-          </div>
-          <BingoPreview card={card} onReroll={(i) => setCard(rerollSquare(card, i, themeId))} />
-        </section>
+          </section>
+          <section className="flex flex-col gap-3">
+            <h2 className="display text-[1.4rem]">Your card</h2>
+            <div className={`flex flex-wrap items-center justify-between gap-3 ${CARD_WIDTH[size]}`}>
+              <p className="flex-[1_1_14rem] text-[15px]">Press a square to swap it for another.</p>
+              <Button variant="line" onClick={() => setCard(randomCard(themeId, size))}>
+                Shuffle all
+              </Button>
+            </div>
+            <BingoPreview card={card} onReroll={(i) => setCard(rerollSquare(card, i, themeId))} />
+          </section>
+        </>
       )}
 
-      <section className="grid max-w-xl gap-4 sm:grid-cols-[1fr_auto_auto]">
-        <Field label="Name">
-          <Input value={shownTitle} onChange={(e) => setTitle(e.target.value)} maxLength={80} />
-        </Field>
-        <Field label="Year">
-          <Select value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        {kind !== "bingo" && (
-          <Field label="Books">
-            <div className="flex h-10 items-center border border-ink-2">
-              <button type="button" aria-label="Fewer" className="h-full px-3 text-ink-2 hover:text-ink" onClick={() => setTarget(Math.max(1, target - 1))}>
-                −
-              </button>
-              <input
-                type="number"
-                min={1}
-                max={1000}
-                value={target}
-                onChange={(e) => setTarget(Math.max(1, Math.min(1000, Number(e.target.value) || 1)))}
-                className="num h-full w-14 bg-transparent text-center text-[15px] [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none"
-                aria-label="Number of books"
-              />
-              <button type="button" aria-label="More" className="h-full px-3 text-ink-2 hover:text-ink" onClick={() => setTarget(Math.min(1000, target + 1))}>
-                +
-              </button>
+      <section className="flex max-w-2xl flex-col gap-5">
+        <div className="flex flex-wrap items-end gap-4">
+          {kind !== "bingo" && (
+            <div className="flex flex-col gap-1.5">
+              <span className="label">Books</span>
+              <NumberField value={target} onChange={(n) => setTargets({ ...targets, [kind]: n })} />
             </div>
-          </Field>
+          )}
+          <div className="w-32">
+            <Field label="Year">
+              <Select value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          {!existing && (
+            <div className="min-w-0 flex-[1_1_16rem]">
+              <Field label="Name">
+                <Input value={shownTitle} onChange={(e) => setTitle(e.target.value)} onBlur={() => title !== null && !title.trim() && setTitle(null)} maxLength={MAX_TITLE} />
+              </Field>
+            </div>
+          )}
+        </div>
+        {existing && (
+          <p className="bg-lining p-4 text-[17px]" role="status">
+            You already have a goal for {year}: <b className="font-semibold">{existing.title}</b>.{" "}
+            {existing.target === target ? "Pick another number to change it." : `This changes it to ${target}.`}
+            {existing.shared && existing.target !== target && " You'll leave the shared goal and get one of your own."}
+          </p>
         )}
+        <div className="flex flex-col items-start gap-3">
+          <Button size="lg" disabled={pending || existing?.target === target} onClick={submit}>
+            {pending ? "Saving…" : existing ? "Change my goal" : "Create challenge"}
+          </Button>
+          <ErrorText>{error}</ErrorText>
+        </div>
       </section>
-
-      <div className="flex flex-col items-start gap-2">
-        <Button size="lg" disabled={pending} onClick={create}>
-          {pending ? "Creating…" : "Create challenge"}
-        </Button>
-        <ErrorText>{error}</ErrorText>
-      </div>
     </div>
-  );
-}
-
-const SIZE_NOTE: Record<CardSize, string> = { 3: "8 books · a quick one", 4: "16 books · no free square", 5: "24 books · the full card" };
-
-function MiniGrid({ size }: { size: number }) {
-  const free = size % 2 ? (size * size - 1) / 2 : -1;
-  return (
-    <span className="grid h-8 w-8 gap-[2px]" style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }} aria-hidden>
-      {Array.from({ length: size * size }, (_, i) => (
-        <span key={i} className={` ${i === free ? "bg-pin" : "bg-lining"}`} />
-      ))}
-    </span>
   );
 }
 
 function BingoPreview({ card, onReroll }: { card: string[]; onReroll: (square: number) => void }) {
   const size = Math.round(Math.sqrt(card.length));
   return (
-    <ol className={`grid ${CARD_WIDTH[size]} gap-1.5 border border-ink-2 bg-sunk p-1.5 sm:gap-2 sm:p-2.5`} style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
+    <ol className={`grid ${CARD_WIDTH[size]} gap-1 bg-lining p-1 sm:gap-1.5 sm:p-1.5`} style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
       {card.map((id, i) => {
         if (id === FREE)
           return (
-            <li key={i} className="flex aspect-square items-center justify-center bg-pin p-1 text-center text-sm text-on-pin sm:text-lg font-semibold">
+            <li key={i} className={`${SQUARE[size]} bg-ink font-semibold text-paper`}>
               Free
             </li>
           );
-        const c = category(id);
+        const label = category(id)?.label ?? "";
         return (
           <li key={i}>
-            <button
-              type="button"
-              onClick={() => onReroll(i)}
-              title="Swap this square"
-              style={squareTint(id)}
-              className="group relative flex aspect-square w-full flex-col items-center justify-center border p-1 text-center transition-all hover:-translate-y-0.5"
-            >
-              <span className="line-clamp-4 text-[9px] leading-tight text-ink sm:text-sm">{c?.label}</span>
-              {!c?.rule && <span className="mt-0.5 hidden text-[9px] text-ink-2 sm:block">you decide</span>}
-              <span className="absolute top-0.5 right-1 text-[10px] text-ink-2 opacity-0 group-hover:opacity-100" aria-hidden>
-                ↻
+            <button type="button" onClick={() => onReroll(i)} aria-label={`${label}. Swap it`} className={`${SQUARE[size]} bg-paper hover:bg-sunk`}>
+              <span lang="en" className={SQUARE_TEXT[size]}>
+                {label}
               </span>
             </button>
           </li>

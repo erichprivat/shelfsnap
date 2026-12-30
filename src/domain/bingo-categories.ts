@@ -26,11 +26,15 @@ export type ThemeId = "classic" | "time" | "world" | "genre" | "size" | "shelves
 
 export type Theme = { id: ThemeId; name: string; blurb: string; categories: string[] };
 
-const subject = (...words: string[]) => (b: BookFacts) =>
-  b.subjects.some((s) => {
-    const l = s.toLowerCase();
-    return words.some((w) => l.includes(w));
-  });
+/** Whole words or phrases, singular or plural: "ships" is in "Ships and shipping", not in "Relationships". */
+const wordsIn = (words: string[]) => {
+  const forms = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/y$/, "(?:y|ies)"));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.join("|")})(?:s|es)?(?![\\p{L}\\p{N}])`, "iu");
+};
+const subject = (...words: string[]) => {
+  const re = wordsIn(words);
+  return (b: BookFacts) => b.subjects.some((s) => re.test(s));
+};
 const yearBetween = (from: number, to: number) => (b: BookFacts) => b.year !== null && b.year >= from && b.year <= to;
 const pagesAtLeast = (n: number) => (b: BookFacts) => b.pages !== null && b.pages >= n;
 const pagesAtMost = (n: number) => (b: BookFacts) => b.pages !== null && b.pages <= n;
@@ -68,11 +72,11 @@ export const CATEGORIES: Category[] = [
   { id: "century-old", label: "Over 100 years old", group: "era-old2", rule: (b) => b.year !== null && finishedYear(b) - b.year >= 100 },
   { id: "decade-old", label: "Exactly a decade old", group: "era-now2", rule: (b) => b.year !== null && finishedYear(b) - b.year === 10 },
   { id: "set-in-past", label: "Set more than 100 years before it was written" },
-  { id: "set-in-future", label: "Set in the future", rule: subject("future", "dystopia", "dystopias") },
+  { id: "set-in-future", label: "Set in the future", rule: subject("future", "dystopia", "dystopian") },
   { id: "historical-fiction", label: "Historical fiction", rule: subject("historical fiction", "historical novel") },
   { id: "classic-unread", label: "A classic you always pretended to have read" },
   { id: "ancient-world", label: "Set in the ancient world", rule: subject("ancient", "rome", "greece", "egypt") },
-  { id: "war-time", label: "Set during a war", rule: subject("war", "world war") },
+  { id: "war-time", label: "Set during a war", rule: subject("war", "wartime") },
   { id: "year-you-were-10", label: "Published the year you turned ten", group: "era-personal" },
   { id: "turn-of-century", label: "Set around 1900", rule: subject("19th century", "20th century") },
   { id: "medieval", label: "Set in the Middle Ages", rule: subject("middle ages", "medieval") },
@@ -89,7 +93,7 @@ export const CATEGORIES: Category[] = [
   { id: "oceania-author", label: "Author from Australia or the Pacific" },
   { id: "eastern-europe-author", label: "Author from Eastern Europe" },
   { id: "new-country", label: "From a country you've never read before" },
-  { id: "island-setting", label: "Set on an island", rule: subject("island") },
+  { id: "island-setting", label: "Set on an island", rule: subject("island", "islander") },
   { id: "city-visited", label: "Set in a city you've visited" },
   { id: "dream-trip", label: "Set somewhere you want to travel" },
   { id: "home-town", label: "Set where you grew up" },
@@ -103,15 +107,15 @@ export const CATEGORIES: Category[] = [
   { id: "asia-setting", label: "Set in Asia", rule: subject("japan", "china", "india", "korea", "vietnam", "asia") },
   { id: "scandinavia-setting", label: "Set in Scandinavia", rule: subject("norway", "sweden", "denmark", "finland", "iceland", "scandinavia") },
   { id: "small-town", label: "Set in a small town" },
-  { id: "train-journey", label: "A journey by train", rule: subject("railroad", "railway", "train") },
+  { id: "train-journey", label: "A journey by train", rule: subject("railroad", "railway", "train", "railroad travel") },
   { id: "immigrant-story", label: "An immigrant's story", rule: subject("immigrants", "emigration and immigration") },
   { id: "place-in-title", label: "A place in the title", rule: titleHas(PLACE_WORDS) },
 
   // Genre Hopper
   { id: "poetry", label: "Poetry", group: "poetry", rule: subject("poetry", "poems", "gedichte", "dikt") },
   { id: "science-fiction", label: "Science fiction", rule: subject("science fiction") },
-  { id: "fantasy", label: "Fantasy", rule: subject("fantasy") },
-  { id: "crime", label: "Crime or mystery", rule: subject("detective", "mystery", "crime", "murder", "krimi") },
+  { id: "fantasy", label: "Fantasy", rule: subject("fantasy", "fantastic fiction") },
+  { id: "crime", label: "Crime or mystery", rule: subject("detective", "mystery", "crime", "murder", "krimi", "kriminalroman", "kriminalromane", "kriminalgeschichte") },
   { id: "thriller", label: "Thriller", rule: subject("thriller", "suspense") },
   { id: "horror", label: "Horror", rule: subject("horror", "ghost stories", "supernatural") },
   { id: "romance", label: "Romance", rule: subject("romance", "love stories") },
@@ -122,7 +126,7 @@ export const CATEGORIES: Category[] = [
   { id: "memoir", label: "Memoir", group: "life", rule: subject("memoir", "autobiography") },
   { id: "history", label: "History", rule: subject("history") },
   { id: "philosophy", label: "Philosophy", rule: subject("philosophy") },
-  { id: "science", label: "Popular science", rule: subject("popular works", "science", "physics", "biology", "evolution") },
+  { id: "science", label: "Popular science", rule: (b) => subject("popular works", "physics", "biology", "evolution")(b) || b.subjects.some((s) => /(?<![\p{L}\p{N}])science(?! fiction)(?![\p{L}\p{N}])/iu.test(s)) },
   { id: "nature-writing", label: "Nature writing", rule: subject("nature", "natural history", "ecology", "wildlife") },
   { id: "art-book", label: "A book about art", rule: subject("art", "artists", "painting", "painters") },
   { id: "music-book", label: "A book about music", rule: subject("music", "musicians") },
@@ -201,7 +205,7 @@ export const CATEGORIES: Category[] = [
   { id: "debut", label: "A debut" },
   { id: "woman-before-1900", label: "A woman writing before 1900" },
   { id: "indigenous-author", label: "An Indigenous author" },
-  { id: "lgbtq-author", label: "An LGBTQ+ author or story", rule: subject("lgbt", "gay", "lesbian", "queer", "transgender") },
+  { id: "lgbtq-author", label: "An LGBTQ+ author or story", rule: subject("lgbt", "lgbtq", "lgbtqia", "gay", "lesbian", "queer", "transgender") },
   { id: "disabled-author", label: "A disabled author or narrator" },
   { id: "under-30", label: "An author under 30 when it came out" },
   { id: "over-70", label: "An author over 70 when it came out" },
@@ -255,7 +259,7 @@ export const THEMES: Theme[] = [
   { id: "world", name: "Around the World", blurb: "Authors and settings from every corner of the map.", categories: between("translated", "place-in-title") },
   { id: "genre", name: "Genre Hopper", blurb: "Out of your comfort zone, one shelf at a time.", categories: between("poetry", "genre-never") },
   { id: "size", name: "Chunky & Tiny", blurb: "Doorstops, slim volumes and titles with a twist.", categories: between("600-pages", "doorstop-month") },
-  { id: "shelves", name: "From My Shelves", blurb: "Read what you already own. Your to-read pile will thank you.", categories: between("owned-year", "bookplate") },
+  { id: "shelves", name: "From My Shelves", blurb: "Read what you already own.", categories: between("owned-year", "bookplate") },
   { id: "voices", name: "Voices", blurb: "Read wider: whose stories, and who tells them.", categories: between("author-of-colour", "multiple-narrators") },
 ];
 

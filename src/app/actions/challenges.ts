@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { user as userTable } from "@/db/schema";
 import { afterJoiningPath } from "@/lib/next-path";
 import {
+  changeGoal,
   clearSquare,
   countForTheme,
   createChallenge,
@@ -34,12 +35,21 @@ export async function createChallengeAction(input: NewChallenge) {
   redirect(`/challenges/${res.data}`);
 }
 
+/** Changing Readmoth's shared goal gives the reader one of their own, so this can lead to another page. */
+export async function changeGoalAction(id: string, target: number) {
+  const user = await requireUser();
+  const res = await run(async () => (await changeGoal(db, user.id, id, target)).id);
+  if (!res.ok) return res;
+  touched(id);
+  redirect(`/challenges/${res.data}`);
+}
+
 export async function joinByCodeAction(code: string) {
   const user = await requireUser();
   const res = await run(async () => (await joinByCode(db, user.id, code)).id);
   if (!res.ok) return res;
   touched(res.data);
-  // Friends on the leaderboard should recognise a newcomer, so the bookplate comes first.
+  // Friends on the leaderboard should recognise a newcomer, so choosing a name comes first.
   const me = await db.query.user.findFirst({ where: eq(userTable.id, user.id), columns: { handle: true } });
   redirect(afterJoiningPath(res.data, Boolean(me?.handle)));
 }
