@@ -18,7 +18,7 @@ import { matchesSearch } from "@/domain/text";
 import { languageName } from "@/lib/language";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
-import { catalogueSource, enrichBook } from "@/server/services";
+import { catalogueSource, checkLibraryBooks, enrichBook } from "@/server/services";
 
 const touched = (workId?: string) => {
   revalidatePath("/library");
@@ -31,6 +31,8 @@ const touched = (workId?: string) => {
 async function updateCards(userId: string) {
   await fillCards(db, userId).catch((e) => console.error("bingo cards not updated", e));
   revalidatePath("/challenges", "layout");
+  // A book nobody's challenge has met before: Claude may know a square it fills.
+  after(checkLibraryBooks);
 }
 
 function asStatus(s: string): ReadingStatus {

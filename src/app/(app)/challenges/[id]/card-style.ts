@@ -13,6 +13,6 @@ export const SQUARE: Record<number, string> = {
 
 export const SQUARE_TEXT: Record<number, string> = {
   3: "text-[15px] leading-tight",
-  4: "text-[13px] leading-tight hyphens-auto sm:text-[15px]",
-  5: "text-xs leading-[1.15] tracking-tight hyphens-auto [overflow-wrap:anywhere] sm:text-[15px] sm:leading-tight sm:tracking-normal",
+  4: "text-[13px] leading-tight hyphens-auto [hyphenate-limit-chars:9_4_4] sm:text-[15px]",
+  5: "text-xs leading-[1.15] tracking-tight hyphens-auto [hyphenate-limit-chars:9_4_4] [overflow-wrap:anywhere] sm:text-[15px] sm:leading-tight sm:tracking-normal",
 };

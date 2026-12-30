@@ -5,7 +5,7 @@ import { plural } from "@/lib/labels";
 const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** What someone is being asked to join: the goal, the dates, and which books count. */
-export function joinSummary(c: Pick<Challenge, "kind" | "target" | "card" | "startsOn" | "endsOn">, today: string) {
+export function joinSummary(c: Pick<Challenge, "kind" | "target" | "card" | "startsOn" | "endsOn"> & { theme?: string | null }, today: string, onList = 0) {
   const dates = `from ${day(c.startsOn)} to ${day(c.endsOn)}`;
   const books = plural(c.target ?? 0, "book");
   const already = today > c.startsOn;
@@ -16,6 +16,10 @@ export function joinSummary(c: Pick<Challenge, "kind" | "target" | "card" | "sta
       return `Read ${books} ${dates}. Only books you already owned when it started count.`;
     case "theme":
       return `Read ${books} that fit the theme ${dates}.${already ? " Ones you've finished since it started count too." : ""}`;
+    case "list":
+      return `Read ${c.target === onList ? (onList === 1 ? "the book" : `all ${onList} books`) : `any ${c.target} of ${onList} books`} on a reading list ${dates}.${already ? " Ones you've finished since it started count too." : ""}`;
+    case "custom":
+      return `Read ${books} ${dates}. What counts: ${c.theme}.${already ? " Ones you've finished since it started count too." : ""}`;
     default:
       return `Read ${books} ${dates}.${already ? " Books you've finished since it started count too." : ""}`;
   }

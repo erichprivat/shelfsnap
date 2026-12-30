@@ -9,6 +9,8 @@ import {
   uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
+import type { Rule } from "@/domain/bingo-categories";
+import type { BookCheck } from "@/domain/book-check";
 
 const id = () =>
   text("id")
@@ -445,8 +447,10 @@ export const snapSpines = sqliteTable(
 
 // ─── Goals & challenges ──────────────────────────────────────────────────────
 
+// "list": books from a reading list, fixed when it starts (challengeBooks).
+// "custom": N books of a kind the reader described; `theme` holds their words and `rule` what they mean.
 // "theme": Readmoth's monthly challenge, N books of one genre; `theme` holds the badge id.
-export const challengeKinds = ["books", "bingo", "shelf", "theme"] as const;
+export const challengeKinds = ["books", "bingo", "shelf", "theme", "list", "custom"] as const;
 export type ChallengeKind = (typeof challengeKinds)[number];
 
 export const challenges = sqliteTable("challenges", {
@@ -463,6 +467,7 @@ export const challenges = sqliteTable("challenges", {
   // Bingo: 25 category ids, row by row; the centre is "free".
   card: text("card", { mode: "json" }).$type<string[]>(),
   theme: text("theme"),
+  rule: text("rule", { mode: "json" }).$type<Rule>(),
   joinCode: text("join_code").notNull().unique(),
   featuredSlug: text("featured_slug").unique(),
   createdAt: createdAt(),
@@ -520,6 +525,67 @@ export const bingoSkips = sqliteTable(
       .references(() => works.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.challengeId, t.userId, t.workId] })],
+);
+
+/** The books of a reading list challenge, copied when it starts: changing the list later doesn't change the challenge. */
+export const challengeBooks = sqliteTable(
+  "challenge_books",
+  {
+    challengeId: text("challenge_id")
+      .notNull()
+      .references(() => challenges.id, { onDelete: "cascade" }),
+    workId: text("work_id")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.challengeId, t.workId] })],
+);
+
+/** A reader's own say on whether a book counts toward a challenge with a theme they or a friend described. */
+export const challengeCounts = sqliteTable(
+  "challenge_counts",
+  {
+    challengeId: text("challenge_id")
+      .notNull()
+      .references(() => challenges.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workId: text("work_id")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+    counts: integer("counts", { mode: "boolean" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.challengeId, t.userId, t.workId] })],
+);
+
+// ─── What Claude knows about books, asked once per book ──────────────────────
+
+export const bookChecks = sqliteTable("book_checks", {
+  workId: text("work_id")
+    .primaryKey()
+    .references(() => works.id, { onDelete: "cascade" }),
+  facts: text("facts", { mode: "json" }).$type<BookCheck>().notNull(),
+  version: integer("version").notNull(),
+  checkedAt: createdAt(),
+});
+
+/** Every paid question about books or challenges, for the daily ceiling. Shelf photos are counted apart, in modelUsage. */
+export const librarianRuns = sqliteTable(
+  "librarian_runs",
+  {
+    id: id(),
+    // Null for book checks, which are for everyone.
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    purpose: text("purpose", { enum: ["check", "understand", "draft"] }).notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    costMicros: integer("cost_micros").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("librarian_runs_time_idx").on(t.createdAt)],
 );
 
 // ─── Import provenance (makes re-imports idempotent) ─────────────────────────

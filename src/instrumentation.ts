@@ -2,7 +2,7 @@ const DAY_MS = 24 * 3_600_000;
 
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { enrichLibraryBooks, sweepSnapPhotos } = await import("@/server/services");
+  const { lookUpNewBooks, sweepSnapPhotos } = await import("@/server/services");
   const { db } = await import("@/db");
   const { ensureFeaturedChallenges } = await import("@/domain/challenges");
   const { runLoanReminders } = await import("@/server/reminders");
@@ -14,7 +14,7 @@ export async function register() {
     // Backup for the scheduled call: a machine that was already awake still sends today's reminders.
     await runLoanReminders().catch((e) => console.error("Loan reminders failed", e));
     // Books added while a lookup failed, and the library from before details were fetched.
-    await enrichLibraryBooks();
+    await lookUpNewBooks();
   };
   // The machine stops when idle, so the sweep on boot does most of the work; the timer covers long uptimes.
   void sweep();

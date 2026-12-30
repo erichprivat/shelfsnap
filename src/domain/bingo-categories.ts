@@ -1,3 +1,5 @@
+import { countryCodes, FORMS, languageCode, REGIONS, topicWords, TRAITS, type BookCheck, type Form } from "./book-check";
+
 /** What we know about a finished book, for deciding which bingo squares it can fill. */
 export type BookFacts = {
   title: string;
@@ -27,6 +29,8 @@ export type BookFacts = {
   byAuthor: { read: number; loved: number };
   /** Other books they finished before: too few, and "never read this author" would only be a guess. */
   readSoFar: number;
+  /** What Claude knows about it, once it's been asked. */
+  check: BookCheck | null;
 };
 
 /** For judging a book by its details alone. */
@@ -40,6 +44,7 @@ export const NO_HISTORY = {
   fromPhoto: false,
   byAuthor: { read: 0, loved: 0 },
   readSoFar: 0,
+  check: null,
 } as const satisfies Partial<BookFacts>;
 
 export type Category = {
@@ -53,14 +58,38 @@ export type Category = {
   hint?: true;
 };
 
+/** What a reader's own square or theme asks for. Everything given has to hold; within a list, any one will do. */
+export type Rule = {
+  forms?: Form[];
+  /** Where the author is from, and where it's set: two-letter country codes. */
+  authorFrom?: string[];
+  setIn?: string[];
+  /** The language it was written in. */
+  writtenIn?: string[];
+  yearFrom?: number;
+  yearTo?: number;
+  minPages?: number;
+  maxPages?: number;
+  topics?: string[];
+  /** Readmoth's own squares that say the same. */
+  squares?: string[];
+};
+
+/** Fits beyond doubt, might fit, or doesn't as far as we know. */
+export type Verdict = "yes" | "maybe" | "no";
+
 export type ThemeId = "classic" | "time" | "world" | "genre" | "size" | "shelves" | "voices";
 
 export type Theme = { id: ThemeId; name: string; blurb: string; categories: string[] };
 
-/** Whole words or phrases, singular or plural: "ships" is in "Ships and shipping", not in "Relationships". */
+/** Whole words or phrases, singular or plural: "ships" is in "Ships and shipping", not in "Relationships", and "angel" isn't in "Los Angeles". */
 const wordsIn = (words: string[]) => {
-  const forms = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/y$/, "(?:y|ies)"));
-  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.join("|")})(?:s|es)?(?![\\p{L}\\p{N}])`, "iu");
+  const forms = words.map((w) => {
+    const word = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (/y$/i.test(word)) return word.replace(/y$/i, "(?:y|ys|ies)");
+    return word + (/(s|x|z|ch|sh|o)$/i.test(word) ? "(?:s|es)?" : "s?");
+  });
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${forms.join("|")})(?![\\p{L}\\p{N}])`, "iu");
 };
 const subject = (...words: string[]) => {
   const re = wordsIn(words);
@@ -296,12 +325,175 @@ export const CATEGORIES: Category[] = [
   { id: "multiple-narrators", label: "Several narrators" },
 ];
 
+/** Squares that follow from where an author is from, where a book is set or what language it was written in. */
+const DERIVED: Record<string, (k: BookCheck, b: BookFacts) => boolean> = {
+  translated: (k, b) => {
+    const read = languageCode(b.language);
+    return read !== null && k.originalLanguage !== null && read !== k.originalLanguage;
+  },
+  "nordic-author": (k) => within(k.authorCountries, REGIONS.nordic),
+  "african-author": (k) => within(k.authorCountries, REGIONS.africa),
+  "latin-american-author": (k) => within(k.authorCountries, REGIONS.latinAmerica),
+  "asian-author": (k) => within(k.authorCountries, REGIONS.asia),
+  "middle-east-author": (k) => within(k.authorCountries, REGIONS.middleEast),
+  "oceania-author": (k) => within(k.authorCountries, REGIONS.oceania),
+  "eastern-europe-author": (k) => within(k.authorCountries, REGIONS.easternEurope),
+  "two-countries": (k) => k.settings.length >= 2,
+  "south-america-setting": (k) => within(k.settings, REGIONS.southAmerica),
+  "africa-setting": (k) => within(k.settings, REGIONS.africa),
+  "asia-setting": (k) => within(k.settings, REGIONS.asia),
+  "scandinavia-setting": (k) => within(k.settings, REGIONS.scandinavia),
+};
+const within = (codes: string[], region: ReadonlySet<string>) => codes.some((c) => region.has(c));
+const TRAIT_IDS = new Set<string>(TRAITS);
+
+// ─── A reader's own squares ──────────────────────────────────────────────────
+
+/** A square a reader wrote is kept on the card whole: its words, and what they mean if that could be worked out. */
+const OWN = "own:";
+export const MAX_SQUARE = 60;
+
+/** `rule` is what it means: null when it was looked at and only the reader can tell, left out when nobody has looked yet. */
+export function ownSquare(label: string, rule?: Rule | null): string {
+  const l = label.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, MAX_SQUARE);
+  return OWN + JSON.stringify(rule === undefined ? { l } : { l, r: rule });
+}
+export const isOwnSquare = (id: string) => id.startsWith(OWN);
+
+type OwnCategory = Category & { own: Rule | null; lookedAt: boolean };
+const ownCache = new Map<string, OwnCategory | null>();
+function readOwn(id: string): OwnCategory | null {
+  const known = ownCache.get(id);
+  if (known !== undefined) return known;
+  let out: OwnCategory | null = null;
+  try {
+    const { l, r } = JSON.parse(id.slice(OWN.length)) as { l?: unknown; r?: unknown };
+    if (typeof l === "string" && l.trim() && l.length <= MAX_SQUARE) out = { id, label: l, own: r ? tidyRule(r) : null, lookedAt: r !== undefined };
+  } catch {
+    // Not one of ours: treated as unknown.
+  }
+  if (ownCache.size > 2000) ownCache.clear();
+  ownCache.set(id, out);
+  return out;
+}
+
+/** Keeps only the parts of a rule that mean something; null when nothing is left to go by. */
+export function tidyRule(raw: unknown): Rule | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const whole = (v: unknown, min: number, max: number) => (typeof v === "number" && Number.isInteger(v) && v >= min && v <= max ? v : undefined);
+  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const rule: Rule = {
+    forms: strings(r.forms).filter((f): f is Form => (FORMS as readonly string[]).includes(f)),
+    authorFrom: countryCodes(r.authorFrom),
+    setIn: countryCodes(r.setIn),
+    writtenIn: [...new Set(strings(r.writtenIn).flatMap((l) => languageCode(l) ?? []))],
+    yearFrom: whole(r.yearFrom, -3000, 2200),
+    yearTo: whole(r.yearTo, -3000, 2200),
+    minPages: whole(r.minPages, 1, 20_000),
+    maxPages: whole(r.maxPages, 1, 20_000),
+    topics: topicWords(r.topics, 30),
+    squares: [...new Set(strings(r.squares))].filter((id) => BY_ID.has(id) && !readerDecides(id)).slice(0, 10),
+  };
+  // Part of it can't be told from a book: without that part the rule would count too much.
+  if (strings(r.squares).length > 0 && rule.squares!.length === 0) return null;
+  const kept = Object.fromEntries(Object.entries(rule).filter(([, v]) => (Array.isArray(v) ? v.length > 0 : v !== undefined))) as Rule;
+  return Object.keys(kept).length > 0 ? kept : null;
+}
+
+/**
+ * Whether a book is what a rule asks for. `unknown` is what to make of a part that can't be checked, because nobody
+ * has looked the book up yet or its details are missing: "no" where only a clear answer will do, "maybe" to go and ask.
+ */
+export function judgeRule(rule: Rule, b: BookFacts, unknown: "no" | "maybe" = "no"): Verdict {
+  const k = b.check?.known ? b.check : null;
+  const parts: Verdict[] = [];
+  const is = (known: boolean, ok: () => boolean) => parts.push(!known ? unknown : ok() ? "yes" : "no");
+  if (rule.yearFrom !== undefined) is(b.year !== null, () => b.year! >= rule.yearFrom!);
+  if (rule.yearTo !== undefined) is(b.year !== null, () => b.year! <= rule.yearTo!);
+  if (rule.minPages !== undefined) is(b.pages !== null, () => b.pages! >= rule.minPages!);
+  if (rule.maxPages !== undefined) is(b.pages !== null, () => b.pages! <= rule.maxPages!);
+  if (rule.forms) is(Boolean(k?.form), () => rule.forms!.includes(k!.form!));
+  if (rule.authorFrom) is(Boolean(k?.authorCountries.length), () => k!.authorCountries.some((c) => rule.authorFrom!.includes(c)));
+  if (rule.setIn) is(k !== null, () => k!.settings.some((c) => rule.setIn!.includes(c)));
+  if (rule.writtenIn) is(Boolean(k?.originalLanguage), () => rule.writtenIn!.includes(k!.originalLanguage!));
+  if (rule.topics) {
+    const re = wordsIn(rule.topics);
+    parts.push(k?.topics.some((t) => re.test(t)) ? "yes" : b.subjects.some((s) => re.test(s)) ? "maybe" : k ? "no" : unknown);
+  }
+  if (rule.squares) {
+    const each = rule.squares.map((id) => judge(id, b));
+    parts.push(each.includes("yes") ? "yes" : each.includes("maybe") ? "maybe" : k ? "no" : unknown);
+  }
+  return parts.length === 0 || parts.includes("no") ? "no" : parts.includes("maybe") ? "maybe" : "yes";
+}
+
+/** Whether a book fits a square. Claude's answer counts where there is one; a catalogue's subjects are the next best thing. */
+export function judge(id: string, b: BookFacts): Verdict {
+  const c = category(id);
+  if (!c) return "no";
+  if (isOwnSquare(id)) {
+    const rule = (c as OwnCategory).own;
+    return rule ? judgeRule(rule, b) : "no";
+  }
+  const byDetails = c.rule?.(b) ?? false;
+  if (b.check?.known) {
+    const derived = DERIVED[id];
+    if (derived) return derived(b.check, b) ? "yes" : byDetails ? "maybe" : "no";
+    if (TRAIT_IDS.has(id)) return b.check.traits.includes(id) ? "yes" : byDetails ? "maybe" : "no";
+  }
+  return byDetails ? (c.hint ? "maybe" : "yes") : "no";
+}
+
+/** A square in the reader's own words that Claude hasn't worked out yet. */
+export const notLookedAt = (id: string) => isOwnSquare(id) && !(category(id) as OwnCategory | undefined)?.lookedAt;
+
+/** Only the reader can say what fits: Readmoth has nothing to go by. */
+export function readerDecides(id: string): boolean {
+  const c = category(id);
+  if (!c) return true;
+  if (isOwnSquare(id)) return !(c as OwnCategory).own;
+  return !c.rule && !DERIVED[id] && !TRAIT_IDS.has(id);
+}
+
+const list = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} or ${items.at(-1)}` : (items[0] ?? ""));
+const some = (items: string[], max = 4) => (items.length > max ? `${items.slice(0, max).join(", ")} and ${items.length - max} more` : list(items));
+const nameOf = (type: "region" | "language") => {
+  const names = new Intl.DisplayNames(["en"], { type });
+  return (code: string) => names.of(code) ?? code;
+};
+const PLURAL: Record<Form, string> = {
+  novel: "novels", novella: "novellas", "short stories": "short stories", poetry: "poetry", play: "plays", "graphic novel": "graphic novels",
+  memoir: "memoirs", biography: "biographies", essays: "essays", "other nonfiction": "other nonfiction",
+};
+const year = (n: number) => (n < 0 ? `${-n} BC` : String(n));
+
+/** What a rule counts, in words: "Novels or novellas, by an author from Japan". */
+export function describeRule(rule: Rule): string {
+  const country = nameOf("region");
+  const parts = [rule.forms ? list(rule.forms.map((f) => PLURAL[f])) : "books"];
+  if (rule.squares) parts.push(rule.squares.map((id) => `“${category(id)?.label}”`).join(" or "));
+  if (rule.authorFrom) parts.push(`by an author from ${some(rule.authorFrom.map(country))}`);
+  if (rule.setIn) parts.push(`set in ${some(rule.setIn.map(country))}`);
+  if (rule.writtenIn) parts.push(`written in ${list(rule.writtenIn.map(nameOf("language")))}`);
+  if (rule.topics) parts.push(`about ${some(rule.topics)}`);
+  const { yearFrom: from, yearTo: to, minPages: min, maxPages: max } = rule;
+  if (from !== undefined && to !== undefined) parts.push(from === to ? `from ${year(from)}` : `from ${year(from)} to ${year(to)}`);
+  else if (from !== undefined) parts.push(`from ${year(from)} or later`);
+  else if (to !== undefined) parts.push(`from ${year(to)} or earlier`);
+  if (min !== undefined && max !== undefined) parts.push(`${min} to ${max} pages`);
+  else if (min !== undefined) parts.push(`${min} pages or more`);
+  else if (max !== undefined) parts.push(`${max} pages or fewer`);
+  const text = parts.join(", ");
+  return text[0]!.toUpperCase() + text.slice(1);
+}
+
 const BY_ID = new Map(CATEGORIES.map((c) => [c.id, c]));
 
 export const FREE = "free";
 
 export function category(id: string): Category | null {
-  return BY_ID.get(id) ?? null;
+  return id.startsWith(OWN) ? readOwn(id) : (BY_ID.get(id) ?? null);
 }
 
 const between = (from: string, to: string) => {
@@ -368,7 +560,8 @@ export function squaresToFill(card: readonly string[]) {
 
 function pickFrom(pool: string[], taken: string[], rng: Rng): string | null {
   const usedGroups = new Set(taken.map((id) => category(id)?.group).filter(Boolean));
-  const options = pool.filter((id) => !taken.includes(id) && !usedGroups.has(category(id)?.group ?? `#${id}`));
+  const usedLabels = new Set(taken.map((id) => category(id)?.label.toLowerCase()));
+  const options = pool.filter((id) => !taken.includes(id) && !usedLabels.has(category(id)?.label.toLowerCase()) && !usedGroups.has(category(id)?.group ?? `#${id}`));
   if (options.length === 0) return null;
   return options[Math.floor(rng() * options.length)]!;
 }
@@ -392,12 +585,25 @@ export function randomCard(themeId: ThemeId, size: CardSize = 5, rng: Rng = Math
   return card;
 }
 
-/** Swaps one square for another from the same theme that isn't on the card yet. */
-export function rerollSquare(card: string[], square: number, themeId: ThemeId, rng: Rng = Math.random): string[] {
-  if (card[square] === undefined || card[square] === FREE) return card;
-  const others = card.filter((_, i) => i !== square);
-  const next = pickFrom(theme(themeId).categories, others, rng) ?? card[square]!;
-  return card.map((id, i) => (i === square ? next : id));
+/** Deals a card that keeps some squares and fills up from a pool, then from everything else. */
+export function dealCard(keep: string[], pool: string[], size: CardSize, rng: Rng = Math.random): string[] {
+  const need = size * size - (freeSquare(size) === null ? 0 : 1);
+  // When not all of them fit, the reader's own squares are the last to go.
+  const kept = keep.filter((id) => id !== FREE);
+  const stay = kept.length > need ? new Set([...kept].sort((a, b) => Number(isOwnSquare(b)) - Number(isOwnSquare(a))).slice(0, need)) : new Set(kept);
+  const squares = kept.filter((id) => stay.has(id));
+  while (squares.length < need) {
+    const id = pickFrom(pool, squares, rng) ?? pickFrom(CATEGORIES.map((c) => c.id), squares, rng);
+    if (!id) throw new Error("Not enough bingo categories");
+    squares.push(id);
+  }
+  const free = freeSquare(size);
+  return free === null ? squares : [...squares.slice(0, free), FREE, ...squares.slice(free)];
+}
+
+/** Another square from a pool, for one the reader doesn't want. Null when the pool has nothing new. */
+export function otherSquare(card: string[], square: number, pool: string[], rng: Rng = Math.random): string | null {
+  return pickFrom(pool.filter((id) => id !== card[square]), card.filter((id, i) => i !== square && id !== FREE), rng);
 }
 
 /** A card is 9, 16 or 25 known, different category ids, with the free space in the middle of odd sizes. */
@@ -407,8 +613,8 @@ export function isValidCard(card: unknown): card is string[] {
   if (!(CARD_SIZES as readonly number[]).includes(size) || size * size !== card.length) return false;
   const free = freeSquare(size);
   return (
-    card.every((id, i) => (i === free ? id === FREE : BY_ID.has(id))) &&
-    new Set(card).size === card.length
+    card.every((id, i) => (i === free ? id === FREE : category(id) !== null)) &&
+    new Set(card.map((id) => category(id)?.label.toLowerCase() ?? id)).size === card.length
   );
 }
 
@@ -434,14 +640,14 @@ export function categoryTheme(id: string): ThemeId | null {
   return THEMES.find((t) => t.id !== "classic" && t.categories.includes(id))?.id ?? null;
 }
 
-/** Squares on the card this book could fill, by rule. Squares without a rule are the reader's call. */
+/** Squares on the card this book could fill, as far as we can tell. The rest are the reader's call. */
 export function fittingSquares(card: string[], facts: BookFacts): number[] {
-  return card.flatMap((id, i) => (category(id)?.rule?.(facts) ? [i] : []));
+  return card.flatMap((id, i) => (judge(id, facts) !== "no" ? [i] : []));
 }
 
 /** Squares this book fills beyond doubt, so it can go on the card without asking. */
 export function certainSquares(card: string[], facts: BookFacts): number[] {
-  return fittingSquares(card, facts).filter((i) => !category(card[i]!)?.hint);
+  return card.flatMap((id, i) => (judge(id, facts) === "yes" ? [i] : []));
 }
 
 export type Fill = { workId: string; squares: number[] };

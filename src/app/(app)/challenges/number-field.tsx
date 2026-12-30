@@ -3,10 +3,9 @@
 import { useState } from "react";
 import { MAX_TARGET } from "@/domain/challenges-titles";
 
-const clamp = (n: number) => Math.max(1, Math.min(MAX_TARGET, Math.round(n)));
-
 /** How many books. What's typed stays as typed, also when it's empty for a moment, and is tidied on leaving the field. */
-export function NumberField({ value, onChange, label = "Number of books" }: { value: number; onChange: (n: number) => void; label?: string }) {
+export function NumberField({ value, onChange, label = "Number of books", max = MAX_TARGET }: { value: number; onChange: (n: number) => void; label?: string; max?: number }) {
+  const clamp = (n: number) => Math.max(1, Math.min(max, Math.round(n)));
   const [draft, setDraft] = useState<string | null>(null);
   const step = (by: number) => {
     setDraft(null);

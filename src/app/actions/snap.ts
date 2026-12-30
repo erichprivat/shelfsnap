@@ -17,7 +17,7 @@ import {
 } from "@/domain/snap";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
-import { catalogueSource, discardUploads, enrichLibraryBooks } from "@/server/services";
+import { catalogueSource, discardUploads, lookUpNewBooks } from "@/server/services";
 import { readSnapPhoto } from "@/server/snaps";
 
 /**
@@ -87,7 +87,7 @@ export async function shelveSnapAction(sessionId: string) {
     revalidatePath("/library");
     revalidatePath("/home");
     revalidatePath("/snap");
-    if (added > 0) after(enrichLibraryBooks);
+    if (added > 0) after(lookUpNewBooks);
     return { added, skipped };
   });
 }

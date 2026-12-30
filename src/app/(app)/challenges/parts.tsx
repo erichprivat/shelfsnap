@@ -2,7 +2,7 @@ import type { ChallengeCard, Progress } from "@/domain/challenges";
 import { daysLeft, expectedByNow } from "@/domain/challenges";
 import { plural } from "@/lib/labels";
 
-export const KIND_LABEL = { books: "Reading goal", bingo: "Book bingo", shelf: "Read your shelf", theme: "Monthly challenge" } as const;
+export const KIND_LABEL = { books: "Reading goal", bingo: "Book bingo", shelf: "Read your shelf", theme: "Monthly challenge", list: "Reading list", custom: "Themed challenge" } as const;
 
 const unitOf = (kind: ChallengeCard["kind"]) => (kind === "bingo" ? "square" : "book");
 const dayMonth = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });

@@ -9,6 +9,8 @@ import { notFound } from "./errors";
 
 export type FinishChallenge =
   | { kind: "counts"; id: string; title: string; progress: Progress; justCompleted: boolean }
+  /** Finished, and only the reader can say whether it's what the challenge asks for. */
+  | { kind: "ask"; id: string; title: string; theme: string; progress: Progress }
   | {
       kind: "bingo";
       id: string;
@@ -67,7 +69,9 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
       // A book counts once, so finishing it again can't be what reached the goal.
       const again = reads.filter((r) => r.finishedAt && r.finishedAt >= card.startsOn && r.finishedAt <= card.endsOn).length > 1;
       out.push({ kind: "counts", id: n.challengeId, title: n.title, progress, justCompleted: progress.goal > 0 && progress.done === progress.goal && !again });
-    } else if (n.finished) {
+    } else if (n.kind === "ask") {
+      out.push({ kind: "ask", id: n.challengeId, title: n.title, theme: n.theme, progress });
+    } else if (n.kind === "bingo" && n.finished) {
       out.push({ kind: "bingo", id: n.challengeId, title: n.title, progress, stampedOn: n.placedOn, square: n.square, auto: n.auto, squares: n.placedOn && !n.auto ? [] : n.squares });
     }
   }

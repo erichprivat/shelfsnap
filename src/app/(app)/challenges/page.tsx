@@ -29,7 +29,7 @@ export default async function ChallengesPage() {
   return (
     <div className="flex flex-col gap-10">
       <PageHead title="Challenges" actions={<LinkButton href="/challenges/new">New challenge</LinkButton>}>
-        Set a reading goal, play book bingo, or read the books you already own. Invite friends with a link.
+        Set a reading goal, play book bingo, or read your way through a list or a theme. Invite friends with a link.
       </PageHead>
 
       {fresh.length > 0 && (
@@ -67,7 +67,7 @@ export default async function ChallengesPage() {
             {toJoin.map((c) => (
               <li key={c.id} className="drawer flex flex-col justify-between gap-5">
                 <div className="flex flex-col gap-2">
-                  {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} size={56} />}
+                  {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} tier={2} size={96} />}
                   <Link href={`/challenges/${c.id}`} className="display text-[1.3rem] hover:underline">
                     {c.title}
                   </Link>
@@ -91,14 +91,14 @@ export default async function ChallengesPage() {
         <div className="drawer">
           {earned.length === 0 ? (
             <p className="flex items-center gap-4 text-[17px]">
-              <BadgeArt id="noir" locked size={56} />
+              <BadgeArt id="noir" locked size={72} />
               Finish your first book of a genre to get its badge.
             </p>
           ) : (
             <ul className="flex flex-wrap gap-x-5 gap-y-4">
               {earned.slice(0, 8).map((b) => (
                 <li key={b.id} className="flex w-24 flex-col items-center gap-1.5 text-center text-sm leading-tight">
-                  <BadgeArt id={b.id} tier={b.tier} size={64} />
+                  <BadgeArt id={b.id} tier={b.tier} size={88} />
                   <span className="font-semibold">{genreOf.get(b.id)}</span>
                   <span className="text-ink-2">Level {b.tier}</span>
                 </li>
@@ -126,7 +126,7 @@ function Tile({ c, today }: { c: ChallengeCard; today: string }) {
     <li>
       <Link href={`/challenges/${c.id}`} className="drawer group flex h-full flex-col gap-4 sm:p-5">
         <span className="flex items-start gap-3">
-          {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} locked={c.progress.done < c.progress.goal} size={44} />}
+          {c.kind === "theme" && c.theme && <BadgeArt id={c.theme} tier={2} locked={c.progress.done < c.progress.goal} size={64} />}
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="display text-[1.4rem] group-hover:underline">{c.title}</span>
             <span className="text-[15px] text-ink-2">

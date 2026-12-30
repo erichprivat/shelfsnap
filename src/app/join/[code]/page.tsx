@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { Card } from "@/components/card";
 import { LinkButton } from "@/components/ui";
 import { db } from "@/db";
-import { challengeByCode, isFull, membersWithProgress } from "@/domain/challenges";
+import { challengeByCode, challengeTitles, isFull, membersWithProgress } from "@/domain/challenges";
 import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
 import { signInPath } from "@/lib/next-path";
@@ -54,10 +54,19 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
     );
   }
 
+  const titles = c.kind === "list" ? await challengeTitles(db, c.id) : [];
   return (
     <Card>
-      <h1 className="display text-[2rem]">Join {c.title}</h1>
-      <p className="mt-3">{joinSummary(c, today)}</p>
+      <h1 className="display text-[2rem]">{c.title}</h1>
+      <p className="mt-3">{joinSummary(c, today, titles.length)}</p>
+      {titles.length > 0 && (
+        <ul className="mt-3 list-disc pl-5">
+          {titles.slice(0, 6).map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+          {titles.length > 6 && <li>and {titles.length - 6} more</li>}
+        </ul>
+      )}
       <p className="mt-3">{whoIsIn(members.map((m) => m.name))}</p>
       <div className="mt-6 flex flex-col items-start gap-3">
         <JoinButton code={code} />

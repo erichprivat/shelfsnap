@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { placeBookAction } from "@/app/actions/challenges";
+import { countForThemeAction, placeBookAction } from "@/app/actions/challenges";
 import { ErrorText } from "@/components/ui";
 import type { BookChallengeNote } from "@/domain/challenges";
 import { useAction } from "@/lib/use-action";
@@ -19,6 +19,18 @@ export function ChallengeNotes({ workId, notes }: { workId: string; notes: BookC
               {n.title}
             </Link>
             {n.kind === "counts" && <span className="text-[15px] text-ink">This read counts.</span>}
+            {n.kind === "wanted" && <span className="text-[15px] text-ink-2">It counts once you finish it.</span>}
+            {n.kind === "ask" && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[15px]">Does it fit “{n.theme}”?</span>
+                <button type="button" disabled={pending} onClick={() => go(() => countForThemeAction(n.challengeId, workId, true))} className="choice bg-paper disabled:opacity-60">
+                  Yes, count it
+                </button>
+                <button type="button" disabled={pending} onClick={() => go(() => countForThemeAction(n.challengeId, workId, false))} className="choice bg-paper disabled:opacity-60">
+                  No
+                </button>
+              </div>
+            )}
             {n.kind === "bingo" && n.placedOn && (
               <span className={`text-[15px] ${n.finished ? "text-ink" : "text-ink-2"}`}>{n.finished ? `On your card: ${n.placedOn}` : `Planned for “${n.placedOn}”. It counts once you finish it.`}</span>
             )}

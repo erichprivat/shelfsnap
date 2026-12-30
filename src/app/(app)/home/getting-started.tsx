@@ -233,7 +233,7 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
 }
 
 function GoalMark({ goal }: { goal: Guide["goals"][number] }) {
-  if (goal.kind === "theme" && goal.theme) return <BadgeArt id={goal.theme} tier={3} size={40} />;
+  if (goal.kind === "theme" && goal.theme) return <BadgeArt id={goal.theme} tier={2} size={56} />;
   return (
     <span aria-hidden className="flex size-10 shrink-0 items-center justify-center border-2 border-ink-2 text-ink-2">
       {goal.kind === "bingo" ? (

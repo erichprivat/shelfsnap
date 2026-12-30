@@ -80,7 +80,7 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           <ul className="flex flex-wrap gap-2">
             {earned.slice(0, 8).map((b) => (
               <li key={b.id}>
-                <BadgeArt id={b.id} tier={b.tier} size={52} />
+                <BadgeArt id={b.id} tier={b.tier} size={68} />
               </li>
             ))}
           </ul>

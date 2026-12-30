@@ -4,6 +4,7 @@ import {
   bingoSquares,
   blocks,
   bookNotes,
+  challengeBooks,
   challengeMembers,
   challenges,
   copies,
@@ -19,6 +20,7 @@ import {
   user,
   works,
 } from "@/db/schema";
+import { category, isOwnSquare } from "./bingo-categories";
 import { placePaths } from "@/lib/places";
 import { notFound } from "./errors";
 import { readerName } from "./profile";
@@ -69,9 +71,12 @@ export async function exportBackup(db: DbLike, userId: string, now = new Date())
   const editionIds = [...new Set([...owned.map((c) => c.editionId), ...reads.flatMap((r) => r.editionId ?? [])])];
   const editionRows = await inChunks(editionIds, (ids) => db.query.editions.findMany({ where: inArray(editions.id, ids) }));
   const editionById = new Map(editionRows.map((e) => [e.id, e]));
+  const toRead = memberships.length
+    ? await db.select().from(challengeBooks).where(inArray(challengeBooks.challengeId, memberships.map((m) => m.challenge.id))).orderBy(asc(challengeBooks.position))
+    : [];
   const listed = myLists.flatMap((l) => l.items.map((i) => i.workId));
   const mine = new Set([...editionRows.map((e) => e.workId), ...[...statuses, ...reads, ...notes, ...tags, ...squares].map((r) => r.workId)]);
-  const workRows = await inChunks([...new Set([...mine, ...listed, ...same.flatMap((s) => [s.workA, s.workB])])], (ids) => db.query.works.findMany({ where: inArray(works.id, ids) }));
+  const workRows = await inChunks([...new Set([...mine, ...listed, ...toRead.map((b) => b.workId), ...same.flatMap((s) => [s.workA, s.workB])])], (ids) => db.query.works.findMany({ where: inArray(works.id, ids) }));
   const workById = new Map(workRows.map((w) => [w.id, w]));
   const people = await inChunks([...new Set([...friendRows.map((f) => (f.requesterId === userId ? f.addresseeId : f.requesterId)), ...blockRows.map((b) => b.blockedId)])], (ids) =>
     db.query.user.findMany({ where: inArray(user.id, ids), columns: { id: true, name: true, handle: true } }),
@@ -95,6 +100,9 @@ export async function exportBackup(db: DbLike, userId: string, now = new Date())
   const notesOf = group(notes, (n) => n.workId);
   const tagsOf = group(tags, (t) => t.workId);
   const squaresOf = group(squares, (s) => s.challengeId);
+  const booksOf = group(toRead, (b) => b.challengeId);
+  // A square the reader wrote themselves is known by its words.
+  const squareName = (id: string | undefined) => (id && isOwnSquare(id) ? (category(id)?.label ?? null) : (id ?? null));
   const statusOf = new Map(statuses.map((s) => [s.workId, s.status]));
 
   return {
@@ -146,8 +154,9 @@ export async function exportBackup(db: DbLike, userId: string, now = new Date())
       endsOn: c.endsOn,
       target: c.target,
       theme: c.theme,
-      card: c.card,
-      squares: (squaresOf.get(c.id) ?? []).map((s) => ({ square: s.square, category: c.card?.[s.square] ?? null, book: book(s.workId) })),
+      card: c.card?.map(squareName) ?? null,
+      books: (booksOf.get(c.id) ?? []).map((b) => book(b.workId)),
+      squares: (squaresOf.get(c.id) ?? []).map((s) => ({ square: s.square, category: squareName(c.card?.[s.square]), book: book(s.workId) })),
       joinedAt: day(joinedAt),
     })),
     friends: friendRows.filter((f) => f.status === "accepted").map((f) => person(f.requesterId === userId ? f.addresseeId : f.requesterId)),
