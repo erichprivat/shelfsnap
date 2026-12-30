@@ -13,7 +13,8 @@ import { useAction } from "@/lib/use-action";
 import { CARD_WIDTH, SQUARE, SQUARE_TEXT } from "./card-style";
 
 type Window = { startsOn: string; endsOn: string; today: string };
-type Held = { workId: string; title: string; fits: number[] };
+/** A book picked up, on its way to a square. `move`: it was on the card already. */
+type Held = { workId: string; title: string; fits: number[]; move?: boolean };
 
 const labelOf = (id: string) => category(id)?.label ?? "";
 
@@ -37,9 +38,9 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
     if (open !== null) focusSquare(open);
     setOpen(null);
   };
-  const place = (square: number, workId: string, readOn?: string) =>
+  const place = (square: number, workId: string, opts: { readOn?: string; move?: boolean } = {}) =>
     go(
-      () => placeBookAction(challengeId, square, workId, readOn),
+      () => placeBookAction(challengeId, square, workId, opts),
       () => {
         setHeld(null);
         setOpen(null);
@@ -99,7 +100,7 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
                       aria-pressed={readOnly ? undefined : open === i}
                       aria-label={`${label}${p ? `: ${p.title}, ${p.counts ? "read" : "planned"}` : ""}${inLine.has(i) ? ", in a complete line" : ""}${fits ? `. ${held!.title} fits here` : ""}`}
                       onKeyDown={(e) => walk(e, i)}
-                      onClick={() => (held ? place(i, held.workId) : setOpen(open === i ? null : i))}
+                      onClick={() => (held ? place(i, held.workId, { move: held.move }) : setOpen(open === i ? null : i))}
                       onDragOver={(e) => {
                         if (!held) return;
                         e.preventDefault();
@@ -109,7 +110,7 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
                       onDrop={(e) => {
                         e.preventDefault();
                         setDropOn(null);
-                        if (held) place(i, held.workId);
+                        if (held) place(i, held.workId, { move: held.move });
                       }}
                       className={`${SQUARE[board.size]} bg-paper text-ink disabled:cursor-default ${readOnly ? "" : "hover:bg-sunk"} ${
                         open === i || dropOn === i ? "outline-4 outline-pin" : fits || (!held && inLine.has(i)) ? "outline-3 outline-ink" : ""
@@ -152,8 +153,12 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
               planned={board.planned}
               window={window}
               pending={pending}
-              onPick={(workId, readOn) => place(open, workId, readOn)}
+              onPick={(workId, readOn) => place(open, workId, { readOn })}
               onClear={() => clear(open)}
+              onMove={(b) => {
+                setHeld({ workId: b.workId, title: b.title, fits: b.fits, move: true });
+                close();
+              }}
               onClose={close}
             />
           ) : (
@@ -241,6 +246,7 @@ function SquarePicker({
   pending,
   onPick,
   onClear,
+  onMove,
   onClose,
 }: {
   square: number;
@@ -253,6 +259,7 @@ function SquarePicker({
   pending: boolean;
   onPick: (workId: string, readOn?: string) => void;
   onClear: () => void;
+  onMove: (book: BingoBoard["placed"][number]) => void;
   onClose: () => void;
 }) {
   // A book not finished during the challenge yet: ask before planning it, since a newcomer has often read it already.
@@ -289,11 +296,17 @@ function SquarePicker({
           {placed ? (
             <div className="flex flex-col items-start gap-2 bg-paper p-3.5">
               <p>
-                <b className="font-semibold">{placed.title}</b> is on this square. {placed.counts ? "You read it, so it counts." : "It counts once you finish it during the challenge."}
+                <b className="font-semibold">{placed.title}</b> is on this square.{" "}
+                {placed.auto ? "You read it and it fits, so Readmoth put it here." : placed.counts ? "You read it, so it counts." : "It counts once you finish it during the challenge."}
               </p>
-              <Button variant="line" size="sm" disabled={pending} onClick={onClear}>
-                Take it off
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="line" size="sm" disabled={pending} onClick={() => onMove(placed)}>
+                  Move it
+                </Button>
+                <Button variant="line" size="sm" disabled={pending} onClick={onClear}>
+                  Take it off
+                </Button>
+              </div>
             </div>
           ) : (
             judged && <p className="text-[15px] text-ink-2">Readmoth can&apos;t tell which books fit here. You decide.</p>
@@ -423,8 +436,9 @@ function Tray({ finished, planned, held, onHold }: { finished: BingoCandidate[];
   return (
     <section className="drawer flex min-w-0 flex-col gap-4 sm:p-5" aria-labelledby="tray-title">
       <h3 id="tray-title" className="display text-[1.4rem]">
-        Put a book on it
+        {held?.move ? "Move a book" : "Put a book on it"}
       </h3>
+      {!held && <p className="text-[15px]">Books you finish go on the card by themselves when it&apos;s clear they fit. You can move them or take them off.</p>}
       <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which books">
         {(["finished", "planned"] as const).map((t) => (
           <button
@@ -443,14 +457,19 @@ function Tray({ finished, planned, held, onHold }: { finished: BingoCandidate[];
       </div>
       <p className="text-[15px]" role="status">
         {held
-          ? `${held.title}: ${held.fits.length ? `fits ${plural(held.fits.length, "square")}, outlined on the card.` : "no square fits by its details, but you decide."} Now press a square.`
+          ? `${held.title}: ${held.fits.length ? `fits ${plural(held.fits.length, "square")}, outlined on the card.` : `no ${held.move ? "other open " : ""}square fits by its details, but you decide.`} Now press a square.`
           : books.length > 0
             ? "Press a square, or pick a book here first."
             : tab === "finished"
               ? "Books you finish during the challenge show up here."
               : "There are no unread books in your library."}
       </p>
-      {books.length > 0 && (
+      {held?.move && (
+        <Button variant="line" size="sm" className="self-start" onClick={() => onHold(null)}>
+          Leave it where it is
+        </Button>
+      )}
+      {books.length > 0 && !held?.move && (
         <ul className="grid max-h-[26rem] grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-2 overflow-y-auto p-1">
           {books.slice(0, 60).map((b) => (
             <li key={b.workId}>

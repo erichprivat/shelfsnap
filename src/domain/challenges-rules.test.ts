@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { challengeMembers, challenges, copies, user } from "@/db/schema";
 import { addBook, book, makeUser, testDb, type TestDb } from "@/test/db";
-import { category, type BookFacts } from "./bingo-categories";
+import { category, type BookFacts, NO_HISTORY } from "./bingo-categories";
 import { upsertBook } from "./catalogue";
 import {
   bookInChallenges,
@@ -223,7 +223,7 @@ describe("reaching a goal", () => {
 
 describe("genre rules", () => {
   const fits = (id: string, ...subjects: string[]) =>
-    category(id)!.rule!({ title: "x", pages: null, year: null, subjects, language: null, ownedSince: null, finishedOn: "2027-01-01" } satisfies BookFacts);
+    category(id)!.rule!({ title: "x", pages: null, year: null, subjects, language: null, ownedSince: null, ...NO_HISTORY, finishedOn: "2027-01-01" } satisfies BookFacts);
 
   it("match whole words, singular or plural", () => {
     expect(fits("at-sea", "Interpersonal relationships")).toBe(false);

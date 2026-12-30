@@ -495,12 +495,31 @@ export const bingoSquares = sqliteTable(
     workId: text("work_id")
       .notNull()
       .references(() => works.id, { onDelete: "cascade" }),
+    // Put there by Readmoth when the book was finished, not chosen by the reader.
+    auto: integer("auto", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.challengeId, t.userId, t.square] }),
     // One book fills one square per card.
     uniqueIndex("bingo_squares_book_idx").on(t.challengeId, t.userId, t.workId),
   ],
+);
+
+/** A finished book the reader took off their card: Readmoth doesn't put it back by itself. */
+export const bingoSkips = sqliteTable(
+  "bingo_skips",
+  {
+    challengeId: text("challenge_id")
+      .notNull()
+      .references(() => challenges.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workId: text("work_id")
+      .notNull()
+      .references(() => works.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.challengeId, t.userId, t.workId] })],
 );
 
 // ─── Import provenance (makes re-imports idempotent) ─────────────────────────

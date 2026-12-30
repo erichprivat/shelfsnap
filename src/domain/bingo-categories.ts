@@ -11,7 +11,36 @@ export type BookFacts = {
   ownedSince: number | null;
   /** When they finished it (ISO date). */
   finishedOn: string;
+  authorCount: number;
+  binding: "hardcover" | "paperback" | "ebook" | "audio" | "unknown";
+  /** They finished it once before this read. */
+  readBefore: boolean;
+  /** They gave up on it once before this read. */
+  gaveUpBefore: boolean;
+  /** Days from starting it to finishing it, if both are known. */
+  daysToRead: number | null;
+  /** A Readmoth friend has lent it to them. */
+  borrowed: boolean;
+  /** They found it in one of their shelf photos. */
+  fromPhoto: boolean;
+  /** Other books by the same author they finished before, and how many of those they rated four stars or more. */
+  byAuthor: { read: number; loved: number };
+  /** Other books they finished before: too few, and "never read this author" would only be a guess. */
+  readSoFar: number;
 };
+
+/** For judging a book by its details alone. */
+export const NO_HISTORY = {
+  authorCount: 1,
+  binding: "unknown",
+  readBefore: false,
+  gaveUpBefore: false,
+  daysToRead: null,
+  borrowed: false,
+  fromPhoto: false,
+  byAuthor: { read: 0, loved: 0 },
+  readSoFar: 0,
+} as const satisfies Partial<BookFacts>;
 
 export type Category = {
   id: string;
@@ -20,6 +49,8 @@ export type Category = {
   group?: string;
   /** Without a rule the reader decides; with one, Readmoth suggests books that fit. */
   rule?: (b: BookFacts) => boolean;
+  /** The rule is only a hint: good enough to suggest a book, not to put it on the card unasked. */
+  hint?: true;
 };
 
 export type ThemeId = "classic" | "time" | "world" | "genre" | "size" | "shelves" | "voices";
@@ -40,17 +71,52 @@ const pagesAtLeast = (n: number) => (b: BookFacts) => b.pages !== null && b.page
 const pagesAtMost = (n: number) => (b: BookFacts) => b.pages !== null && b.pages <= n;
 const titleWords = (b: BookFacts) => b.title.replace(/[^\p{L}\p{N}\s'-]/gu, " ").split(/\s+/).filter(Boolean);
 const titleHas = (re: RegExp) => (b: BookFacts) => re.test(b.title);
+type Lang = "en" | "de" | "no";
+const LANGS: Record<string, Lang> = { eng: "en", en: "en", ger: "de", deu: "de", de: "de", nor: "no", nob: "no", nno: "no", no: "no", nb: "no", nn: "no" };
+/** Words in the title, in the book's own language: "to" is a number in Norwegian, not in "To the Lighthouse". */
+const titleWord = (words: Record<Lang, string>) => {
+  const res = Object.fromEntries(Object.entries(words).map(([l, w]) => [l, new RegExp(`(?<![\\p{L}\\p{N}])(?:${w})(?![\\p{L}\\p{N}])`, "iu")])) as Record<Lang, RegExp>;
+  return (b: BookFacts) => res[b.language === null ? "en" : LANGS[b.language] ?? "en"].test(b.title);
+};
 const finishedYear = (b: BookFacts) => Number(b.finishedOn.slice(0, 4));
 const ownedForYears = (years: number) => (b: BookFacts) =>
   b.ownedSince !== null && Date.parse(`${b.finishedOn}T12:00:00Z`) - b.ownedSince >= years * 365.25 * 86_400_000;
 
-const COLOURS = /\b(red|blue|green|yellow|black|white|gold(en)?|silver|purple|violet|orange|pink|grey|gray|scarlet|crimson|amber|indigo|rot|blau|grün|gelb|schwarz|weiß|weiss|rød|blå|grønn|gul|svart|hvit)\b/i;
-const NUMBERS = /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand|million|first|second|third|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|hundert|tausend|en|to|tre|fire|fem|seks|sju|åtte|ni|ti)\b/i;
-const ANIMALS = /\b(cat|dog|bird|horse|wolf|fox|bear|whale|fish|lion|tiger|owl|crow|raven|moth|butterfly|snake|rabbit|hare|deer|mouse|rat|elephant|monkey|pig|goat|sheep|cow|bee|spider|shark|dragon|katze|hund|vogel|pferd|wolf|fuchs|bär|wal|katt|hest|ulv|rev|bjørn|hval|fugl)s?\b/i;
-const NATURE = /\b(sea|ocean|river|lake|mountain|forest|wood|woods|tree|trees|garden|island|desert|snow|rain|wind|storm|sky|sun|moon|star|stars|meer|see|fluss|berg|berge|wald|baum|garten|insel|schnee|regen|himmel|sonne|mond|hav|elv|fjell|skog|tre|hage|øy|snø|regn|vind|himmel|sol|måne)\b/i;
-const PEOPLE = /\b(mother|father|daughter|son|sister|brother|wife|husband|girl|boy|woman|man|king|queen|prince|princess|child|children|friend|lover|mutter|vater|tochter|sohn|schwester|bruder|frau|mann|mädchen|junge|könig|königin|mor|far|datter|sønn|søster|bror|kone|jente|gutt|konge|dronning)\b/i;
-const PLACE_WORDS = /\b(city|town|street|road|house|home|hotel|station|harbour|harbor|london|paris|new york|berlin|rome|tokyo|oslo|venice|stadt|straße|strasse|haus|by|gate|hus|hjem)\b/i;
-const TIME_WORDS = /\b(day|days|night|nights|morning|evening|summer|winter|spring|autumn|year|years|hour|hours|time|tomorrow|yesterday|tag|nacht|sommer|winter|jahr|zeit|dag|natt|sommer|vinter|år|tid)\b/i;
+const COLOURS = {
+  en: "red|blue|green|yellow|black|white|gold(?:en)?|silver|purple|violet|orange|pink|grey|gray|scarlet|crimson|amber|indigo",
+  de: "(?:rot|blau|grün|gelb|schwarz|weiß|weiss|golden|silbern|grau|violett)(?:e|er|es|en|em)?|rosa|orange|gold|silber",
+  no: "rød(?:e|t)?|blå|grønn(?:e)?|grønt|gul(?:e|t)?|svart(?:e)?|hvit(?:e|t)?|grå|rosa|gull|sølv|lilla",
+};
+const NUMBERS = {
+  en: "\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|hundred|thousand|million|first|second|third",
+  de: "\\d+|eins|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|hundert|tausend|erste[rsn]?|zweite[rsn]?|dritte[rsn]?",
+  no: "\\d+|to|tre|fire|fem|seks|sju|syv|åtte|ni|ti|elleve|tolv|hundre|tusen|første|tredje",
+};
+const ANIMALS = {
+  en: "(?:cat|dog|bird|horse|fox|bear|whale|lion|tiger|owl|crow|raven|moth|snake|rabbit|hare|rat|elephant|monkey|pig|goat|cow|bee|spider|shark|dragon)s?|wolf|wolves|fish(?:es)?|butterfl(?:y|ies)|deer|mouse|mice|sheep",
+  de: "katzen?|hunde?|vögel|vogel|pferde?|wolf|wölfe|fuchs|bären?|wal|löwen?|tiger|eulen?|raben?|schlangen?|hasen?|maus|mäuse|drachen?|spinnen?|bienen?",
+  no: "katt(?:en)?|hund(?:en)?|fugl(?:en|er)?|hest(?:en|er)?|ulv(?:en|er)?|rev(?:en)?|bjørn(?:en)?|hval(?:en)?|løve|ugle|ravn|slange|hare|mus|drage",
+};
+const NATURE = {
+  en: "(?:sea|ocean|river|lake|mountain|forest|wood|tree|garden|island|desert|storm|moon|star|wind)s?|snow|rain|sky|skies|sun",
+  de: "meer|see|fluss|berge?|wald|wälder|baum|bäume|garten|insel|schnee|regen|himmel|sonne|mond|sterne?|wind|sturm",
+  no: "hav(?:et)?|elv(?:a|en)?|fjell(?:et)?|skog(?:en)?|tre(?:et)?|hage(?:n)?|øy(?:a|en)?|snø(?:en)?|regn(?:et)?|vind(?:en)?|himmel(?:en)?|sol(?:a|en)?|måne(?:n)?|storm(?:en)?",
+};
+const FAMILY = {
+  en: "(?:mother|father|daughter|son|sister|brother|husband|uncle|aunt|cousin|grandmother|grandfather)s?|wife|wives",
+  de: "mutter|mütter|vater|väter|tochter|töchter|sohn|söhne|schwestern?|bruder|brüder|ehefrau|onkel|tante",
+  no: "mor|mødre|far|fedre|datter|døtre|sønn(?:er)?|søster|søstre|bror|brødre|kone|onkel|tante",
+};
+const PLACE_WORDS = {
+  en: "city|town|street|road|house|home|hotel|station|harbour|harbor|london|paris|new york|berlin|rome|tokyo|oslo|venice",
+  de: "stadt|straße|strasse|haus|hotel|bahnhof|hafen|london|paris|new york|berlin|rom|wien|tokio|oslo|venedig",
+  no: "by|byen|gate|gata|gaten|hus|huset|hjem|hotell|stasjon|havn|london|paris|new york|berlin|roma|tokyo|oslo|bergen|venezia",
+};
+const TIME_WORDS = {
+  en: "days?|nights?|morning|evening|summer|winter|spring|autumn|years?|hours?|tomorrow|yesterday|midnight",
+  de: "tage?|nacht|nächte|morgen|abend|sommer|winter|frühling|herbst|jahre?|stunden?|gestern|mitternacht",
+  no: "dag(?:en|er)?|natt(?:en)?|morgen|kveld|sommer(?:en)?|vinter(?:en)?|vår|høst(?:en)?|år(?:et)?|time|midnatt",
+};
 
 export const CATEGORIES: Category[] = [
   // Time Traveller
@@ -72,13 +138,13 @@ export const CATEGORIES: Category[] = [
   { id: "century-old", label: "Over 100 years old", group: "era-old2", rule: (b) => b.year !== null && finishedYear(b) - b.year >= 100 },
   { id: "decade-old", label: "Exactly a decade old", group: "era-now2", rule: (b) => b.year !== null && finishedYear(b) - b.year === 10 },
   { id: "set-in-past", label: "Set more than 100 years before it was written" },
-  { id: "set-in-future", label: "Set in the future", rule: subject("future", "dystopia", "dystopian") },
+  { id: "set-in-future", label: "Set in the future", rule: subject("future", "dystopia", "dystopian"), hint: true },
   { id: "historical-fiction", label: "Historical fiction", rule: subject("historical fiction", "historical novel") },
   { id: "classic-unread", label: "A classic you always pretended to have read" },
-  { id: "ancient-world", label: "Set in the ancient world", rule: subject("ancient", "rome", "greece", "egypt") },
-  { id: "war-time", label: "Set during a war", rule: subject("war", "wartime") },
+  { id: "ancient-world", label: "Set in the ancient world", rule: subject("ancient", "rome", "greece", "egypt"), hint: true },
+  { id: "war-time", label: "Set during a war", rule: subject("war", "wartime"), hint: true },
   { id: "year-you-were-10", label: "Published the year you turned ten", group: "era-personal" },
-  { id: "turn-of-century", label: "Set around 1900", rule: subject("19th century", "20th century") },
+  { id: "turn-of-century", label: "Set around 1900", rule: subject("19th century", "20th century"), hint: true },
   { id: "medieval", label: "Set in the Middle Ages", rule: subject("middle ages", "medieval") },
   { id: "parents-era", label: "A book your parents read when they were young" },
 
@@ -98,18 +164,18 @@ export const CATEGORIES: Category[] = [
   { id: "dream-trip", label: "Set somewhere you want to travel" },
   { id: "home-town", label: "Set where you grew up" },
   { id: "cold-place", label: "Set somewhere cold", rule: subject("arctic", "antarctic", "polar", "siberia", "greenland") },
-  { id: "desert-setting", label: "Set in a desert", rule: subject("desert") },
-  { id: "at-sea", label: "Set at sea", rule: subject("sea stories", "seafaring", "voyages", "ships", "whaling") },
-  { id: "travel-writing", label: "Travel writing", rule: subject("travel", "description and travel") },
+  { id: "desert-setting", label: "Set in a desert", rule: subject("desert"), hint: true },
+  { id: "at-sea", label: "Set at sea", rule: subject("sea stories", "seafaring", "voyages", "ships", "whaling"), hint: true },
+  { id: "travel-writing", label: "Travel writing", rule: subject("travel", "description and travel"), hint: true },
   { id: "two-countries", label: "A story across two or more countries" },
-  { id: "south-america-setting", label: "Set in South America", rule: subject("south america", "brazil", "argentina", "chile", "peru", "colombia") },
-  { id: "africa-setting", label: "Set in Africa", rule: subject("africa", "nigeria", "kenya", "south africa", "ghana") },
-  { id: "asia-setting", label: "Set in Asia", rule: subject("japan", "china", "india", "korea", "vietnam", "asia") },
-  { id: "scandinavia-setting", label: "Set in Scandinavia", rule: subject("norway", "sweden", "denmark", "finland", "iceland", "scandinavia") },
+  { id: "south-america-setting", label: "Set in South America", rule: subject("south america", "brazil", "argentina", "chile", "peru", "colombia"), hint: true },
+  { id: "africa-setting", label: "Set in Africa", rule: subject("africa", "nigeria", "kenya", "south africa", "ghana"), hint: true },
+  { id: "asia-setting", label: "Set in Asia", rule: subject("japan", "china", "india", "korea", "vietnam", "asia"), hint: true },
+  { id: "scandinavia-setting", label: "Set in Scandinavia", rule: subject("norway", "sweden", "denmark", "finland", "iceland", "scandinavia"), hint: true },
   { id: "small-town", label: "Set in a small town" },
   { id: "train-journey", label: "A journey by train", rule: subject("railroad", "railway", "train", "railroad travel") },
   { id: "immigrant-story", label: "An immigrant's story", rule: subject("immigrants", "emigration and immigration") },
-  { id: "place-in-title", label: "A place in the title", rule: titleHas(PLACE_WORDS) },
+  { id: "place-in-title", label: "A place in the title", rule: titleWord(PLACE_WORDS), hint: true },
 
   // Genre Hopper
   { id: "poetry", label: "Poetry", group: "poetry", rule: subject("poetry", "poems", "gedichte", "dikt") },
@@ -124,20 +190,20 @@ export const CATEGORIES: Category[] = [
   { id: "short-stories", label: "Short stories", rule: subject("short stories") },
   { id: "biography", label: "Biography", group: "life", rule: subject("biography") },
   { id: "memoir", label: "Memoir", group: "life", rule: subject("memoir", "autobiography") },
-  { id: "history", label: "History", rule: subject("history") },
+  { id: "history", label: "History", rule: subject("history"), hint: true },
   { id: "philosophy", label: "Philosophy", rule: subject("philosophy") },
-  { id: "science", label: "Popular science", rule: (b) => subject("popular works", "physics", "biology", "evolution")(b) || b.subjects.some((s) => /(?<![\p{L}\p{N}])science(?! fiction)(?![\p{L}\p{N}])/iu.test(s)) },
-  { id: "nature-writing", label: "Nature writing", rule: subject("nature", "natural history", "ecology", "wildlife") },
-  { id: "art-book", label: "A book about art", rule: subject("art", "artists", "painting", "painters") },
+  { id: "science", label: "Popular science", rule: (b) => subject("popular works", "physics", "biology", "evolution")(b) || b.subjects.some((s) => /(?<![\p{L}\p{N}])science(?! fiction)(?![\p{L}\p{N}])/iu.test(s)), hint: true },
+  { id: "nature-writing", label: "Nature writing", rule: subject("nature", "natural history", "ecology", "wildlife"), hint: true },
+  { id: "art-book", label: "A book about art", rule: subject("art", "artists", "painting", "painters"), hint: true },
   { id: "music-book", label: "A book about music", rule: subject("music", "musicians") },
   { id: "food-book", label: "A book about food", rule: subject("cooking", "food", "cookery") },
   { id: "play", label: "A play", rule: subject("drama", "plays") },
   { id: "satire", label: "Satire", rule: subject("satire", "humorous", "humor", "humour") },
-  { id: "childrens-classic", label: "A children's classic", rule: subject("children's fiction", "juvenile fiction", "children's stories") },
+  { id: "childrens-classic", label: "A children's classic", rule: subject("children's fiction", "juvenile fiction", "children's stories"), hint: true },
   { id: "young-adult", label: "Young adult", rule: subject("young adult") },
   { id: "true-crime", label: "True crime", rule: subject("true crime") },
-  { id: "self-help", label: "A book that promises to improve you", rule: subject("self-help", "self-actualization", "success") },
-  { id: "business", label: "Work or business", rule: subject("management", "business", "economics", "leadership") },
+  { id: "self-help", label: "A book that promises to improve you", rule: subject("self-help", "self-actualization", "success"), hint: true },
+  { id: "business", label: "Work or business", rule: subject("management", "business", "economics", "leadership"), hint: true },
   { id: "politics", label: "Politics", rule: subject("politics", "political science") },
   { id: "religion-myth", label: "Myths or religion", rule: subject("mythology", "religion", "legends") },
   { id: "genre-never", label: "A genre you never read" },
@@ -150,12 +216,12 @@ export const CATEGORIES: Category[] = [
   { id: "under-100", label: "Under 100 pages", group: "very-short", rule: pagesAtMost(99) },
   { id: "one-word-title", label: "A one-word title", rule: (b) => titleWords(b).length === 1 },
   { id: "long-title", label: "A title of seven words or more", rule: (b) => titleWords(b).length >= 7 },
-  { id: "number-title", label: "A number in the title", rule: titleHas(NUMBERS) },
-  { id: "colour-title", label: "A colour in the title", rule: titleHas(COLOURS) },
-  { id: "animal-title", label: "An animal in the title", rule: titleHas(ANIMALS) },
-  { id: "nature-title", label: "Weather or nature in the title", rule: titleHas(NATURE) },
-  { id: "family-title", label: "A family member in the title", rule: titleHas(PEOPLE) },
-  { id: "time-title", label: "A time of day or year in the title", rule: titleHas(TIME_WORDS) },
+  { id: "number-title", label: "A number in the title", rule: titleWord(NUMBERS) },
+  { id: "colour-title", label: "A colour in the title", rule: titleWord(COLOURS) },
+  { id: "animal-title", label: "An animal in the title", rule: titleWord(ANIMALS) },
+  { id: "nature-title", label: "Weather or nature in the title", rule: titleWord(NATURE) },
+  { id: "family-title", label: "A family member in the title", rule: titleWord(FAMILY) },
+  { id: "time-title", label: "A time of day or year in the title", rule: titleWord(TIME_WORDS) },
   { id: "question-title", label: "A question in the title", rule: titleHas(/\?/) },
   { id: "name-title", label: "A person's name in the title" },
   { id: "series-start", label: "First book in a series" },
@@ -166,10 +232,10 @@ export const CATEGORIES: Category[] = [
   { id: "title-z", label: "A title with a Z, Q or X", rule: titleHas(/[zqx]/i) },
   { id: "two-word-title", label: "A two-word title", rule: (b) => titleWords(b).length === 2 },
   { id: "food-title", label: "Food or drink in the title", rule: titleHas(/\b(bread|wine|tea|coffee|apple|orange|lemon|honey|salt|sugar|milk|cake|soup|feast|dinner|supper|breakfast|brot|wein|kaffee|apfel|brød|vin|kaffe|eple)\b/i) },
-  { id: "big-cover", label: "A hardback" },
-  { id: "audiobook", label: "An audiobook" },
+  { id: "big-cover", label: "A hardback", rule: (b) => b.binding === "hardcover" },
+  { id: "audiobook", label: "An audiobook", rule: (b) => b.binding === "audio" },
   { id: "tiny-font", label: "Tiny print, thin paper" },
-  { id: "doorstop-month", label: "A book that took you a month" },
+  { id: "doorstop-month", label: "A book that took you a month", rule: (b) => b.daysToRead !== null && b.daysToRead >= 28 },
 
   // From My Shelves
   { id: "owned-year", label: "On your shelf for over a year", group: "tbr", rule: ownedForYears(1) },
@@ -177,7 +243,7 @@ export const CATEGORIES: Category[] = [
   { id: "gift", label: "A book you were given" },
   { id: "second-hand", label: "Bought second-hand" },
   { id: "dustiest", label: "The dustiest book on your shelf" },
-  { id: "borrowed", label: "Borrowed from a friend" },
+  { id: "borrowed", label: "Borrowed from a friend", rule: (b) => b.borrowed },
   { id: "library-book", label: "From the library" },
   { id: "inscription", label: "A copy with an inscription" },
   { id: "top-shelf", label: "From the highest shelf" },
@@ -185,8 +251,8 @@ export const CATEGORIES: Category[] = [
   { id: "cover-buy", label: "Bought for the cover" },
   { id: "bookshop-holiday", label: "Bought on holiday" },
   { id: "recommended", label: "A friend's pick" },
-  { id: "reread", label: "A reread" },
-  { id: "abandoned-before", label: "One you gave up on before" },
+  { id: "reread", label: "A reread", rule: (b) => b.readBefore },
+  { id: "abandoned-before", label: "One you gave up on before", rule: (b) => b.gaveUpBefore },
   { id: "shortest-on-shelf", label: "The shortest unread book you own" },
   { id: "random-spine", label: "Close your eyes, pick a spine" },
   { id: "matching-cover", label: "A cover that matches your room" },
@@ -195,7 +261,7 @@ export const CATEGORIES: Category[] = [
   { id: "signed-copy", label: "A signed copy" },
   { id: "spine-colour", label: "The spine colour you have most of" },
   { id: "inherited", label: "A book you inherited" },
-  { id: "from-snap", label: "One Readmoth found on a shelf photo" },
+  { id: "from-snap", label: "One Readmoth found on a shelf photo", rule: (b) => b.fromPhoto },
   { id: "owned-year-3", label: "On your shelf for over three years", group: "tbr-mid", rule: ownedForYears(3) },
   { id: "lent-back", label: "One that came back after lending it out" },
   { id: "bookplate", label: "Your oldest book" },
@@ -205,25 +271,25 @@ export const CATEGORIES: Category[] = [
   { id: "debut", label: "A debut" },
   { id: "woman-before-1900", label: "A woman writing before 1900" },
   { id: "indigenous-author", label: "An Indigenous author" },
-  { id: "lgbtq-author", label: "An LGBTQ+ author or story", rule: subject("lgbt", "lgbtq", "lgbtqia", "gay", "lesbian", "queer", "transgender") },
+  { id: "lgbtq-author", label: "An LGBTQ+ author or story", rule: subject("lgbt", "lgbtq", "lgbtqia", "gay", "lesbian", "queer", "transgender"), hint: true },
   { id: "disabled-author", label: "A disabled author or narrator" },
   { id: "under-30", label: "An author under 30 when it came out" },
   { id: "over-70", label: "An author over 70 when it came out" },
   { id: "initials", label: "An author who shares your initials" },
-  { id: "banned", label: "A book banned somewhere", rule: subject("censorship", "banned") },
-  { id: "prize-winner", label: "A prize winner", rule: subject("award", "prize", "winner") },
-  { id: "two-authors", label: "Written by two or more people" },
-  { id: "new-author", label: "An author you've never read" },
-  { id: "favourite-author", label: "A favourite author" },
+  { id: "banned", label: "A book banned somewhere", rule: subject("censorship", "banned"), hint: true },
+  { id: "prize-winner", label: "A prize winner", rule: subject("award", "prize", "winner"), hint: true },
+  { id: "two-authors", label: "Written by two or more people", rule: (b) => b.authorCount >= 2, hint: true },
+  { id: "new-author", label: "An author you've never read", rule: (b) => b.byAuthor.read === 0 && b.readSoFar >= 20 },
+  { id: "favourite-author", label: "A favourite author", rule: (b) => b.byAuthor.loved >= 3 },
   { id: "dead-author", label: "An author who died before you were born" },
   { id: "small-press", label: "From an independent publisher" },
   { id: "translator-name", label: "One where you noticed the translator" },
-  { id: "letters", label: "Letters or diaries", rule: subject("correspondence", "letters", "diaries") },
+  { id: "letters", label: "Letters or diaries", rule: subject("correspondence", "letters", "diaries"), hint: true },
   { id: "unreliable", label: "An unreliable narrator" },
   { id: "working-class", label: "A working-class story" },
-  { id: "elder-narrator", label: "A narrator over 60", rule: subject("older people", "aging", "old age") },
+  { id: "elder-narrator", label: "A narrator over 60", rule: subject("older people", "aging", "old age"), hint: true },
   { id: "child-narrator", label: "A child narrator" },
-  { id: "neurodivergent", label: "A neurodivergent author or narrator", rule: subject("autism", "adhd", "neurodiversity") },
+  { id: "neurodivergent", label: "A neurodivergent author or narrator", rule: subject("autism", "adhd", "neurodiversity"), hint: true },
   { id: "refugee-story", label: "A refugee's story", rule: subject("refugees") },
   { id: "local-author", label: "An author from your country" },
   { id: "non-binary-author", label: "A non-binary author" },
@@ -371,4 +437,47 @@ export function categoryTheme(id: string): ThemeId | null {
 /** Squares on the card this book could fill, by rule. Squares without a rule are the reader's call. */
 export function fittingSquares(card: string[], facts: BookFacts): number[] {
   return card.flatMap((id, i) => (category(id)?.rule?.(facts) ? [i] : []));
+}
+
+/** Squares this book fills beyond doubt, so it can go on the card without asking. */
+export function certainSquares(card: string[], facts: BookFacts): number[] {
+  return fittingSquares(card, facts).filter((i) => !category(card[i]!)?.hint);
+}
+
+export type Fill = { workId: string; squares: number[] };
+
+/**
+ * Puts books on open squares, as many as will go, earlier ones first. A book that fits several takes the one
+ * that completes a line, else the one the fewest other books could fill (`demand`). Books already on the card stay put.
+ */
+export function assignSquares(size: number, filled: Set<number>, books: Fill[], demand: Map<number, number>): Map<string, number> {
+  const on = new Map<number, Fill>();
+  const linesWith = (i: number) => {
+    const now = new Set([...filled, ...on.keys()]);
+    const before = completedLines(now, size).length;
+    return completedLines(now.add(i), size).length - before;
+  };
+  const place = (b: Fill, tried: Set<number>): boolean => {
+    const best = b.squares
+      .filter((i) => !tried.has(i))
+      .map((i) => ({ i, lines: linesWith(i), demand: demand.get(i) ?? 0 }))
+      .sort((x, y) => y.lines - x.lines || x.demand - y.demand || x.i - y.i)
+      .map((x) => x.i);
+    const free = best.find((i) => !on.has(i));
+    if (free !== undefined) {
+      on.set(free, b);
+      return true;
+    }
+    for (const i of best) {
+      // Another of these books is on it: see if that one can go elsewhere.
+      tried.add(i);
+      if (place(on.get(i)!, tried)) {
+        on.set(i, b);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (const b of books) place(b, new Set());
+  return new Map([...on].map(([i, b]) => [b.workId, i]));
 }

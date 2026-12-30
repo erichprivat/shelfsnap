@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { challengeMembers } from "@/db/schema";
 import { cardSize, squaresToFill } from "@/domain/bingo-categories";
 import { BADGE_BY_ID } from "@/domain/badges";
-import { bingoBoard, INVITE_SEATS, membersWithProgress, themeBoard, visibleChallenge } from "@/domain/challenges";
+import { bingoBoard, fillCard, INVITE_SEATS, membersWithProgress, themeBoard, visibleChallenge } from "@/domain/challenges";
 import { BadgeArt } from "@/components/badge-art";
 import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
@@ -37,6 +37,8 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
   });
   const today = todayUtc();
   const badge = c.kind === "theme" && c.theme ? BADGE_BY_ID.get(c.theme) : undefined;
+  // A book whose details arrived after it was finished gets its square now.
+  if (member) await fillCard(db, user.id, c, today);
   const [members, inIt, board, theme] = await Promise.all([
     membersWithProgress(db, c, user.id),
     // Everyone, also readers hidden by a block: they still take up a place.

@@ -12,6 +12,7 @@ import {
   countForTheme,
   createChallenge,
   deleteChallenge,
+  fillCards,
   joinByCode,
   joinFeatured,
   leaveChallenge,
@@ -78,14 +79,16 @@ export async function deleteChallengeAction(id: string) {
   redirect("/challenges");
 }
 
-/** Puts a book on a square; with readOn, also records that it was finished that day so it counts. */
-export async function placeBookAction(challengeId: string, square: number, workId: string, readOn?: string | null) {
+/** Puts a book on a square, or moves it there; with readOn, also records that it was finished that day so it counts. */
+export async function placeBookAction(challengeId: string, square: number, workId: string, opts: { readOn?: string | null; move?: boolean } = {}) {
   const user = await requireUser();
   return run(async () => {
-    await placeBook(db, user.id, challengeId, square, workId, { readOn });
+    await placeBook(db, user.id, challengeId, square, workId, { readOn: opts.readOn, move: Boolean(opts.move) });
+    // A read logged this way can fill the reader's other cards too.
+    if (opts.readOn) await fillCards(db, user.id);
     touched(challengeId);
     revalidatePath(`/book/${workId}`);
-    if (readOn) revalidatePath("/library");
+    if (opts.readOn) revalidatePath("/library");
   });
 }
 

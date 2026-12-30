@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { setStatusAction, updateReadAction } from "@/app/actions/books";
-import { placeBookAction } from "@/app/actions/challenges";
+import { clearSquareAction, placeBookAction } from "@/app/actions/challenges";
 import type { FinishChallenge, FinishSummary } from "@/domain/finish";
 import { BadgeArt } from "@/components/badge-art";
 import { Cover } from "@/components/cover";
@@ -236,11 +236,18 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
 }
 
 function ChallengeLine({ workId, c, onOpen }: { workId: string; c: FinishChallenge; onOpen: (e: React.MouseEvent) => void }) {
-  const [placed, setPlaced] = useState<string | null>(null);
+  const bingo = c.kind === "bingo" ? c : null;
+  // Where it is on the card now: it can move or come off without leaving the sheet.
+  const [on, setOn] = useState(bingo?.stampedOn && bingo.square !== null ? { square: bingo.square, label: bingo.stampedOn } : null);
+  const [changing, setChanging] = useState(false);
   const { pending, error, go } = useAction();
   const href = `/challenges/${c.id}`;
-  const on = c.kind === "bingo" ? (c.stampedOn ?? placed) : null;
-  const done = c.progress.done + (placed ? 1 : 0);
+  const done = c.progress.done + (bingo ? Number(on !== null) - Number(bingo.stampedOn !== null) : 0);
+  const others = [...(bingo?.auto && bingo.square !== null ? [{ square: bingo.square, label: bingo.stampedOn! }] : []), ...(bingo?.squares ?? [])].filter((q) => q.square !== on?.square);
+  const settle = (next: typeof on) => () => {
+    setOn(next);
+    setChanging(false);
+  };
   return (
     <li className="flex flex-col gap-1.5">
       <Link href={href} onClick={onOpen} className="self-start text-[17px] font-semibold underline-offset-4 hover:underline">
@@ -248,34 +255,55 @@ function ChallengeLine({ workId, c, onOpen }: { workId: string; c: FinishChallen
       </Link>
       <ProgressBar done={done} goal={c.progress.goal} label={c.title} />
       <span className="data">
-        {done} of {plural(c.progress.goal, c.kind === "bingo" ? "square" : "book")}
+        {done} of {plural(c.progress.goal, bingo ? "square" : "book")}
       </span>
       {c.kind === "counts" && c.justCompleted && <span className="font-semibold">Goal reached.</span>}
-      {c.kind === "bingo" &&
-        (on ? (
-          <span className="text-[15px]">On your card: {on}</span>
-        ) : c.squares.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            <span className="text-[15px]">{c.squares.length === 1 ? "It fits this square:" : "It fits these squares. Pick one:"}</span>
-            <div className="flex flex-wrap gap-1.5">
-              {c.squares.slice(0, 4).map((q) => (
-                <button
-                  key={q.square}
-                  type="button"
-                  disabled={pending}
-                  onClick={() => go(() => placeBookAction(c.id, q.square, workId), () => setPlaced(q.label))}
-                  className="choice h-auto bg-paper text-left whitespace-normal disabled:opacity-60"
-                >
-                  {q.label}
-                </button>
-              ))}
-            </div>
+      {bingo && on && (
+        <div className="flex flex-wrap items-center gap-x-4">
+          <span className="text-[15px]" role="status">
+            It fills <b className="font-semibold">{on.label}</b>
+          </span>
+          {!changing && (
+            <button type="button" className="link min-h-11 text-[15px]" onClick={() => setChanging(true)}>
+              Change
+            </button>
+          )}
+        </div>
+      )}
+      {bingo && (!on || changing) && (
+        <div className="flex flex-col gap-2">
+          {others.length > 0 && (
+            <>
+              <span className="text-[15px]">{on ? "It also fits:" : others.length === 1 ? "It fits this square:" : "It fits these squares. Pick one:"}</span>
+              <div className="flex flex-wrap gap-1.5">
+                {others.slice(0, 4).map((q) => (
+                  <button
+                    key={q.square}
+                    type="button"
+                    disabled={pending}
+                    onClick={() => go(() => placeBookAction(c.id, q.square, workId, { move: true }), settle(q))}
+                    className="choice h-auto bg-paper text-left whitespace-normal disabled:opacity-60"
+                  >
+                    {q.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          <div className="flex flex-wrap gap-x-5">
+            {on && (
+              <button type="button" disabled={pending} className="link min-h-11 text-[15px]" onClick={() => go(() => clearSquareAction(c.id, on.square), settle(null))}>
+                Take it off the card
+              </button>
+            )}
+            {(on || others.length === 0) && (
+              <Link href={href} onClick={onOpen} className="link flex min-h-11 items-center text-[15px]">
+                {on ? "Open the card" : "Choose a square for it"}
+              </Link>
+            )}
           </div>
-        ) : (
-          <Link href={href} onClick={onOpen} className="link flex min-h-11 items-center self-start text-[15px]">
-            Choose a square for it
-          </Link>
-        ))}
+        </div>
+      )}
       <ErrorText>{error}</ErrorText>
     </li>
   );
