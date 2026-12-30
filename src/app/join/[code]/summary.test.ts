@@ -23,6 +23,6 @@ it("whoIsIn names a few and counts the rest", () => {
   expect(whoIsIn(["Ada"])).toBe("Ada is in.");
   expect(whoIsIn(["Ada", "Bo"])).toBe("Ada and Bo are in.");
   expect(whoIsIn(["Ada", "Bo", "Cy", "Di", "Ed"])).toBe("Ada, Bo, Cy and 2 more are in.");
-  expect(whoIsIn(["Reader"])).toBe("1 reader is in.");
-  expect(whoIsIn(["Ada", "Reader"])).toBe("Ada and 1 more are in.");
+  expect(whoIsIn(["A reader"])).toBe("1 reader is in.");
+  expect(whoIsIn(["Ada", "A reader"])).toBe("Ada and 1 more are in.");
 });

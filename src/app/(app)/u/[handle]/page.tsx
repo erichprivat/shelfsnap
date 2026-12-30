@@ -15,7 +15,11 @@ import { mothCaption } from "@/domain/moths";
 import { LinkButton, Section } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 
-export const metadata: Metadata = { title: "Reader" };
+export async function generateMetadata({ params }: PageProps<"/u/[handle]">): Promise<Metadata> {
+  const session = await requireUser();
+  const found = await profileByHandle(db, (await params).handle, session.id).catch(() => null);
+  return { title: found?.name ?? "Reader" };
+}
 
 const since = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 

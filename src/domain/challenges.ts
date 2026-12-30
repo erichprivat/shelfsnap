@@ -433,7 +433,7 @@ export async function membersWithProgress(db: DbLike, c: Challenge, viewer?: str
       const name = shortName(r);
       return {
         userId: r.userId,
-        name: name === "A reader" ? "Reader" : name,
+        name,
         handle: r.handle,
         moth: moths.get(r.userId) ?? BLANK_MOTH,
         progress: progress.get(r.userId)!,

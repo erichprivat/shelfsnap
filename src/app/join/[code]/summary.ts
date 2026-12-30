@@ -24,7 +24,7 @@ export function joinSummary(c: Pick<Challenge, "kind" | "target" | "card" | "sta
 /** "Ada, Bo and 2 more are in." Readers who haven't added a name are only counted. */
 export function whoIsIn(names: string[]) {
   if (names.length === 0) return "Nobody has joined yet.";
-  const known = names.filter((n) => n !== "Reader" && n !== "A reader");
+  const known = names.filter((n) => n !== "A reader");
   if (known.length === 0) return `${plural(names.length, "reader")} ${names.length === 1 ? "is" : "are"} in.`;
   if (names.length === 1) return `${known[0]} is in.`;
   const shown = known.length === names.length && names.length <= 4 ? known : known.slice(0, 3);

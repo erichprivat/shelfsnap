@@ -3,7 +3,7 @@ import type { Genre } from "@/lib/genre";
 import { Spine } from "./spine";
 
 const BOOKS: [title: string, author: string, pages: number, genre: Genre, status: ReadingStatus][] = [
-  ["Middlemarch", "George Eliot", 880, "lit", "read"],
+  ["Middlemarch", "George Eliot", 880, "cla", "read"],
   ["Sult", "Knut Hamsun", 230, "lit", "read"],
   ["Piranesi", "Susanna Clarke", 272, "fan", "reading"],
   ["The Left Hand of Darkness", "Ursula K. Le Guin", 304, "sci", "read"],

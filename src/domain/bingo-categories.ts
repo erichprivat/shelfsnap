@@ -184,7 +184,7 @@ export const CATEGORIES: Category[] = [
   { id: "bottom-shelf", label: "From the lowest shelf" },
   { id: "cover-buy", label: "Bought for the cover" },
   { id: "bookshop-holiday", label: "Bought on holiday" },
-  { id: "recommended", label: "Recommended by a friend" },
+  { id: "recommended", label: "A friend's pick" },
   { id: "reread", label: "A reread" },
   { id: "abandoned-before", label: "One you gave up on before" },
   { id: "shortest-on-shelf", label: "The shortest unread book you own" },

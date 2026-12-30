@@ -11,7 +11,11 @@ import { genreOf } from "@/lib/genre";
 import { requireUser } from "@/server/auth";
 import { FriendView, ListEditor } from "./list-editor";
 
-export const metadata: Metadata = { title: "List" };
+export async function generateMetadata({ params }: PageProps<"/lists/[id]">): Promise<Metadata> {
+  const user = await requireUser();
+  const found = await visibleList(db, user.id, (await params).id).catch(() => null);
+  return { title: found?.list.name ?? "List" };
+}
 
 export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   const user = await requireUser();

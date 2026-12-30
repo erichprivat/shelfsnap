@@ -104,7 +104,7 @@ export default function PrivacyPage() {
             <strong>Take it with you.</strong> Under You, Export gives you your library as a CSV that Goodreads, The StoryGraph and Hardcover can read, and a full backup with everything else.
           </p>
           <p>
-            <strong>Delete it.</strong> Under You, Delete account removes your library, profile, friendships, any photos still waiting and your sign-in details immediately. Copies in backups disappear within five days. Challenges you started with others carry on without you. Two things stay, tied to nobody: book records (titles, authors, covers), and your handle, so nobody else can take it.
+            <strong>Delete it.</strong> Under You, Delete account removes your library, profile, friendships, any photos still waiting and your sign-in details immediately. Copies in backups disappear within five days. Challenges you started with others carry on without you. Books you typed in yourself go too, unless another reader has them. Two things stay, tied to nobody: catalogue entries for published books, and your handle, so nobody else can take it.
           </p>
           <p>
             Questions about your data? Use{" "}

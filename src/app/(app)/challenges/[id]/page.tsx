@@ -20,7 +20,11 @@ import { ChangeGoal, InviteLink, LeaveOrDelete } from "./controls";
 import { Members, Race } from "./race";
 import { ThemeBooks } from "./theme-books";
 
-export const metadata: Metadata = { title: "Challenge" };
+export async function generateMetadata({ params }: PageProps<"/challenges/[id]">): Promise<Metadata> {
+  const user = await requireUser();
+  const found = await visibleChallenge(db, user.id, (await params).id).catch(() => null);
+  return { title: found?.challenge.title ?? "Challenge" };
+}
 
 const day = (d: string, year = true) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC", ...(year ? { year: "numeric" } : {}) });
 
