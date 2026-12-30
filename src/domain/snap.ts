@@ -203,6 +203,8 @@ async function candidatesFor(
   // catalogue writes stay sequential so dedupe can't race.
   const gathered = await mapLimit(spines, 2, async (spine) => {
     if (tokens(spine.title ?? spine.text).length === 0) return { local: [], remote: [] };
+    // A letter or two off a half-hidden spine would "match" whatever book is called that.
+    if (!spine.title && spine.text.trim().length < 3) return { local: [], remote: [] };
     const local = await localCandidates(db, userId, spine);
     if (unreachable || local.some((c) => c.score >= CONFIDENT)) return { local, remote: [] };
     try {

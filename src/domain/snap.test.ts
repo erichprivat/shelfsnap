@@ -127,6 +127,11 @@ describe("processSnap", () => {
     expect(session.catalogueError).toBe(true);
   });
 
+  it("doesn't match a scrap of two letters to a book called that, but still finds a two-letter title", async () => {
+    const { rows } = await snap([spine("SS"), spine("KING IT", "It", "Stephen King")], [], null, { fieldsOnly: [book("SS", "Someone Else"), book("It", "Stephen King")] });
+    expect(rows.map((r) => r.state)).toEqual(["unmatched", "matched"]);
+  });
+
   it("records reader failures on the session with a friendly message", async () => {
     const { session } = await snap(new SpineReaderError("Try a closer shot."));
     expect(session).toMatchObject({ status: "failed", error: "Try a closer shot." });
