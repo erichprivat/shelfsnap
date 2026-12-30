@@ -1,7 +1,7 @@
 import type { BookRecord, Binding, CatalogueSource, EditionRecord } from "@/domain/catalogue";
 import { parseIsbn, type Isbn13 } from "@/domain/isbn";
 import { stripInlineMarkdown } from "@/lib/plain-text";
-import { jsonClient, type Sleep } from "./http";
+import { HttpError, jsonClient, type Sleep } from "./http";
 
 const BASE = "https://openlibrary.org";
 // The editions.* fields make Open Library return the edition that best matches the query.
@@ -179,13 +179,22 @@ export class OpenLibrarySource implements CatalogueSource {
 
   private async searchDocs(params: Record<string, string>, limit: number): Promise<BookRecord[]> {
     const query = new URLSearchParams({ ...params, limit: String(limit), fields: SEARCH_FIELDS });
-    const body = await this.get<{ docs?: SearchDoc[] }>(`/search.json?${query}`);
+    let body: { docs?: SearchDoc[] } | null;
+    try {
+      body = await this.get<{ docs?: SearchDoc[] }>(`/search.json?${query}`);
+    } catch (e) {
+      // A query it won't take has no results; it doesn't mean the catalogue is down.
+      if (e instanceof HttpError && e.status === 422) return [];
+      throw e;
+    }
     return (body?.docs ?? []).map(fromDoc).filter((r): r is BookRecord => r !== null);
   }
 
   async search(query: string, limit: number): Promise<BookRecord[]> {
     const q = query.trim();
-    return q ? this.searchDocs({ q }, limit) : [];
+    if (!q) return [];
+    // Free text needs three characters; the title field takes less ("It", "Q").
+    return this.searchDocs(q.length < 3 ? { title: q } : { q }, limit);
   }
 
   async searchByTitle(title: string, author: string | null, limit: number): Promise<BookRecord[]> {

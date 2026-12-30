@@ -18,7 +18,7 @@ const crime = (title: string) => upsertBook(db, book(title, "Bo Ferren", undefin
 const read = (workId: string, date: string) => setStatus(db, me, workId, "read", { date, now });
 
 describe("badges", () => {
-  it("pairs every genre with an art movement, and every month with a badge", () => {
+  it("has one badge per genre, and a badge for every month", () => {
     expect(new Set(BADGES.map((b) => b.id)).size).toBe(BADGES.length);
     for (const m of Object.values(MONTHLY)) expect(BADGES.map((b) => b.id)).toContain(m.badge);
   });

@@ -1,12 +1,15 @@
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { copies, editions, listItems, lists, readingStatus, readThroughs, works, type ReadingStatus } from "@/db/schema";
+import { listItems, lists, readingStatus, readThroughs, works, type ReadingStatus } from "@/db/schema";
 import { requireDate, todayUtc } from "./dates";
 import { conflict, invalid, notFound } from "./errors";
+import { ownedThroughLinks } from "./library-links";
 import { needsRebalance, positionBetween } from "./ordering";
 
 const MAX_NAME = 80;
 const MAX_DESCRIPTION = 1000;
+const MAX_ITEM_NOTE = 1000;
+export const MAX_LISTS = 200;
 export const MAX_LIST_ITEMS = 1000;
 
 type List = typeof lists.$inferSelect;
@@ -31,11 +34,12 @@ export async function getOwnedList(db: DbLike, userId: string, id: string): Prom
 }
 
 export async function createList(db: DbLike, userId: string, input: { name: string; description?: string | null }) {
-  const [row] = await db
-    .insert(lists)
-    .values({ userId, name: validName(input.name), description: validDescription(input.description) })
-    .returning();
-  return row!;
+  const values = { userId, name: validName(input.name), description: validDescription(input.description) };
+  return db.transaction(async (tx) => {
+    if ((await tx.$count(lists, eq(lists.userId, userId))) >= MAX_LISTS) throw invalid(`You can keep up to ${MAX_LISTS} lists`);
+    const [row] = await tx.insert(lists).values(values).returning();
+    return row!;
+  });
 }
 
 export async function updateList(
@@ -57,26 +61,25 @@ export async function deleteList(db: DbLike, userId: string, id: string) {
   await db.delete(lists).where(eq(lists.id, id));
 }
 
-export async function addToList(db: DbLike, userId: string, listId: string, workId: string, note?: string | null) {
-  await getOwnedList(db, userId, listId);
-  const work = await db.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
-  if (!work) throw notFound("Book");
-  const existing = await db.query.listItems.findFirst({
-    where: and(eq(listItems.listId, listId), eq(listItems.workId, workId)),
+/** Adds a book at the end of a list, or at its top. */
+export async function addToList(db: DbLike, userId: string, listId: string, workId: string, note?: string | null, at: "top" | "end" = "end") {
+  const text = note?.trim() || null;
+  if (text && text.length > MAX_ITEM_NOTE) throw invalid(`Keep the note under ${MAX_ITEM_NOTE} characters`);
+  await db.transaction(async (tx) => {
+    await getOwnedList(tx, userId, listId);
+    const work = await tx.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
+    if (!work) throw notFound("Book");
+    const existing = await tx.query.listItems.findFirst({ where: and(eq(listItems.listId, listId), eq(listItems.workId, workId)) });
+    if (existing) throw conflict("That book is already on this list");
+    const [stats] = await tx
+      .select({ n: sql<number>`count(*)`, min: sql<number | null>`min(${listItems.position})`, max: sql<number | null>`max(${listItems.position})` })
+      .from(listItems)
+      .where(eq(listItems.listId, listId));
+    if (Number(stats?.n ?? 0) >= MAX_LIST_ITEMS) throw invalid(`Lists hold up to ${MAX_LIST_ITEMS} books`);
+    const position = at === "top" ? positionBetween(null, stats?.min ?? null) : positionBetween(stats?.max ?? null, null);
+    await tx.insert(listItems).values({ listId, workId, position, note: text });
+    await tx.update(lists).set({ updatedAt: new Date() }).where(eq(lists.id, listId));
   });
-  if (existing) throw conflict("That book is already on this list");
-  const [stats] = await db
-    .select({ n: sql<number>`count(*)`, maxPos: sql<number | null>`max(${listItems.position})` })
-    .from(listItems)
-    .where(eq(listItems.listId, listId));
-  if (Number(stats?.n ?? 0) >= MAX_LIST_ITEMS) throw invalid(`Lists hold up to ${MAX_LIST_ITEMS} books`);
-  await db.insert(listItems).values({
-    listId,
-    workId,
-    position: positionBetween(stats?.maxPos ?? null, null),
-    note: note?.trim() || null,
-  });
-  await db.update(lists).set({ updatedAt: new Date() }).where(eq(lists.id, listId));
 }
 
 export async function removeFromList(db: DbLike, userId: string, listId: string, workId: string) {
@@ -84,9 +87,23 @@ export async function removeFromList(db: DbLike, userId: string, listId: string,
   await db.delete(listItems).where(and(eq(listItems.listId, listId), eq(listItems.workId, workId)));
 }
 
+/** Moves a book to just after another one, or to the top (null). */
 export async function moveInList(db: DbLike, userId: string, listId: string, workId: string, afterWorkId: string | null) {
   await getOwnedList(db, userId, listId);
   if (afterWorkId === workId) return;
+  await db.transaction((tx) => move(tx, listId, workId, afterWorkId));
+}
+
+/** Moves a book to the end, wherever that is by now. */
+export async function moveToEnd(db: DbLike, userId: string, listId: string, workId: string) {
+  await getOwnedList(db, userId, listId);
+  await db.transaction(async (tx) => {
+    const last = await tx.query.listItems.findFirst({ where: eq(listItems.listId, listId), orderBy: [desc(listItems.position)] });
+    if (last && last.workId !== workId) await move(tx, listId, workId, last.workId);
+  });
+}
+
+async function move(db: DbLike, listId: string, workId: string, afterWorkId: string | null): Promise<void> {
   const item = await db.query.listItems.findFirst({ where: and(eq(listItems.listId, listId), eq(listItems.workId, workId)) });
   if (!item) throw notFound("List item");
   let before: number | null = null;
@@ -108,7 +125,7 @@ export async function moveInList(db: DbLike, userId: string, listId: string, wor
     for (const [i, it] of all.entries()) {
       await db.update(listItems).set({ position: i + 1 }).where(and(eq(listItems.listId, listId), eq(listItems.workId, it.workId)));
     }
-    return moveInList(db, userId, listId, workId, afterWorkId);
+    return move(db, listId, workId, afterWorkId);
   }
   await db
     .update(listItems)
@@ -182,15 +199,11 @@ export async function listBooks(db: DbLike, userId: string, workIds: string[]): 
       .selectDistinct({ workId: readThroughs.workId })
       .from(readThroughs)
       .where(and(eq(readThroughs.userId, userId), eq(readThroughs.outcome, "finished"), inArray(readThroughs.workId, workIds))),
-    db
-      .selectDistinct({ workId: editions.workId })
-      .from(copies)
-      .innerJoin(editions, eq(copies.editionId, editions.id))
-      .where(and(eq(copies.userId, userId), inArray(editions.workId, workIds))),
+    ownedThroughLinks(db, userId, workIds),
   ]);
   for (const s of statuses) out.get(s.workId)!.status = s.status;
   for (const f of finished) out.get(f.workId)!.read = true;
-  for (const o of owned) out.get(o.workId)!.owned = true;
+  for (const id of owned) out.get(id)!.owned = true;
   for (const b of out.values()) if (b.status === "read") b.read = true;
   return out;
 }
@@ -216,8 +229,10 @@ export type ListGoal = {
   dueOn: string | null;
   /** Days left including today; null without a deadline. */
   daysLeft: number | null;
-  /** Roughly how often a book needs finishing to make it, in days. */
+  /** Roughly how often a book needs finishing to make it, in days. Null when it takes more than one a day. */
   everyDays: number | null;
+  /** Books a day it takes, when there are more books left than days. */
+  perDay: number | null;
   status: "done" | "open" | "overdue";
 };
 
@@ -248,6 +263,8 @@ export function listGoal(list: Pick<List, "hasGoal" | "goalTarget" | "dueOn">, p
   const left = target - done;
   const daysLeft = list.dueOn ? Math.round((dayMs(list.dueOn) - dayMs(today)) / 86_400_000) + 1 : null;
   const status = left === 0 ? "done" : daysLeft !== null && daysLeft <= 0 ? "overdue" : "open";
-  const everyDays = status === "open" && daysLeft !== null && left > 0 ? Math.max(1, Math.floor(daysLeft / left)) : null;
-  return { target, done, left, dueOn: list.dueOn, daysLeft, everyDays, status };
+  const paced = status === "open" && daysLeft !== null;
+  const everyDays = paced && left <= daysLeft ? Math.floor(daysLeft / left) : null;
+  const perDay = paced && left > daysLeft ? Math.ceil(left / daysLeft) : null;
+  return { target, done, left, dueOn: list.dueOn, daysLeft, everyDays, perDay, status };
 }

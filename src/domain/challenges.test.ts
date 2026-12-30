@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { bingoSquares, challenges, copies } from "@/db/schema";
+import { bingoSquares, challenges, copies, user } from "@/db/schema";
 import { addBook, book, makeUser, testDb, type TestDb } from "@/test/db";
 import { randomCard, seededRng } from "./bingo-categories";
 import { upsertBook } from "./catalogue";
@@ -77,6 +77,7 @@ describe("books per year", () => {
 
 describe("read the shelf", () => {
   it("counts only books owned before the challenge started", async () => {
+    await db.update(user).set({ createdAt: new Date("2026-01-01") }).where(eq(user.id, me));
     await createChallenge(db, me, { kind: "shelf", title: "Shelf", target: 12, ...year });
     const before = await addBook(db, "Mothwing", "Ada Quill");
     const after = await addBook(db, "Lantern Harbour", "Bo Ferren");

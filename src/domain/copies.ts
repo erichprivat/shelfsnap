@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { copies, editions, user, type CopyFormat } from "@/db/schema";
+import { copies, copyFormats, editions, user, type CopyFormat } from "@/db/schema";
 import { areFriends } from "./friends";
 import { readerName } from "./profile";
 import { conflict, invalid, notFound } from "./errors";
@@ -57,13 +57,33 @@ export type AddCopyInput = {
   allowDuplicate?: boolean;
 };
 
+export const MAX_COPY_NOTES = 2000;
+const CONDITIONS = copies.condition.enumValues;
+
+function validCopyNotes(raw: string | null | undefined) {
+  const notes = raw?.trim() || null;
+  if (notes && notes.length > MAX_COPY_NOTES) throw invalid(`Keep the note under ${MAX_COPY_NOTES.toLocaleString("en")} characters`);
+  return notes;
+}
+
+function validCondition(raw: Copy["condition"] | undefined) {
+  if (raw && !CONDITIONS.includes(raw)) throw invalid("Pick one of the listed conditions");
+  return raw ?? null;
+}
+
 export async function addCopy(db: DbLike, userId: string, input: AddCopyInput): Promise<Copy> {
+  // Checked and added in one step, so a double tap adds one copy.
+  return db.transaction((tx) => insertCopy(tx, userId, input));
+}
+
+async function insertCopy(db: DbLike, userId: string, input: AddCopyInput): Promise<Copy> {
   const edition = await db.query.editions.findFirst({ where: eq(editions.id, input.editionId) });
   if (!edition) throw notFound("Edition");
   const locationId = input.locationId ?? null;
   if (locationId) await getOwnedLocation(db, userId, locationId);
 
   const format = input.format ?? formatForBinding(edition.binding);
+  if (!copyFormats.includes(format)) throw invalid("Pick print, ebook or audiobook");
   if (format !== "physical" && locationId) throw invalid("Only physical books go on a shelf");
 
   if (!input.allowDuplicate) {
@@ -86,8 +106,8 @@ export async function addCopy(db: DbLike, userId: string, input: AddCopyInput): 
       locationId,
       position: positionBetween(end, null),
       acquiredAt,
-      condition: input.condition ?? null,
-      notes: input.notes?.trim() || null,
+      condition: validCondition(input.condition),
+      notes: validCopyNotes(input.notes),
     })
     .returning();
   return row!;
@@ -244,8 +264,8 @@ export async function updateCopyDetails(
 ) {
   await getOwnedCopy(db, userId, copyId);
   const set: Partial<typeof copies.$inferInsert> = {};
-  if (patch.condition !== undefined) set.condition = patch.condition;
-  if (patch.notes !== undefined) set.notes = patch.notes?.trim() || null;
+  if (patch.condition !== undefined) set.condition = validCondition(patch.condition);
+  if (patch.notes !== undefined) set.notes = validCopyNotes(patch.notes);
   if (patch.acquiredAt !== undefined) {
     const d = requireDate(patch.acquiredAt, "Acquired date");
     if (d && d > latestAllowedDate()) throw invalid("Acquired date can't be in the future");

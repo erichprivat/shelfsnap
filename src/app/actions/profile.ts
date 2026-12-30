@@ -12,8 +12,6 @@ export async function saveProfileAction(input: ProfileInput) {
     const saved = await updateProfile(db, user.id, {
       name: String(input?.name ?? ""),
       handle: String(input?.handle ?? ""),
-      emblem: String(input?.emblem ?? ""),
-      colour: String(input?.colour ?? ""),
       bio: input?.bio ? String(input.bio) : null,
       genres: Array.isArray(input?.genres) ? input.genres.map(String) : [],
     });

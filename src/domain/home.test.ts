@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { copies } from "@/db/schema";
+import { challengeMembers, challenges, copies } from "@/db/schema";
 import { addBook, book, makeUser, testDb, type TestDb } from "@/test/db";
 import { randomCard, seededRng } from "./bingo-categories";
 import { upsertBook } from "./catalogue";
@@ -126,5 +126,22 @@ describe("Home", () => {
     const shelf = await createLocation(db, me, { name: "Shelf" });
     await db.update(copies).set({ locationId: shelf.id }).where(eq(copies.userId, me));
     expect((await homeFor(db, me, today)).needs).toEqual([]);
+  });
+});
+
+describe("challenges on Home", () => {
+  it("lists running ones first, then ones yet to start, then ones that just ended", async () => {
+    const db = await testDb();
+    const me = await makeUser(db);
+    for (const [title, startsOn, endsOn] of [
+      ["Long over", "2025-01-01", "2025-06-30"],
+      ["Just over", "2026-01-01", "2026-03-08"],
+      ["Next", "2026-04-01", "2026-06-30"],
+      ["Now", "2026-01-01", "2026-12-31"],
+    ] as const)
+      await db.insert(challenges).values({ title, startsOn, endsOn, kind: "books", target: 12, ownerId: me, joinCode: title }).returning().then(([c]) => db.insert(challengeMembers).values({ challengeId: c!.id, userId: me }));
+    const home = await homeFor(db, me, "2026-03-10");
+    expect(home.challenges.map((c) => c.title)).toEqual(["Now", "Next", "Just over"]);
+    expect(home.challenges.slice(1).every((c) => c.behindBy === 0)).toBe(true);
   });
 });

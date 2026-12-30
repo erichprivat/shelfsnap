@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { createLocation, deleteLocation, moveLocation, renameLocation } from "@/domain/locations";
+import { createLocation, deleteLocation, moveLocation, renameLocation, reorderLocation } from "@/domain/locations";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
 
@@ -34,6 +34,14 @@ export async function movePlaceAction(id: string, parentId: string | null) {
   const user = await requireUser();
   return run(async () => {
     await moveLocation(db, user.id, id, parentId);
+    touched();
+  });
+}
+
+export async function reorderPlaceAction(id: string, by: -1 | 1) {
+  const user = await requireUser();
+  return run(async () => {
+    await reorderLocation(db, user.id, id, by);
     touched();
   });
 }

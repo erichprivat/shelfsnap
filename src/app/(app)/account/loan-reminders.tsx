@@ -19,19 +19,13 @@ export function LoanReminders({ on: initial }: { on: boolean }) {
     });
   };
   return (
-    <div className="flex flex-col items-end gap-1">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label="Email me when a loan is due"
-        disabled={pending}
-        onClick={flip}
-        className={`relative h-7 w-12 rounded-full border transition-colors disabled:opacity-60 ${on ? "border-moss bg-moss" : "border-rule-strong bg-ink/10"}`}
-      >
-        <span className={`absolute top-0.5 size-[22px] rounded-full bg-paper shadow transition-[left] ${on ? "left-[22px]" : "left-0.5"}`} />
+    <div className="flex flex-col gap-1 sm:items-end">
+      <button type="button" role="switch" aria-checked={on} aria-label="Email me when a loan is due" disabled={pending} onClick={flip} className="flex min-h-11 items-center gap-3 font-semibold disabled:opacity-60">
+        <span className={`relative h-7 w-13 border-2 border-ink ${on ? "bg-ink" : "bg-paper"}`} aria-hidden>
+          <span className={`absolute top-0.5 size-5 transition-[left] ${on ? "left-[26px] bg-pin" : "left-0.5 bg-ink"}`} />
+        </span>
+        <span className="w-7 text-left">{on ? "On" : "Off"}</span>
       </button>
-      <span className="text-xs text-ink-3">{on ? "On" : "Off"}</span>
       <ErrorText>{error}</ErrorText>
     </div>
   );

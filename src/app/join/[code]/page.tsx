@@ -1,44 +1,82 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
-import { Bookplate } from "@/components/bookplate";
+import { cache } from "react";
+import { redirect } from "next/navigation";
+import { Card } from "@/components/card";
+import { LinkButton } from "@/components/ui";
 import { db } from "@/db";
-import { challengeByCode, membersWithProgress } from "@/domain/challenges";
+import { challengeByCode, isFull, membersWithProgress } from "@/domain/challenges";
+import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
+import { signInPath } from "@/lib/next-path";
 import { getSession } from "@/server/auth";
-import { KIND_LABEL } from "@/app/(app)/challenges/parts";
 import { JoinButton } from "./join-button";
+import { joinSummary, whoIsIn } from "./summary";
 
-export const metadata: Metadata = { title: "Join a challenge" };
+const challengeFor = cache((code: string) =>
+  challengeByCode(db, code).catch((e) => {
+    if (e instanceof DomainError) return null;
+    throw e;
+  }),
+);
+
+export async function generateMetadata({ params }: PageProps<"/join/[code]">): Promise<Metadata> {
+  const c = await challengeFor((await params).code);
+  return { title: c ? `Join ${c.title}` : "Challenge link", robots: { index: false } };
+}
 
 export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
   const { code } = await params;
-  const session = await getSession();
+  const [c, session] = await Promise.all([challengeFor(code), getSession()]);
+  if (!c) {
+    return (
+      <Dead title="This challenge link doesn't work" signedIn={Boolean(session)}>
+        It may be cut short, or the challenge was deleted. Ask whoever sent it for a new one.
+      </Dead>
+    );
+  }
+  const members = await membersWithProgress(db, c, session?.user.id);
+  if (session && members.some((m) => m.userId === session.user.id)) redirect(`/challenges/${c.id}`);
+  const today = todayUtc();
+  if (c.endsOn < today) {
+    return (
+      <Dead title={`${c.title} has ended`} signedIn={Boolean(session)}>
+        You can&apos;t join it any more, but you can start one of your own.
+      </Dead>
+    );
+  }
   // Sign in first, then come straight back here.
-  if (!session) redirect(`/sign-in?next=${encodeURIComponent(`/join/${code}`)}`);
-  const c = await challengeByCode(db, code).catch((e) => {
-    if (e instanceof DomainError) notFound();
-    throw e;
-  });
-  const members = await membersWithProgress(db, c);
-  if (members.some((m) => m.userId === session.user.id)) redirect(`/challenges/${c.id}`);
-  const names = members.map((m) => m.name);
+  if (!session) redirect(signInPath(`/join/${code}`));
+  if (await isFull(db, c, session.user.id)) {
+    return (
+      <Dead title={`${c.title} is full`} signedIn>
+        Every place is taken. You can start one of your own.
+      </Dead>
+    );
+  }
 
   return (
-    <Bookplate>
-      <p className="text-center font-serif text-sm italic text-ink-3">You&apos;re invited</p>
-      <p className="label mt-4 text-center">{KIND_LABEL[c.kind]}</p>
-      <h1 className="mt-1 text-center font-serif text-3xl leading-tight text-balance">{c.title}</h1>
-      <p className="mt-3 text-center text-sm text-ink-2">
-        {names.length === 0 ? "Nobody's in yet." : `${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""} ${names.length === 1 ? "is" : "are"} in.`} Books you finish from{" "}
-        {new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} count, including ones you&apos;ve read already.
-      </p>
-      <div className="mt-8 flex flex-col items-stretch gap-3">
+    <Card>
+      <h1 className="display text-[2rem]">Join {c.title}</h1>
+      <p className="mt-3">{joinSummary(c, today)}</p>
+      <p className="mt-3">{whoIsIn(members.map((m) => m.name))}</p>
+      <div className="mt-6 flex flex-col items-start gap-3">
         <JoinButton code={code} />
-        <Link href="/challenges" className="text-center text-sm text-ink-3 hover:text-ink">
+        <LinkButton href="/challenges" variant="quiet">
           Not now
-        </Link>
+        </LinkButton>
       </div>
-    </Bookplate>
+    </Card>
+  );
+}
+
+function Dead({ title, children, signedIn }: { title: string; children: React.ReactNode; signedIn: boolean }) {
+  return (
+    <Card>
+      <h1 className="display text-[2rem]">{title}</h1>
+      <p className="mt-3">{children}</p>
+      <LinkButton href={signedIn ? "/challenges" : "/"} className="mt-6">
+        {signedIn ? "Go to challenges" : "Go to Readmoth"}
+      </LinkButton>
+    </Card>
   );
 }

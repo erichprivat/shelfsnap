@@ -3,12 +3,13 @@ import Link from "next/link";
 import { db } from "@/db";
 import { todayUtc } from "@/domain/dates";
 import { listsSharedWith } from "@/domain/list-shares";
-import { listBooks, listGoal, listProgress, listsFor, type ListGoal } from "@/domain/lists";
-import { formatDate } from "@/lib/labels";
+import { listBooks, listGoal, listProgress, listsFor, type ListBook, type ListGoal } from "@/domain/lists";
+import { fillOf, genreOf } from "@/lib/genre";
+import { formatDate, plural } from "@/lib/labels";
 import { Cover } from "@/components/cover";
-import { ReaderPlate } from "@/components/reader-plate";
-import { PageHead, ProgressBar } from "@/components/ui";
-import { plural } from "@/lib/labels";
+import { ReaderMoth } from "@/components/reader-moth";
+import { LibraryTabs } from "@/components/section-tabs";
+import { PageHead, ProgressBar, Section } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 import { NewList } from "./new-list";
 
@@ -21,82 +22,92 @@ export default async function ListsPage() {
   const progressOf = (l: { items: { workId: string }[] }) => listProgress(l.items.map((it) => it.workId), books);
   const today = todayUtc();
   return (
-    <div className="flex flex-col gap-10">
-      <PageHead eyebrow="Lists" title="Lists" actions={<NewList />}>
-        Reading plans, gift ideas, the books you&apos;d save in a fire. Lists can hold books you don&apos;t own yet.
+    <div className="flex flex-col gap-8">
+      <LibraryTabs current="/lists" />
+      <PageHead title="Lists" actions={<NewList />}>
+        Reading plans, gift ideas, books for the summer. A list can hold books you don&apos;t own yet.
       </PageHead>
       {lists.length === 0 ? (
-        <p className="py-10 text-ink-2">No lists yet. Start one above, or from any book&apos;s page.</p>
+        <p>No lists yet. Start one here, or from any book&apos;s page.</p>
       ) : (
-        <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {lists.map((l) => (
-            <li key={l.id}>
-              <Link href={`/lists/${l.id}`} className="group flex flex-col gap-4">
-                <Fan items={l.items} />
-                <ListCaption name={l.name} shared={Boolean(l.shareSlug)} progress={progressOf(l)} goal={listGoal(l, progressOf(l), today)} />
-              </Link>
+            <li key={l.id} className="min-w-0">
+              <ListCard id={l.id} name={l.name} items={l.items} books={books} progress={progressOf(l)} goal={listGoal(l, progressOf(l), today)} note={l.shareSlug ? "Public link on" : null} />
             </li>
           ))}
         </ul>
       )}
       {fromFriends.length > 0 && (
-        <section className="flex flex-col gap-6">
-          <h2 className="border-b border-rule pb-2 font-serif text-2xl">Shared with you</h2>
-          <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
+        <Section title="Shared with you">
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {fromFriends.map((l) => (
-              <li key={l.id}>
-                <Link href={`/lists/${l.id}`} className="group flex flex-col gap-4">
-                  <Fan items={l.items} />
-                  <div className="flex flex-col gap-1">
-                    <span className="label flex items-center gap-2">
-                      {l.fromPlate && <ReaderPlate plate={l.fromPlate} size={20} />}
-                      From <span className="normal-case">{l.from}</span>
-                      {!l.seen && <span className="ml-2 text-accent">New</span>}
+              <li key={l.id} className="min-w-0">
+                <ListCard
+                  id={l.id}
+                  name={l.name}
+                  items={l.items}
+                  books={books}
+                  progress={progressOf(l)}
+                  goal={null}
+                  from={
+                    <span className="flex min-w-0 items-center gap-2 text-[15px]">
+                      {l.fromMoth && <ReaderMoth moth={l.fromMoth} size={32} />}
+                      <span className="min-w-0 break-words">
+                        From {l.from}
+                        {!l.seen && <b className="font-semibold text-pin-text">, new</b>}
+                      </span>
                     </span>
-                    <ListCaption name={l.name} shared={false} progress={progressOf(l)} goal={null} />
-                  </div>
-                </Link>
+                  }
+                />
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
     </div>
   );
 }
 
-function ListCaption({ name, shared, progress: p, goal }: { name: string; shared: boolean; progress: ReturnType<typeof listProgress>; goal: ListGoal | null }) {
+type CardItem = { workId: string; work: { title: string; authors: string[]; firstPublishYear: number | null; subjects: string[]; editions: { coverUrl: string | null }[] } };
+
+function ListCard({ id, name, items, books, progress: p, goal, note, from }: { id: string; name: string; items: CardItem[]; books: Map<string, ListBook>; progress: ReturnType<typeof listProgress>; goal: ListGoal | null; note?: string | null; from?: React.ReactNode }) {
+  const open = goal && goal.status !== "done" ? goal : null;
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="font-serif text-xl group-hover:underline">{name}</span>
-      <span className="text-sm text-ink-3">
-        {p.total === 0 ? "No books yet" : p.read === p.total ? `All ${plural(p.total, "book")} read` : `${p.read} of ${plural(p.total, "book")} read`}
-        {p.reading > 0 && ` · ${p.reading} reading`}
-        {shared && " · shared"}
+    <Link href={`/lists/${id}`} className="drawer group flex h-full flex-col justify-between gap-4 hover:bg-sunk">
+      <span className="grid min-h-20 grid-cols-5 items-end gap-1.5">
+        {items.slice(0, 5).map((it) => {
+          const b = books.get(it.workId);
+          return (
+            <Cover
+              key={it.workId}
+              seed={it.workId}
+              title={it.work.title}
+              authors={it.work.authors}
+              url={it.work.editions.find((e) => e.coverUrl)?.coverUrl ?? null}
+              genre={genreOf({ title: it.work.title, year: it.work.firstPublishYear, subjects: it.work.subjects })}
+              fill={fillOf(b?.read ? "read" : b?.status)}
+              size="sm"
+            />
+          );
+        })}
       </span>
-      {goal && goal.status !== "done" && (
-        <span className={`text-sm ${goal.status === "overdue" ? "text-accent" : "text-ink-2"}`}>
-          {goal.target < p.total ? `Goal: ${goal.target}` : "Goal: all"}
-          {goal.dueOn ? ` by ${formatDate(goal.dueOn, { year: false })}` : ""} · {goal.left} to go
+      <span className="flex min-w-0 flex-col gap-1.5">
+        {from}
+        <span className="display text-[1.4rem] group-hover:underline">{name}</span>
+        <span className="text-[15px]">
+          {p.total === 0 ? "No books yet" : p.read === p.total ? `All ${plural(p.total, "book")} read` : `${p.read} of ${plural(p.total, "book")} read`}
+          {p.reading > 0 && `, ${p.reading} on the go`}
         </span>
-      )}
-      {p.total > 0 && <ProgressBar done={goal ? goal.done : p.read} goal={goal ? goal.target : p.total} className="h-1" />}
-    </div>
-  );
-}
-
-type FanItem = { workId: string; work: { title: string; authors: string[]; editions: { coverUrl: string | null }[] } };
-
-/** The first few covers of a list, fanned on a shelf edge. */
-function Fan({ items }: { items: FanItem[] }) {
-  return (
-    <div className="flex h-36 items-end gap-0 border-b-[6px] border-shelf px-2">
-      {items.slice(0, 5).map((it, i) => (
-        <div key={it.workId} className="w-20 shrink-0 transition-transform duration-200 group-hover:-translate-y-1" style={{ marginLeft: i ? -28 : 0, zIndex: 5 - i, transform: `rotate(${(i - 2) * 1.5}deg)` }}>
-          <Cover seed={it.workId} title={it.work.title} authors={it.work.authors} url={it.work.editions.find((e) => e.coverUrl)?.coverUrl ?? null} size="sm" />
-        </div>
-      ))}
-      {items.length === 0 && <span className="pb-3 text-sm text-ink-3">Empty</span>}
-    </div>
+        {open && (
+          <span className={`text-[15px] ${open.status === "overdue" ? "font-semibold text-pin-text" : ""}`}>
+            Goal: {open.target < p.total ? open.target : "all"}
+            {open.dueOn && ` by ${formatDate(open.dueOn, { year: open.dueOn.slice(0, 4) !== todayUtc().slice(0, 4) })}`}, {open.left} to go
+          </span>
+        )}
+        {note && <span className="text-[15px] text-ink-2">{note}</span>}
+        {p.total > 0 && <ProgressBar done={goal ? goal.done : p.read} goal={goal ? goal.target : p.total} label={`Read from ${name}`} className="pt-1" />}
+      </span>
+    </Link>
   );
 }

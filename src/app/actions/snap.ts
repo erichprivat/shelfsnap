@@ -10,8 +10,10 @@ import {
   commitSnap,
   confirmAllMatched,
   confirmSpine,
+  getOwnedSession,
   rejectSpine,
   rematchSnap,
+  undoSpine,
 } from "@/domain/snap";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
@@ -65,22 +67,26 @@ export async function rejectSpineAction(sessionId: string, spineId: string) {
   });
 }
 
-export async function confirmAllAction(sessionId: string) {
+export async function undoSpineAction(sessionId: string, spineId: string) {
   const user = await requireUser();
   return run(async () => {
-    const n = await confirmAllMatched(db, user.id, sessionId);
+    await undoSpine(db, user.id, spineId);
     revalidatePath(`/snap/${sessionId}`);
-    return n;
   });
 }
 
-export async function commitSnapAction(sessionId: string) {
+/** Puts everything that's matched or confirmed on the shelf. Spines still to check stay out. */
+export async function shelveSnapAction(sessionId: string) {
   const user = await requireUser();
   return run(async () => {
+    const session = await getOwnedSession(db, user.id, sessionId);
+    if (session.status === "ready") await confirmAllMatched(db, user.id, sessionId);
     const { added, skipped, photo } = await commitSnap(db, user.id, sessionId);
     if (photo) await discardUploads([photo]);
     revalidatePath(`/snap/${sessionId}`);
     revalidatePath("/library");
+    revalidatePath("/home");
+    revalidatePath("/snap");
     if (added > 0) after(enrichLibraryBooks);
     return { added, skipped };
   });

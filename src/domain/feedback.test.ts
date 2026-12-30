@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { feedback } from "@/db/schema";
 import { makeUser, testDb, type TestDb } from "@/test/db";
 import { FEEDBACK_PER_HOUR, MAX_FEEDBACK_LENGTH, submitFeedback } from "./feedback";
 
@@ -20,8 +21,21 @@ describe("submitFeedback", () => {
     await expect(submitFeedback(db, me, { message: "x".repeat(MAX_FEEDBACK_LENGTH + 1) })).rejects.toMatchObject({ code: "invalid_input" });
   });
 
+  it("stores a message once when it's sent twice at the same moment", async () => {
+    const [a, b] = await Promise.all([submitFeedback(db, me, { message: "Twice" }), submitFeedback(db, me, { message: "Twice" })]);
+    expect([a.repeated, b.repeated].sort()).toEqual([false, true]);
+    expect(a.id).toBe(b.id);
+    expect(await db.$count(feedback)).toBe(1);
+  });
+
+  it("holds the hourly limit when messages arrive together", async () => {
+    await Promise.allSettled(Array.from({ length: 12 }, (_, i) => submitFeedback(db, me, { message: `Note ${i}` })));
+    expect(await db.$count(feedback)).toBe(FEEDBACK_PER_HOUR);
+  });
+
   it("only keeps app paths as the page", async () => {
     expect((await submitFeedback(db, me, { message: "Hi", page: "https://evil.example" })).page).toBeNull();
+    expect((await submitFeedback(db, me, { message: "Hi again", page: "//evil.example" })).page).toBeNull();
   });
 
   it("allows a handful per hour, then again after an hour", async () => {

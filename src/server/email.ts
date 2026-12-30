@@ -1,3 +1,5 @@
+import { mailHtml } from "./email-html";
+
 const devLinks = globalThis as unknown as { __magicLinks?: Map<string, string> };
 
 /** Development only: the last magic link sent to an address, so the flow works without an email provider. */
@@ -19,6 +21,12 @@ export async function sendMagicLinkEmail(email: string, url: string) {
     to: email,
     subject: "Your Readmoth sign-in link",
     text: `Open this link to sign in to Readmoth. It works once and expires in 15 minutes.\n\n${url}\n\nIf you didn't ask for this, you can ignore this email.`,
+    html: mailHtml({
+      title: "Sign in to Readmoth",
+      text: "This link works once and expires in 15 minutes.",
+      button: { href: url, label: "Sign in" },
+      small: "If you didn't ask for this, you can ignore this email.",
+    }),
   });
 }
 
@@ -31,7 +39,7 @@ export async function sendFeedbackEmail(from: { email: string; name: string }, m
     to,
     replyTo: from.email,
     subject: `Readmoth feedback from ${from.name || from.email}`,
-    text: `${message}\n\n— ${from.email}${page ? `, on ${page}` : ""}`,
+    text: `${message}\n\nFrom ${from.email}${page ? `, on ${page}` : ""}`,
   });
   return true;
 }
@@ -44,10 +52,10 @@ export async function sendLoanReminderEmail(to: string, mail: { subject: string;
     console.info(`[readmoth] loan reminder for ${to}: ${mail.subject}\n${mail.text}`);
     return;
   }
-  await send(key, { to, subject: mail.subject, text: mail.text });
+  await send(key, { to, subject: mail.subject, text: mail.text, html: mailHtml({ title: mail.subject, text: mail.text }) });
 }
 
-async function send(key: string, mail: { to: string; subject: string; text: string; replyTo?: string }) {
+async function send(key: string, mail: { to: string; subject: string; text: string; html?: string; replyTo?: string }) {
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -56,6 +64,7 @@ async function send(key: string, mail: { to: string; subject: string; text: stri
       to: mail.to,
       subject: mail.subject,
       text: mail.text,
+      ...(mail.html ? { html: mail.html } : {}),
       ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
     }),
   });

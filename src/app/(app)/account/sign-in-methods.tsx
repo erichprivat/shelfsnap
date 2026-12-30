@@ -38,8 +38,8 @@ export function SignInMethods({ providers, connected, failed }: { providers: Pro
       {providers.map((p) => {
         const link = connected.find((c) => c.provider === p);
         return link ? (
-          <div key={p} className="flex items-center justify-between gap-4">
-            <span className="text-ink">{LABELS[p]} connected</span>
+          <div key={p} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <span className="font-semibold">{LABELS[p]} connected</span>
             <Button variant="quiet" disabled={busy !== null} onClick={() => disconnect(p, link.id)}>
               {busy === p ? "Disconnecting…" : "Disconnect"}
             </Button>

@@ -52,7 +52,7 @@ describe("library views", () => {
     });
   });
 
-  it("puts owned books not yet started in Want to read, marked or not", async () => {
+  it("counts only books marked Want to read as wanted, owned or not", async () => {
     const untracked = await addBook(db, "Untracked Owned", "A");
     const marked = await addBook(db, "Marked Owned", "B");
     const reading = await addBook(db, "Reading Owned", "C");
@@ -62,7 +62,8 @@ describe("library views", () => {
     await setStatus(db, me, reading.workId, "reading");
     await setStatus(db, me, wished.workId, "want_to_read");
     const items = await libraryItems(db, me);
-    expect(filterLibrary(items, { ownership: "owned", status: "to_read" }).map((i) => i.title).sort()).toEqual(["Marked Owned", "Untracked Owned"]);
+    expect(filterLibrary(items, { status: "want_to_read" }).map((i) => i.title).sort()).toEqual(["Marked Owned", "Wished Not Owned"]);
+    expect(filterLibrary(items, { ownership: "owned", status: "none" }).map((i) => i.title)).toEqual(["Untracked Owned"]);
   });
 
   it("shows the title of the edition you own, not the work's original title", async () => {

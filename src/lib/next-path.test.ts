@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterJoiningPath, inviteCodeFromPath, isChallengePath, personalInviteFromPath, safeNext } from "./next-path";
+import { afterJoiningPath, inviteCodeFromPath, isChallengePath, personalInviteFromPath, safeNext, signInPath } from "./next-path";
 
 describe("safeNext", () => {
   it("keeps paths on this site", () => {
@@ -38,7 +38,7 @@ describe("personalInviteFromPath", () => {
 });
 
 describe("after joining a challenge by link", () => {
-  it("goes by the bookplate only for readers without one", () => {
+  it("goes by the profile only for readers without one", () => {
     expect(afterJoiningPath("abc-123", true)).toBe("/challenges/abc-123");
     const path = afterJoiningPath("abc-123", false);
     expect(path).toBe("/profile?next=%2Fchallenges%2Fabc-123");
@@ -46,5 +46,14 @@ describe("after joining a challenge by link", () => {
   });
   it("knows a challenge from other pages", () => {
     for (const other of ["/home", "/challenges", "/challenges/new", "/challenges/a/b"]) expect(isChallengePath(other)).toBe(false);
+  });
+});
+
+describe("signInPath", () => {
+  it("remembers where someone was headed", () => {
+    expect(signInPath("/book/abc?tab=notes")).toBe("/sign-in?next=%2Fbook%2Fabc%3Ftab%3Dnotes");
+  });
+  it("leaves out Home, sign-in itself and addresses elsewhere", () => {
+    for (const plain of ["/home", "/", "/sign-in/check-email", "https://evil.example", null]) expect(signInPath(plain)).toBe("/sign-in");
   });
 });

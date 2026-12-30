@@ -1,28 +1,32 @@
+import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
-import { cardSize } from "@/domain/bingo-categories";
+import { challengeMembers } from "@/db/schema";
+import { cardSize, squaresToFill } from "@/domain/bingo-categories";
 import { BADGE_BY_ID } from "@/domain/badges";
-import { bingoBoard, membersWithProgress, themeBoard, visibleChallenge } from "@/domain/challenges";
+import { bingoBoard, INVITE_SEATS, membersWithProgress, themeBoard, visibleChallenge } from "@/domain/challenges";
 import { BadgeArt } from "@/components/badge-art";
-import { ReaderPlate } from "@/components/reader-plate";
 import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
+import { plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 import { JoinFeatured } from "../join-button";
-import { KIND_LABEL, paceText, ProgressBar, progressText } from "../parts";
+import { KIND_LABEL, paceText, progressText } from "../parts";
 import { BingoCard } from "./bingo-card";
-import { InviteLink, LeaveOrDelete } from "./controls";
+import { ChangeGoal, InviteLink, LeaveOrDelete } from "./controls";
+import { Members, Race } from "./race";
 import { ThemeBooks } from "./theme-books";
 
-export const metadata: Metadata = { title: "Challenge" };
+export async function generateMetadata({ params }: PageProps<"/challenges/[id]">): Promise<Metadata> {
+  const user = await requireUser();
+  const found = await visibleChallenge(db, user.id, (await params).id).catch(() => null);
+  return { title: found?.challenge.title ?? "Challenge" };
+}
 
-const dateRange = (from: string, to: string) => {
-  const f = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  return `${f(from)} – ${f(to)}`;
-};
+const day = (d: string, year = true) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC", ...(year ? { year: "numeric" } : {}) });
 
 export default async function ChallengePage({ params }: PageProps<"/challenges/[id]">) {
   const user = await requireUser();
@@ -33,91 +37,88 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
   });
   const today = todayUtc();
   const badge = c.kind === "theme" && c.theme ? BADGE_BY_ID.get(c.theme) : undefined;
-  const [members, board, theme] = await Promise.all([
-    membersWithProgress(db, c),
+  const [members, inIt, board, theme] = await Promise.all([
+    membersWithProgress(db, c, user.id),
+    // Everyone, also readers hidden by a block: they still take up a place.
+    db.$count(challengeMembers, eq(challengeMembers.challengeId, c.id)),
     member && c.kind === "bingo" ? bingoBoard(db, user.id, c) : Promise.resolve(null),
     badge ? themeBoard(db, user.id, c) : Promise.resolve(null),
   ]);
-  const me = members.find((m) => m.userId === user.id);
+  const me = members.find((m) => m.userId === user.id) ?? null;
+  const goal = c.target ?? squaresToFill(c.card ?? []);
+  const owner = c.ownerId === user.id;
+  const over = c.endsOn < today;
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("x-forwarded-host") ?? h.get("host")}`;
+  const window = { startsOn: c.startsOn, endsOn: c.endsOn, today };
 
   return (
     <div className="flex flex-col gap-10">
-      <Link href="/challenges" className="text-sm text-ink-3 hover:text-ink">
-        ← Challenges
-      </Link>
-
-      <header className="flex flex-col gap-5 border-b border-rule pb-6">
-        <div className="flex items-center gap-5">
-          {badge && <BadgeArt id={badge.id} tier={me && me.progress.done >= me.progress.goal ? 3 : 1} size={88} className="hidden sm:block" />}
-          <div className="flex flex-col gap-2">
-            <span className="label">
-              {KIND_LABEL[c.kind]} · {dateRange(c.startsOn, c.endsOn)}
-            </span>
-            <h1 className="font-serif text-[2.2rem] leading-[1.05] text-balance sm:text-[2.8rem]">{c.title}</h1>
-            {badge && (
-              <p className="max-w-xl text-[15px] text-ink-2">
-                Read {c.target} {badge.reads} this month and collect the {badge.art} stamp.
-              </p>
-            )}
+      <header className="flex flex-col gap-5">
+        <Link href="/challenges" className="link flex min-h-11 items-center self-start text-[15px]">
+          All challenges
+        </Link>
+        <div className="flex items-start gap-5">
+          {badge && <BadgeArt id={badge.id} locked={!me || me.progress.done < me.progress.goal} size={72} />}
+          <div className="flex min-w-0 flex-col gap-3">
+            <h1 className="display text-[2.1rem] sm:text-[2.75rem]">{c.title}</h1>
+            <p className="max-w-xl text-[17px] text-ink-2">
+              {KIND_LABEL[c.kind]}, {day(c.startsOn, c.startsOn.slice(0, 4) !== c.endsOn.slice(0, 4))} to {day(c.endsOn)}.
+              {badge && ` Read ${c.target} ${badge.reads} this month.`}
+              {c.kind === "shelf" && " Only books you already own count."}
+            </p>
           </div>
         </div>
-        {me ? (
-          <div className="flex max-w-xl flex-col gap-2">
-            <ProgressBar done={me.progress.done} goal={me.progress.goal} />
-            <div className="flex flex-wrap justify-between gap-2 text-[15px]">
-              <span className="num">{progressText(c.kind, me.progress)}</span>
-              <span className="text-ink-3">{paceText({ ...c, joinedOn: me.joinedOn }, me.progress, today)}</span>
-            </div>
-            {c.kind === "shelf" && <p className="text-sm text-ink-3">Counts books you owned before {new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} and finish during the challenge.</p>}
-          </div>
-        ) : (
-          <div className="flex items-center gap-4">
-            <JoinFeatured id={c.id} size="md" />
-            <span className="text-sm text-ink-3">Your reads {c.kind === "theme" ? "this month" : `in ${c.startsOn.slice(0, 4)}`} count from the start, even ones before you join.</span>
+        {!me && !over && (
+          <div className="flex flex-col items-start gap-3">
+            <JoinFeatured id={c.id} title={c.title} />
+            <p className="text-[15px] text-ink-2">Books you finish from {day(c.startsOn, false)} count, also ones from before you join.</p>
           </div>
         )}
       </header>
 
-      {theme && badge && <ThemeBooks challengeId={c.id} board={theme} reads={badge.reads} member={member} />}
-      {board && <BingoCard challengeId={c.id} board={board} window={{ startsOn: c.startsOn, endsOn: c.endsOn, today }} />}
-      {!member && c.kind === "bingo" && c.card && <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [] }} window={{ startsOn: c.startsOn, endsOn: c.endsOn, today }} readOnly />}
+      {/* A bingo card is what the page is for; how everyone is doing comes after it. */}
+      {board && <BingoCard challengeId={c.id} board={board} window={window} />}
+      {!member && c.kind === "bingo" && c.card && (
+        <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [] }} window={window} readOnly />
+      )}
 
-      <section className="grid gap-10 lg:grid-cols-[1.4fr_1fr]">
-        <div className="flex flex-col gap-4">
-          <h2 className="flex items-baseline justify-between border-b border-rule pb-2">
-            <span className="font-serif text-2xl">Readers</span>
-            <span className="label num">{members.length}</span>
-          </h2>
-          <ol className="flex flex-col">
-            {members.map((m, i) => (
-              <li key={m.userId} className="flex items-center gap-4 border-b border-rule py-3">
-                <span className="num w-5 text-sm text-ink-3">{i + 1}</span>
-                <ReaderPlate plate={m.plate} size={24} />
-                {m.handle && m.userId !== user.id ? (
-                  <Link href={`/u/${m.handle}`} className="w-24 shrink-0 truncate hover:underline">
-                    {m.name}
-                  </Link>
-                ) : (
-                  <span className={`w-24 shrink-0 truncate ${m.userId === user.id ? "font-medium" : ""}`}>{m.userId === user.id ? "You" : m.name}</span>
-                )}
-                <div className="flex-1">
-                  <ProgressBar done={m.progress.done} goal={m.progress.goal} />
-                </div>
-                <span className="num w-28 shrink-0 text-right text-sm text-ink-2">{progressText(c.kind, m.progress)}</span>
-              </li>
-            ))}
-            {members.length === 0 && <li className="py-3 text-sm text-ink-3">Nobody yet.</li>}
-          </ol>
-        </div>
+      <div className={member ? "grid items-start gap-3 lg:grid-cols-[1.5fr_1fr]" : ""}>
+        <section className="drawer flex flex-col gap-5 sm:p-5">
+          <h2 className="display text-[1.4rem]">{members.length > 1 ? `${plural(members.length, "reader")}` : me ? "How far you are" : "Readers"}</h2>
+          {members.length > 0 && <Race members={members} me={me} goal={goal} title={c.title} />}
+          {me && (
+            <p className="data flex max-w-xl flex-wrap justify-between gap-x-4">
+              <span>You: {progressText(c.kind, me.progress)}</span>
+              <span>{paceText({ ...c, joinedOn: me.joinedOn }, me.progress, today)}</span>
+            </p>
+          )}
+          {(members.length > 1 || !me) && <Members members={members} meId={user.id} text={(p) => progressText(c.kind, p)} />}
+          {c.kind === "shelf" && me && (
+            <p className="text-[15px] text-ink-2">
+              A book counts if you had it before {day(c.startsOn)}. Books you added in your first 30 days on Readmoth count too.
+            </p>
+          )}
+        </section>
         {member && (
-          <aside className="flex flex-col gap-6">
-            {!c.featuredSlug && <InviteLink url={`${origin}/join/${c.joinCode}`} />}
-            <LeaveOrDelete id={c.id} owner={c.ownerId === user.id} />
+          <aside className="drawer flex flex-col gap-5 sm:p-5">
+            {!c.featuredSlug && !over && (
+              <div className="flex flex-col gap-3">
+                <h2 className="display text-[1.4rem]">Invite friends</h2>
+                <InviteLink url={`${origin}/join/${c.joinCode}`} seats={INVITE_SEATS - inIt} />
+              </div>
+            )}
+            <div className="flex flex-col gap-1">
+              {(c.kind === "books" || c.kind === "shelf") && !over && (owner || c.featuredSlug) && (
+                <ChangeGoal key={c.target} id={c.id} target={c.target ?? 1} shared={Boolean(c.featuredSlug)} />
+              )}
+              <LeaveOrDelete id={c.id} owner={owner} bingo={c.kind === "bingo"} />
+            </div>
           </aside>
         )}
-      </section>
+      </div>
+
+      {theme && badge && <ThemeBooks challengeId={c.id} board={theme} reads={badge.reads} member={member} />}
     </div>
   );
 }

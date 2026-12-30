@@ -23,7 +23,7 @@ const done = async () => Object.fromEntries((await guideFor(db, me, today)).step
 describe("getting-started guide", () => {
   it("ticks each step off from what the reader actually did", async () => {
     await ensureFeaturedChallenges(db, today);
-    expect(await done()).toEqual({ plate: false, books: false, shelf: false, reading: false, goal: false });
+    expect(await done()).toEqual({ profile: false, books: false, shelf: false, reading: false, goal: false });
 
     const a = await addBook(db, "Mothwing", "Ada Quill");
     const b = await addBook(db, "Lantern Harbour", "Bo Ferren");
@@ -41,9 +41,16 @@ describe("getting-started guide", () => {
     expect(guide.toStart.map((t) => t.title)).toEqual(["Lantern Harbour"]);
     await joinFeatured(db, me, guide.goals[0]!.id);
     expect(await done()).toMatchObject({ books: true, shelf: true, reading: true, goal: true });
-    await updateProfile(db, me, { name: "Ada Quill", handle: "ada_q", emblem: "moth", colour: "ink" });
-    expect(await done()).toMatchObject({ plate: true });
+    await updateProfile(db, me, { name: "Ada Quill", handle: "ada_q" });
+    expect(await done()).toMatchObject({ profile: true });
     expect((await guideFor(db, me, today)).goals.map((g) => g.kind)).not.toContain("theme");
+  });
+
+  it("offers next year's challenges when this year's are nearly over", async () => {
+    await ensureFeaturedChallenges(db, "2026-12-30");
+    const { goals } = await guideFor(db, me, "2026-12-30");
+    expect(goals).toHaveLength(3);
+    expect(goals.map((g) => g.title)).toContain("Read 24 books in 2027");
   });
 
   it("counts a finished book as having started reading", async () => {

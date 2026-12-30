@@ -77,7 +77,7 @@ describe("finish summary", () => {
   it("announces a badge earned by the finish, but not on a re-read", async () => {
     const whodunnit = await upsertBook(db, book("The Lamp Murders", "Bo Ferren", undefined, { subjects: ["Detective and mystery stories"] }));
     await finish(whodunnit.workId, "2027-02-02");
-    expect((await finishSummary(db, me, whodunnit.workId, today)).badges).toEqual([{ id: "noir", tier: 1, art: "Noir", genre: "Crime & mystery", tierName: "Sketch" }]);
+    expect((await finishSummary(db, me, whodunnit.workId, today)).badges).toEqual([{ id: "noir", tier: 1, genre: "Crime & mystery" }]);
     await startReread(db, me, whodunnit.workId, { date: "2027-03-01", now });
     await finish(whodunnit.workId, "2027-03-03");
     expect((await finishSummary(db, me, whodunnit.workId, today)).badges).toEqual([]);

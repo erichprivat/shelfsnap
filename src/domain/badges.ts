@@ -5,13 +5,13 @@ import { category, type BookFacts } from "./bingo-categories";
 import { invalid, notFound } from "./errors";
 
 /**
- * Badges: one per genre, each drawn in the style of an art movement that suits it. A badge
- * grows through three tiers as more of the genre is read. Nothing is stored: badges are worked
+ * Badges: one per genre, drawn as an eyespot that gains a pair of rings with each of its three
+ * levels as more of the genre is read. Nothing is stored: badges are worked
  * out from finished reads, so editing a read date or a book's details moves them too.
  */
 export type BadgeDef = {
   id: string;
-  /** The art movement the badge is drawn in. */
+  /** The badge's old name. Profiles still carry it; nothing shows it. */
   art: string;
   /** The genre, as the reader thinks of it. */
   genre: string;
@@ -19,30 +19,28 @@ export type BadgeDef = {
   reads: string;
   /** Bingo categories whose rules decide what counts. */
   match: string[];
-  /** One line on the pairing, shown on the badge page. */
-  blurb: string;
 };
 
 export const BADGES: BadgeDef[] = [
-  { id: "noir", art: "Noir", genre: "Crime & mystery", reads: "crime or mystery novels", match: ["crime"], blurb: "Venetian-blind shadows for a whodunnit." },
-  { id: "constructivist", art: "Constructivism", genre: "Thrillers", reads: "thrillers", match: ["thriller"], blurb: "Red and black diagonals, all urgency." },
-  { id: "gothic", art: "Gothic Revival", genre: "Horror", reads: "horror books", match: ["horror"], blurb: "A pointed arch and a full moon." },
-  { id: "nouveau", art: "Art Nouveau", genre: "Fantasy", reads: "fantasy books", match: ["fantasy"], blurb: "Whiplash vines around another world." },
-  { id: "retro", art: "Retro-futurism", genre: "Science fiction", reads: "science fiction books", match: ["science-fiction", "set-in-future"], blurb: "The future as the atomic age drew it." },
-  { id: "rococo", art: "Rococo", genre: "Romance", reads: "romances", match: ["romance"], blurb: "Pastel flourishes and a sealed heart." },
-  { id: "impressionist", art: "Impressionism", genre: "Poetry", reads: "books of poetry", match: ["poetry"], blurb: "Dabs of light on water." },
-  { id: "ukiyoe", art: "Ukiyo-e", genre: "Stories of the sea", reads: "stories of the sea", match: ["at-sea"], blurb: "The great wave, in woodblock blue." },
-  { id: "poster", art: "Travel poster", genre: "Travel writing", reads: "books of travel writing", match: ["travel-writing"], blurb: "Flat colour and far horizons." },
-  { id: "nordic", art: "Nordic modern", genre: "Cold places", reads: "books set somewhere cold", match: ["cold-place", "scandinavia-setting"], blurb: "Aurora over a quiet line of pines." },
-  { id: "bauhaus", art: "Bauhaus", genre: "Essays", reads: "books of essays", match: ["essays"], blurb: "Circle, square, triangle: ideas, built plainly." },
-  { id: "popart", art: "Pop Art", genre: "Comics & graphic novels", reads: "comics or graphic novels", match: ["graphic-novel"], blurb: "Ben-Day dots and a speech bubble." },
-  { id: "deco", art: "Art Deco", genre: "Books from 1900–1949", reads: "books written 1900–1949", match: ["1900-1929", "1930s-40s"], blurb: "Gold sunbursts from the jazz age." },
-  { id: "neoclassical", art: "Neoclassicism", genre: "Classics before 1900", reads: "classics written before 1900", match: ["before-1700", "1700s", "1800-1849", "1850-1899"], blurb: "Laurel and marble for the old masters." },
+  { id: "noir", art: "Noir", genre: "Crime & mystery", reads: "crime or mystery novels", match: ["crime"] },
+  { id: "constructivist", art: "Constructivism", genre: "Thrillers", reads: "thrillers", match: ["thriller"] },
+  { id: "gothic", art: "Gothic Revival", genre: "Horror", reads: "horror books", match: ["horror"] },
+  { id: "nouveau", art: "Art Nouveau", genre: "Fantasy", reads: "fantasy books", match: ["fantasy"] },
+  { id: "retro", art: "Retro-futurism", genre: "Science fiction", reads: "science fiction books", match: ["science-fiction", "set-in-future"] },
+  { id: "rococo", art: "Rococo", genre: "Romance", reads: "romances", match: ["romance"] },
+  { id: "impressionist", art: "Impressionism", genre: "Poetry", reads: "books of poetry", match: ["poetry"] },
+  { id: "ukiyoe", art: "Ukiyo-e", genre: "Stories of the sea", reads: "stories of the sea", match: ["at-sea"] },
+  { id: "poster", art: "Travel poster", genre: "Travel writing", reads: "books of travel writing", match: ["travel-writing"] },
+  { id: "nordic", art: "Nordic modern", genre: "Cold places", reads: "books set somewhere cold", match: ["cold-place", "scandinavia-setting"] },
+  { id: "bauhaus", art: "Bauhaus", genre: "Essays", reads: "books of essays", match: ["essays"] },
+  { id: "popart", art: "Pop Art", genre: "Comics & graphic novels", reads: "comics or graphic novels", match: ["graphic-novel"] },
+  { id: "deco", art: "Art Deco", genre: "Books from 1900–1949", reads: "books written 1900–1949", match: ["1900-1929", "1930s-40s"] },
+  { id: "neoclassical", art: "Neoclassicism", genre: "Classics before 1900", reads: "classics written before 1900", match: ["before-1700", "1700s", "1800-1849", "1850-1899"] },
 ];
 
 export const BADGE_BY_ID = new Map(BADGES.map((b) => [b.id, b]));
 
-/** Books of the genre needed for each tier. */
+/** Books of the genre needed for each level. The names are old data; readers see "Level 1" to "Level 3". */
 export const TIERS = [
   { name: "Sketch", books: 1 },
   { name: "Study", books: 5 },

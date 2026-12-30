@@ -7,7 +7,7 @@ import { featuredFor } from "./challenges";
  * The getting-started guide: five small steps that make the app useful straight away. Each one
  * ticks itself off from what the reader has actually done, so there's nothing to keep in sync.
  */
-export type GuideStepId = "plate" | "books" | "shelf" | "reading" | "goal";
+export type GuideStepId = "profile" | "books" | "shelf" | "reading" | "goal";
 export type GuideStep = { id: GuideStepId; done: boolean };
 
 export type Guide = {
@@ -36,7 +36,7 @@ export async function guideFor(db: DbLike, userId: string, today: string): Promi
   ]);
   const started = new Set(statuses.filter((s) => s.status !== "want_to_read").map((s) => s.workId));
   const steps: GuideStep[] = [
-    { id: "plate", done: Boolean(me?.handle) },
+    { id: "profile", done: Boolean(me?.handle) },
     { id: "books", done: owned.length > 0 || statuses.length > 0 },
     { id: "shelf", done: places > 0 },
     // Reading something now, or a book already finished: either way the reading side has started.
@@ -51,9 +51,14 @@ export async function guideFor(db: DbLike, userId: string, today: string): Promi
     .sort((a, b) => Number(Boolean(b.coverUrl)) - Number(Boolean(a.coverUrl)) || a.title.localeCompare(b.title))
     .slice(0, 6);
 
-  const featured = (await featuredFor(db, userId, today)).filter((c) => !c.joined && c.startsOn <= today);
+  const featured = (await featuredFor(db, userId, today)).filter((c) => !c.joined);
+  // Ones already running first, then the next to start: at the end of a year most are too nearly over to offer.
+  const rank = (c: (typeof featured)[number]) => [c.startsOn <= today, c.kind === "theme", c.kind === "books"].map(Number);
   const goals = featured
-    .sort((a, b) => Number(b.kind === "theme") - Number(a.kind === "theme") || Number(b.kind === "books") - Number(a.kind === "books"))
+    .sort((a, b) => {
+      const [x, y] = [rank(a), rank(b)];
+      return y[0]! - x[0]! || y[1]! - x[1]! || y[2]! - x[2]!;
+    })
     .slice(0, 3)
     .map((c) => ({ id: c.id, title: c.title, kind: c.kind, theme: c.theme, target: c.target }));
 

@@ -9,7 +9,8 @@ import { uploadSnap } from "@/server/snaps";
 export async function POST(request: Request) {
   // Only this site's own pages may upload: the session cookie alone isn't proof of intent.
   const origin = request.headers.get("origin");
-  if (origin && new URL(origin).host !== request.headers.get("host")) return Response.json({ ok: false, error: "Not allowed" }, { status: 403 });
+  // Sandboxed pages send the word "null", which is no page of ours either.
+  if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.get("host"))) return Response.json({ ok: false, error: "Not allowed" }, { status: 403 });
   const session = await getSession();
   if (!session) return Response.json({ ok: false, error: "Sign in again to upload photos" }, { status: 401 });
   try {

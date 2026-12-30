@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { DomainError } from "@/domain/errors";
@@ -7,15 +6,21 @@ import { todayUtc } from "@/domain/dates";
 import { markShareSeen, sharesOf, visibleList } from "@/domain/list-shares";
 import { friendsOverview } from "@/domain/friends";
 import { listBooks, listGoal, listProgress } from "@/domain/lists";
+import { LibraryTabs } from "@/components/section-tabs";
+import { genreOf } from "@/lib/genre";
 import { requireUser } from "@/server/auth";
 import { FriendView, ListEditor } from "./list-editor";
 
-export const metadata: Metadata = { title: "List" };
+export async function generateMetadata({ params }: PageProps<"/lists/[id]">): Promise<Metadata> {
+  const user = await requireUser();
+  const found = await visibleList(db, user.id, (await params).id).catch(() => null);
+  return { title: found?.list.name ?? "List" };
+}
 
 export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   const user = await requireUser();
   const { id } = await params;
-  const { list, from, fromHandle, fromPlate } = await visibleList(db, user.id, id).catch((e) => {
+  const { list, from, fromHandle, fromMoth } = await visibleList(db, user.id, id).catch((e) => {
     if (e instanceof DomainError) notFound();
     throw e;
   });
@@ -31,16 +36,15 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
     authors: it.work.authors,
     year: it.work.firstPublishYear,
     coverUrl: it.work.editions.find((e) => e.coverUrl)?.coverUrl ?? null,
+    genre: genreOf({ title: it.work.title, year: it.work.firstPublishYear, subjects: it.work.subjects }),
     ...books.get(it.workId)!,
   }));
   const today = todayUtc();
   return (
     <div className="flex flex-col gap-8">
-      <Link href="/lists" className="text-sm text-ink-3 hover:text-ink">
-        ← Lists
-      </Link>
+      <LibraryTabs current="/lists" />
       {from ? (
-        <FriendView list={{ id: list.id, name: list.name, description: list.description }} items={items} progress={progress} from={from} fromHandle={fromHandle} fromPlate={fromPlate} />
+        <FriendView list={{ id: list.id, name: list.name, description: list.description }} items={items} progress={progress} from={from} fromHandle={fromHandle} fromMoth={fromMoth} />
       ) : (
         <ListEditor
           list={{ id: list.id, name: list.name, description: list.description, shareSlug: list.shareSlug }}

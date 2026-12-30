@@ -1,146 +1,192 @@
 @import "tailwindcss";
 
-/* Readmoth tokens — a private library: warm paper, iron-gall ink, one bookbinder's red. */
+/*
+ * Readmoth tokens, "Specimen": a collection drawer. White, cold green-grey and black, with one pin colour for
+ * where you are and what needs you. All other colour comes from books (see src/lib/genre.ts).
+ */
 :root {
-  --paper: #f3eee4;
-  --paper-raised: #faf7f1;
-  --paper-sunk: #ebe4d6;
-  --ink: #1e1c19;
-  --ink-2: #5a544b;
-  --ink-3: #8b8377;
-  --rule: rgb(30 28 25 / 0.13);
-  --rule-strong: rgb(30 28 25 / 0.32);
-  --accent: #8a2e1f;
-  --accent-ink: #fbf5ee;
-  --accent-soft: #efe0d8;
-  --moss: #46593a;
-  --moss-soft: #e2e6d6;
-  --ochre: #9a6516;
-  --ochre-soft: #f1e5cc;
-  --focus: #8a2e1f;
-  --shelf: #3b2f25;
-  --shelf-shadow: rgb(30 28 25 / 0.16);
-  --spine-edge: rgb(255 255 255 / 0);
-  --shadow-book: 0 1px 0 rgb(30 28 25 / 0.08), 0 8px 18px -10px rgb(30 28 25 / 0.45);
+  --paper: #ffffff;
+  --lining: #dfe7e3;
+  --sunk: #cbd7d1;
+  --ink: #0a0c0b;
+  --ink-2: #48544f;
+  --pin: #f23c10;
+  /* The pin colour is too light for small text on white, so words use a deeper cut of it. */
+  --pin-text: #b32a08;
+  --label-card: #ffffff;
+  --label-ink: #0a0c0b;
+  --label-ink-2: #48544f;
+  --blank: #ffffff;
+  --blank-tone: #b3c2bb;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --paper: #15130f;
-    --paper-raised: #1d1a15;
-    --paper-sunk: #100e0b;
-    --ink: #ece5d8;
-    --ink-2: #b2a998;
-    --ink-3: #7e7669;
-    --rule: rgb(236 229 216 / 0.12);
-    --rule-strong: rgb(236 229 216 / 0.3);
-    --accent: #d2725b;
-    --accent-ink: #1a0f0b;
-    --accent-soft: #3a211a;
-    --moss: #9fb487;
-    --moss-soft: #232a1c;
-    --ochre: #d9a557;
-    --ochre-soft: #2e2414;
-    --focus: #d2725b;
-    --shelf: #5a4636;
-    --shelf-shadow: rgb(0 0 0 / 0.5);
-    --spine-edge: rgb(255 255 255 / 0.09);
-    --shadow-book: 0 1px 0 rgb(0 0 0 / 0.3), 0 10px 20px -10px rgb(0 0 0 / 0.8);
+  :root {
+    --paper: #0b0f0e;
+    --lining: #19211e;
+    --sunk: #2a3631;
+    --ink: #eaf1ee;
+    --ink-2: #a0b1aa;
+    --pin: #ff5a33;
+    --pin-text: #ff8463;
+    --label-card: #eef3f1;
+    --blank: #26302c;
     color-scheme: dark;
   }
 }
 
 @theme inline {
   --color-paper: var(--paper);
-  --color-paper-raised: var(--paper-raised);
-  --color-paper-sunk: var(--paper-sunk);
+  --color-lining: var(--lining);
+  --color-sunk: var(--sunk);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
-  --color-ink-3: var(--ink-3);
-  --color-rule: var(--rule);
-  --color-rule-strong: var(--rule-strong);
-  --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-accent-soft: var(--accent-soft);
-  --color-moss: var(--moss);
-  --color-moss-soft: var(--moss-soft);
-  --color-ochre: var(--ochre);
-  --color-ochre-soft: var(--ochre-soft);
+  --color-pin: var(--pin);
+  --color-pin-text: var(--pin-text);
+  --color-on-pin: #0a0c0b;
+  --color-label: var(--label-card);
+  --color-label-ink: var(--label-ink);
+  --color-label-ink-2: var(--label-ink-2);
   --font-sans: var(--font-ui);
-  --font-serif: var(--font-display);
-  --font-mono: var(--font-code);
-  --shadow-book: var(--shadow-book);
-  --color-shelf: var(--shelf);
-  --color-shelf-shadow: var(--shelf-shadow);
+  --font-display: var(--font-anybody);
+  --font-mono: var(--font-data);
 }
 
 @layer base {
-html {
-  background: var(--paper);
-  -webkit-text-size-adjust: 100%;
+  html {
+    background: var(--paper);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
+    line-height: 1.45;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--pin);
+    color: #0a0c0b;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--pin);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  summary,
+  label:has(input[type="checkbox"], input[type="radio"]) {
+    cursor: pointer;
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--ink);
+  }
 }
 
-body {
-  background: var(--paper);
-  color: var(--ink);
-  font-family: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
-  font-feature-settings: "ss01", "tnum" 0;
-  text-rendering: optimizeLegibility;
-}
+@layer components {
+  /* Titles. Anybody stretches: wide for headings, narrow on spines. */
+  .display {
+    font-family: var(--font-anybody), ui-sans-serif, sans-serif;
+    font-weight: 800;
+    font-stretch: 115%;
+    letter-spacing: -0.025em;
+    line-height: 1.02;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
 
-::selection {
-  background: var(--accent-soft);
-  color: var(--ink);
-}
+  /* What a field or a group of controls is called. */
+  .label {
+    font-size: 0.9375rem;
+    line-height: 1.3;
+    font-weight: 650;
+    color: var(--ink);
+  }
 
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
+  /* Numbers, places and measurements, as on a specimen label. */
+  .data {
+    font-family: var(--font-data), ui-monospace, monospace;
+    font-stretch: 75%;
+    font-size: 0.78rem;
+    line-height: 1.5;
+  }
 
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 12%, transparent);
-}
-}
+  /* A drawer: the lined surface books and moths lie on. */
+  .drawer {
+    background: var(--lining);
+    padding: 1rem;
+    min-width: 0;
+  }
 
-/* Small-caps catalogue labels. */
-.label {
-  font-size: 0.6875rem;
-  line-height: 1rem;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
+  /* The small card under a specimen. */
+  .tag {
+    display: block;
+    width: fit-content;
+    max-width: 100%;
+    background: var(--label-card);
+    color: var(--label-ink);
+    padding: 0.5rem 0.625rem;
+    font-family: var(--font-data), ui-monospace, monospace;
+    font-stretch: 75%;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .tag b {
+    display: block;
+    font-weight: 600;
+  }
 
-/* The board books stand on. */
-.shelf-board {
-  height: 7px;
-  border-radius: 1px;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--shelf) 80%, white) 0 1px, var(--shelf) 1px);
-}
-.shelf-board + .shelf-shade {
-  height: 10px;
-  margin-inline: 6px;
-  background: linear-gradient(180deg, var(--shelf-shadow), transparent);
-}
+  .link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 4px;
+  }
+  .link:hover {
+    text-decoration-color: var(--pin);
+    text-decoration-thickness: 3px;
+  }
 
-.num {
-  font-variant-numeric: tabular-nums;
-}
+  /* A choice in a set: filters, chips, segments. Black when chosen. */
+  .choice {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    min-height: 2.75rem;
+    padding: 0.4rem 0.875rem;
+    background: var(--lining);
+    color: var(--ink);
+    font-size: 0.9375rem;
+    font-weight: 550;
+    white-space: nowrap;
+  }
+  .choice:hover {
+    background: var(--sunk);
+  }
+  .choice[aria-current="true"],
+  .choice[aria-current="page"],
+  .choice[aria-pressed="true"],
+  .choice[aria-checked="true"] {
+    background: var(--ink);
+    color: var(--paper);
+  }
 
-.spine-text {
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-}
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
 
-/* Paper grain: barely-there noise so large surfaces don't read as flat UI. */
-.grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  .spine-text {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -163,23 +209,29 @@ textarea:focus-visible {
 
 /* ─── Bingo ─────────────────────────────────────────────────────────────────── */
 
-/* A dauber stamp landing on a finished square. */
+/* The finish sheet coming up, and the book filling with its colour. */
 @keyframes finish-sheet-in {
   from { transform: translateY(24px); opacity: 0; }
 }
 .finish-sheet[open] { animation: finish-sheet-in 260ms cubic-bezier(0.2, 0.8, 0.3, 1) both; }
 
+@keyframes finish-cover {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0); }
+}
+.finish-cover { animation: finish-cover 600ms 120ms cubic-bezier(0.3, 0.7, 0.2, 1) both; }
+
+/* The pin going into a square whose book is read. */
 @keyframes bingo-stamp {
-  0% { transform: scale(1.8) rotate(-28deg); opacity: 0; }
-  60% { transform: scale(0.92) rotate(-10deg); opacity: 1; }
-  100% { transform: scale(1) rotate(-12deg); opacity: 1; }
+  0% { transform: translateY(-14px) scale(1.5); opacity: 0; }
+  70% { transform: translateY(0) scale(0.85); opacity: 1; }
+  100% { transform: none; opacity: 1; }
 }
 .bingo-stamp { animation: bingo-stamp 420ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
 
 @keyframes finish-badge-in {
-  0% { transform: scale(0.4) rotate(-20deg); opacity: 0; }
-  70% { transform: scale(1.08) rotate(4deg); opacity: 1; }
-  100% { transform: scale(1) rotate(0); }
+  0% { transform: scale(0); }
+  100% { transform: scale(1); }
 }
 .finish-badge-in { animation: finish-badge-in 520ms 200ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
 
@@ -197,13 +249,12 @@ textarea:focus-visible {
 .bingo-confetti { animation: bingo-confetti 1100ms cubic-bezier(0.15, 0.6, 0.35, 1) forwards; }
 
 @keyframes bingo-banner {
-  0% { transform: scale(0.6) rotate(-6deg); opacity: 0; }
-  50% { transform: scale(1.08) rotate(2deg); opacity: 1; }
-  100% { transform: scale(1) rotate(-2deg); opacity: 1; }
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
 }
 .bingo-banner { animation: bingo-banner 600ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both; }
 
 @media (prefers-reduced-motion: reduce) {
-  .bingo-stamp, .bingo-banner, .finish-sheet[open], .finish-badge-in, .arrange-settle { animation: none; }
+  .bingo-stamp, .bingo-banner, .finish-sheet[open], .finish-badge-in, .finish-cover, .arrange-settle { animation: none; }
   .bingo-confetti { display: none; }
 }

@@ -23,6 +23,7 @@ import {
   rejectSpine,
   rematchSnap,
   scoreCandidate,
+  undoSpine,
   validateSnapUpload,
 } from "./snap";
 
@@ -124,6 +125,11 @@ describe("processSnap", () => {
     expect(session.status).toBe("ready");
     expect(rows[0]!.state).toBe("unmatched");
     expect(session.catalogueError).toBe(true);
+  });
+
+  it("doesn't match a scrap of two letters to a book called that, but still finds a two-letter title", async () => {
+    const { rows } = await snap([spine("SS"), spine("KING IT", "It", "Stephen King")], [], null, { fieldsOnly: [book("SS", "Someone Else"), book("It", "Stephen King")] });
+    expect(rows.map((r) => r.state)).toEqual(["unmatched", "matched"]);
   });
 
   it("records reader failures on the session with a friendly message", async () => {
@@ -351,7 +357,7 @@ describe("manual correction and manual add", () => {
   it("rejects a typed-in book without a title or with a bad ISBN", async () => {
     const { rows } = await snap([spine("~~~ smudge")]);
     await expect(correctSpine(db, me, rows[0]!.id, { title: "  " })).rejects.toMatchObject({ code: "invalid_input" });
-    await expect(createManualBook(db, { title: "X", isbn: "123" })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(createManualBook(db, me, { title: "X", isbn: "123" })).rejects.toMatchObject({ code: "invalid_input" });
   });
 
   it("inserts a missed book at the right place so the shelf order matches", async () => {
@@ -424,7 +430,7 @@ describe("matching again", () => {
 
   it("leaves spines the reader already decided on alone", async () => {
     const { session, rows } = await snap(spines(), [], null, { down: true });
-    const manual = await createManualBook(db, { title: "The Mothwing Atlas (signed)", author: "Ada Quill" });
+    const manual = await createManualBook(db, me, { title: "The Mothwing Atlas (signed)", author: "Ada Quill" });
     await confirmSpine(db, me, rows[0]!.id, manual.editionId);
     await rejectSpine(db, me, rows[1]!.id);
     expect(await rematchSnap(db, catalogue([mothwing, lantern]), me, session.id)).toEqual({ matched: 0, unreachable: false });
@@ -486,5 +492,99 @@ describe("matching again by itself", () => {
     await db.update(snapSessions).set({ matchedAt: null }).where(eq(snapSessions.id, session.id));
     await rematchSnap(db, catalogue([book("Mothwing", "Ada Quill")]), me, session.id);
     expect(needsRematch((await db.query.snapSessions.findFirst({ where: eq(snapSessions.id, session.id) }))!)).toBe(false);
+  });
+});
+
+describe("books of a series on one shelf", () => {
+  const country = book("Night Ferry: Dream Country", "Ada Quill");
+  const house = book("Night Ferry: The Doll House", "Ada Quill");
+  it("picks the volume the spine names, and looks it up when only another one is known", async () => {
+    await upsertBook(db, country);
+    const { rows } = await snap([spine("NIGHT FERRY THE DOLL HOUSE QUILL", "Night Ferry: The Doll House", "Ada Quill")], [country, house]);
+    expect(rows[0]!.state).toBe("matched");
+    const e = await db.query.editions.findFirst({ where: (t, { eq }) => eq(t.id, rows[0]!.chosenEditionId!) });
+    expect(e!.title).toBe("Night Ferry: The Doll House");
+  });
+  it("asks when the spine only says the name of the series", async () => {
+    const { rows } = await snap([spine("NIGHT FERRY QUILL", "Night Ferry", "Ada Quill")], [country, house]);
+    expect(rows[0]).toMatchObject({ state: "ambiguous" });
+    expect(rows[0]!.candidates).toHaveLength(2);
+  });
+});
+
+describe("decisions about spines", () => {
+  const lantern = book("Lantern Harbour", "Bo Ferren");
+  const lit = () => spine("LANTERN HARBOUR FERREN", "Lantern Harbour", "Bo Ferren");
+  const stateOf = async (id: string) => (await db.query.snapSpines.findFirst({ where: eq(snapSpines.id, id) }))!;
+
+  it("adds the second copy the reader asked for, even when another photo added the first", async () => {
+    const first = await snap([lit()], [lantern]);
+    const second = await snap([lit()], [lantern]);
+    await db.update(snapSessions).set({ createdAt: new Date(Date.now() - 60_000) }).where(eq(snapSessions.id, second.session.id));
+    await confirmAllMatched(db, me, first.session.id);
+    await commitSnap(db, me, first.session.id);
+    await markNewDuplicates(db, me, second.session.id);
+    await confirmSpine(db, me, second.rows[0]!.id);
+    expect(await commitSnap(db, me, second.session.id)).toMatchObject({ added: 1, skipped: 0 });
+    expect(await db.$count(copies)).toBe(2);
+  });
+
+  it("shows a skipped book as not added", async () => {
+    const first = await snap([lit()], [lantern]);
+    const second = await snap([lit()], [lantern]);
+    await db.update(snapSessions).set({ createdAt: new Date(Date.now() - 60_000) }).where(eq(snapSessions.id, second.session.id));
+    await confirmAllMatched(db, me, first.session.id);
+    await confirmAllMatched(db, me, second.session.id);
+    await commitSnap(db, me, first.session.id);
+    await commitSnap(db, me, second.session.id);
+    expect((await stateOf(second.rows[0]!.id)).state).toBe("duplicate");
+  });
+
+  it("asks before adding the same book twice from one photo", async () => {
+    const { session, rows } = await snap([lit(), lit()], [lantern]);
+    expect(rows.map((x) => x.state)).toEqual(["matched", "duplicate"]);
+    await confirmAllMatched(db, me, session.id);
+    expect(await commitSnap(db, me, session.id)).toMatchObject({ added: 1 });
+  });
+
+  it("takes a skip back, for matches, unknown spines and books added by hand", async () => {
+    const { session, rows } = await snap([lit(), spine("~ smudge")], [lantern]);
+    await rejectSpine(db, me, rows[0]!.id);
+    await undoSpine(db, me, rows[0]!.id);
+    expect(await stateOf(rows[0]!.id)).toMatchObject({ state: "matched", chosenEditionId: rows[0]!.chosenEditionId });
+    await rejectSpine(db, me, rows[1]!.id);
+    await undoSpine(db, me, rows[1]!.id);
+    expect((await stateOf(rows[1]!.id)).state).toBe("unmatched");
+    const missed = await addMissedBook(db, me, session.id, { title: "Brick", author: "Bo Ferren" }, null);
+    await rejectSpine(db, me, missed.id);
+    await undoSpine(db, me, missed.id);
+    expect(await stateOf(missed.id)).toMatchObject({ state: "matched", chosenEditionId: missed.chosenEditionId });
+    await expect(undoSpine(db, await makeUser(db, "Other"), missed.id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("keeps the ISBN of a book typed in during review", async () => {
+    const { rows } = await snap([spine("~ smudge")]);
+    await correctSpine(db, me, rows[0]!.id, { title: "Brick", author: "Bo Ferren", isbn: "9781590171998" });
+    const { chosenEditionId } = await stateOf(rows[0]!.id);
+    expect(await db.query.editions.findFirst({ where: (t, { eq }) => eq(t.id, chosenEditionId!) })).toMatchObject({ isbn13: "9781590171998", addedBy: me });
+  });
+
+  it("can't be pointed at a book another reader typed in", async () => {
+    const { rows } = await snap([spine("~ smudge")]);
+    const theirs = await createManualBook(db, await makeUser(db, "Other"), { title: "Diary" });
+    await expect(confirmSpine(db, me, rows[0]!.id, theirs.editionId)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("keeps the first result when a photo is read twice at once", async () => {
+    const session = await createSnapSession(db, me, { imagePath: "x.jpg", locationId: null });
+    const slow: SpineReader = {
+      name: "slow",
+      read: async () => {
+        await processSnap(db, reader([lit()]), catalogue([lantern]), me, session.id, image);
+        return { spines: [lit(), lit()], isShelf: true, usage: null };
+      },
+    };
+    await processSnap(db, slow, catalogue([lantern]), me, session.id, image);
+    expect(await db.$count(snapSpines, eq(snapSpines.sessionId, session.id))).toBe(1);
   });
 });

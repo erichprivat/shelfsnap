@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { addCopy } from "./copies";
 import { setStatus, startReread } from "./reading";
-import { addToList, clearListGoal, createList, deleteList, listBooks, listGoal, listProgress, setListGoal, listWithItems, moveInList, removeFromList, shareList, unshareList, updateList } from "./lists";
+import { addToList, clearListGoal, createList, deleteList, listBooks, listGoal, listProgress, setListGoal, listWithItems, MAX_LISTS, moveInList, moveToEnd, removeFromList, shareList, unshareList, updateList } from "./lists";
 
 let db: TestDb;
 let me: string;
@@ -34,6 +34,36 @@ describe("lists", () => {
     expect(await titles(l.id)).toEqual(["Alpha", "Bravo", "Charlie"]);
     await removeFromList(db, me, l.id, b.workId);
     expect(await titles(l.id)).toEqual(["Alpha", "Charlie"]);
+  });
+
+  it("adds at the top when asked, and moves a book to either end", async () => {
+    const l = await createList(db, me, { name: "L" });
+    const [a, b, c] = [await addBook(db, "Alpha", "X"), await addBook(db, "Bravo", "X"), await addBook(db, "Charlie", "X")];
+    await addToList(db, me, l.id, a.workId);
+    await addToList(db, me, l.id, b.workId);
+    await addToList(db, me, l.id, c.workId, null, "top");
+    expect(await titles(l.id)).toEqual(["Charlie", "Alpha", "Bravo"]);
+    await moveToEnd(db, me, l.id, c.workId);
+    await moveToEnd(db, me, l.id, c.workId);
+    expect(await titles(l.id)).toEqual(["Alpha", "Bravo", "Charlie"]);
+    await moveInList(db, me, l.id, b.workId, null);
+    expect(await titles(l.id)).toEqual(["Bravo", "Alpha", "Charlie"]);
+  });
+
+  it("takes the same book once when it's added twice at the same moment", async () => {
+    const l = await createList(db, me, { name: "L" });
+    const a = await addBook(db, "Alpha", "X");
+    const res = await Promise.allSettled([addToList(db, me, l.id, a.workId), addToList(db, me, l.id, a.workId)]);
+    expect(res.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(res.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "conflict" } });
+  });
+
+  it("limits how many lists and how long a note", async () => {
+    const l = await createList(db, me, { name: "L" });
+    const a = await addBook(db, "Alpha", "X");
+    await expect(addToList(db, me, l.id, a.workId, "x".repeat(1001))).rejects.toMatchObject({ code: "invalid_input" });
+    for (let i = 1; i < MAX_LISTS; i++) await createList(db, me, { name: `L${i}` });
+    await expect(createList(db, me, { name: "Too many" })).rejects.toThrow(/up to/);
   });
 
   it("can hold books the user doesn't own", async () => {
@@ -102,7 +132,7 @@ describe("list goals", () => {
     const l = await createList(db, me, { name: "Winter" });
     expect(listGoal(l, progress(5, 1), today)).toBeNull();
     const set = await setListGoal(db, me, l.id, { target: null, dueOn: "2026-12-31" }, today);
-    expect(listGoal(set, progress(5, 1), today)).toEqual({ target: 5, done: 1, left: 4, dueOn: "2026-12-31", daysLeft: 28, everyDays: 7, status: "open" });
+    expect(listGoal(set, progress(5, 1), today)).toEqual({ target: 5, done: 1, left: 4, dueOn: "2026-12-31", daysLeft: 28, everyDays: 7, perDay: null, status: "open" });
     const three = await setListGoal(db, me, l.id, { target: 3, dueOn: null }, today);
     expect(listGoal(three, progress(5, 3), today)).toMatchObject({ target: 3, left: 0, daysLeft: null, everyDays: null, status: "done" });
     await clearListGoal(db, me, l.id);
@@ -116,6 +146,13 @@ describe("list goals", () => {
     expect(listGoal({ hasGoal: true, goalTarget: 10, dueOn: null }, progress(4, 1), today)).toMatchObject({ target: 4, left: 3 });
     // Due today still counts as one day left.
     expect(listGoal({ hasGoal: true, goalTarget: null, dueOn: today }, progress(2, 1), today)).toMatchObject({ daysLeft: 1, everyDays: 1, status: "open" });
+  });
+
+  it("asks for more than one a day when there are more books than days", () => {
+    const g = { hasGoal: true, goalTarget: null, dueOn: "2026-12-08" };
+    expect(listGoal(g, progress(12, 0), today)).toMatchObject({ daysLeft: 5, left: 12, everyDays: null, perDay: 3 });
+    expect(listGoal(g, progress(5, 0), today)).toMatchObject({ everyDays: 1, perDay: null });
+    expect(listGoal(g, progress(2, 0), today)).toMatchObject({ everyDays: 2, perDay: null });
   });
 
   it("refuses odd goals and other people's lists", async () => {

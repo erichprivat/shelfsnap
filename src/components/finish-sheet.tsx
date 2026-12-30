@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { updateReadAction } from "@/app/actions/books";
+import { setStatusAction, updateReadAction } from "@/app/actions/books";
 import { placeBookAction } from "@/app/actions/challenges";
 import type { FinishChallenge, FinishSummary } from "@/domain/finish";
 import { BadgeArt } from "@/components/badge-art";
 import { Cover } from "@/components/cover";
 import { Rating } from "@/components/rating";
-import { Button, ErrorText, Field, Input, ProgressBar } from "@/components/ui";
+import { Button, ErrorText, Field, Input, ProgressBar, Textarea } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
 
@@ -46,83 +47,138 @@ export function ordinal(n: number) {
 }
 
 function headline(s: FinishSummary) {
-  if (!s.yearCount || !s.read.finishedAt) return "Another one for the shelf.";
+  if (!s.yearCount || !s.read.finishedAt) return "One more book read.";
   const year = s.read.finishedAt.slice(0, 4);
   return s.yearCount === 1 ? `Your first book of ${year}.` : `Your ${ordinal(s.yearCount)} book of ${year}.`;
 }
 
+/** Today where the reader is, as a date input writes it. */
+const localToday = () => new Date().toLocaleDateString("sv-SE");
+/** A finish older than this has settled into the book's history, so "not finished yet" would start a new read. */
+const isFresh = (finishedAt: string | null) => finishedAt !== null && Date.parse(`${finishedAt}T12:00:00Z`) > Date.now() - 1.5 * 86_400_000;
+
 function FinishSheet({ summary: s }: { summary: FinishSummary }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const router = useRouter();
   const [rating, setRating] = useState(s.read.rating);
+  const [startedAt, setStartedAt] = useState(s.read.startedAt ?? "");
   const [finishedAt, setFinishedAt] = useState(s.read.finishedAt ?? "");
   const [review, setReview] = useState(s.read.review ?? "");
-  const { pending, error, go } = useAction();
+  const [today] = useState(localToday);
+  const [canUndo] = useState(() => isFresh(s.read.finishedAt));
+  const { pending, error, go, setError } = useAction();
+  // The dates and note the server has. Whatever way the sheet closes, anything newer is saved first.
+  const saved = { startedAt: s.read.startedAt ?? "", finishedAt: s.read.finishedAt ?? "", review: s.read.review ?? "" };
 
   useEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
+    // Start at the top, not on half a star.
+    d?.querySelector<HTMLElement>("#finish-title")?.focus();
   }, []);
 
   const rate = (v: number | null) => {
+    const before = rating;
     setRating(v);
-    go(() => updateReadAction(s.workId, s.read.id, { rating: v }));
+    go(async () => {
+      const res = await updateReadAction(s.workId, s.read.id, { rating: v });
+      if (!res.ok) setRating(before);
+      return res;
+    });
   };
 
-  const changed = finishedAt !== (s.read.finishedAt ?? "") || review.trim() !== (s.read.review ?? "");
-  const done = () => {
-    if (!changed) return closeFinishSheet();
-    go(() => updateReadAction(s.workId, s.read.id, { finishedAt: finishedAt || null, review }), closeFinishSheet);
+  const patch = () => ({
+    ...(startedAt !== saved.startedAt ? { startedAt: startedAt || null } : {}),
+    ...(finishedAt !== saved.finishedAt ? { finishedAt: finishedAt || null } : {}),
+    ...(review.trim() !== saved.review ? { review } : {}),
+  });
+  const wrongDate = () => {
+    if (startedAt > today || finishedAt > today) return "That day hasn't come yet. Pick today or earlier.";
+    if (startedAt && finishedAt && finishedAt < startedAt) return "You can't finish a book before you start it. Check the two dates.";
+    return null;
   };
+
+  /** Saves what's new, then leaves: closing the sheet, or for the page a link in it goes to. */
+  const leave = (href?: string) => {
+    const out = () => {
+      closeFinishSheet();
+      if (href) router.push(href);
+    };
+    const changes = patch();
+    if (Object.keys(changes).length === 0) return out();
+    const wrong = wrongDate();
+    if (wrong) return setError(wrong);
+    go(() => updateReadAction(s.workId, s.read.id, changes), out);
+  };
+  const follow = (href: string) => (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    leave(href);
+  };
+
+  /** Back to reading. The dates go with the finish; the note stays with the read. */
+  const undo = () =>
+    go(async () => {
+      if (review.trim() !== saved.review) {
+        const res = await updateReadAction(s.workId, s.read.id, { review });
+        if (!res.ok) return res;
+      }
+      return setStatusAction(s.workId, "reading");
+    }, closeFinishSheet);
 
   return (
     <dialog
       ref={dialog}
       aria-labelledby="finish-title"
-      onClose={closeFinishSheet}
-      onClick={(e) => e.target === dialog.current && dialog.current?.close()}
-      className="finish-sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-[10px] border border-rule-strong bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/40 sm:m-auto sm:max-w-lg sm:rounded-[6px]"
+      onCancel={(e) => {
+        // Escape: save first, and stay open if that fails.
+        e.preventDefault();
+        if (!pending) leave();
+      }}
+      onClose={() => {
+        // The browser can force a dialog shut on a second Escape. The note still gets saved.
+        const changes = patch();
+        if (Object.keys(changes).length > 0 && !wrongDate()) void updateReadAction(s.workId, s.read.id, changes);
+        closeFinishSheet();
+      }}
+      onClick={(e) => e.target === dialog.current && !pending && leave()}
+      className="finish-sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto bg-paper p-0 text-ink backdrop:bg-[#0a0c0b]/60 sm:m-auto sm:max-w-xl"
     >
       <form
-        method="dialog"
-        className="flex flex-col gap-6 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-7"
+        className="flex flex-col gap-7 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-7"
         onSubmit={(e) => {
           e.preventDefault();
-          done();
+          leave();
         }}
       >
-        <div className="mx-auto -mt-2 h-1 w-10 rounded-full bg-rule-strong sm:hidden" aria-hidden />
-        <header className="flex items-center gap-4">
-          <div className="relative w-16 shrink-0">
-            <Cover seed={s.workId} title={s.title} authors={s.author ? [s.author] : []} url={s.coverUrl} size="sm" />
-            <span className="bingo-stamp absolute -right-3 -bottom-2 -rotate-12 rounded-[3px] border-2 border-moss bg-paper px-1.5 py-0.5 text-[11px] font-bold tracking-[0.12em] text-moss">READ</span>
-          </div>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="label">Finished</span>
-            <h2 id="finish-title" className="font-serif text-2xl leading-tight">
+        <header className="flex items-end gap-4">
+          <Cover seed={s.workId} title={s.title} authors={s.author ? [s.author] : []} url={s.coverUrl} size="sm" genre={s.genre} fill="full" className="finish-cover w-24 shrink-0 sm:w-28" />
+          <div className="flex min-w-0 flex-col gap-2">
+            <h2 id="finish-title" tabIndex={-1} className="outline-none display text-[1.7rem] sm:text-[2.1rem]">
               {s.title}
             </h2>
-            <p className="text-sm text-ink-2">{headline(s)}</p>
+            <p className="text-[17px]">{headline(s)}</p>
           </div>
         </header>
 
-        <section className="flex flex-col items-center gap-1.5 border-y border-rule py-5">
-          <span className="font-serif text-lg">How was it?</span>
+        <section className="flex flex-col gap-2">
+          <h3 className="label">How was it?</h3>
           <Rating value={rating} onChange={rate} large />
         </section>
 
         {s.badges.length > 0 && (
-          <section className="flex flex-col gap-3">
-            <span className="label">{s.badges.length === 1 ? "New badge" : "New badges"}</span>
+          <section className="drawer flex flex-col gap-3">
+            <h3 className="label">{s.badges.length === 1 ? "New badge" : "New badges"}</h3>
             <ul className="flex flex-col gap-3">
               {s.badges.map((b) => (
                 <li key={b.id}>
-                  <Link href="/badges" onClick={closeFinishSheet} className="group flex items-center gap-4">
-                    <BadgeArt id={b.id} tier={b.tier} size={64} className="finish-badge-in" />
+                  <Link href="/badges" onClick={follow("/badges")} className="group flex items-center gap-4">
+                    <BadgeArt id={b.id} tier={b.tier} size={72} className="finish-badge-in" />
                     <span className="flex flex-col">
-                      <span className="font-serif text-lg leading-tight group-hover:underline">
-                        {b.art} · {b.tierName}
+                      <span className="text-[17px] leading-tight font-semibold group-hover:underline">
+                        {b.genre}, level {b.tier}
                       </span>
-                      <span className="text-sm text-ink-2">{b.tier === 1 ? `Your first ${b.genre.toLowerCase()} book.` : `${b.genre}: ${b.tier === 2 ? "five" : "fifteen"} books read.`}</span>
+                      <span className="text-[15px]">{["Your first one.", "Five books read.", "Fifteen books read."][b.tier - 1]}</span>
                     </span>
                   </Link>
                 </li>
@@ -132,101 +188,94 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
         )}
 
         {s.challenges.length > 0 && (
-          <section className="flex flex-col gap-3">
-            <span className="label">Your challenges</span>
-            <ul className="flex flex-col gap-3">
+          <section className="drawer flex flex-col gap-3">
+            <h3 className="label">Your challenges</h3>
+            <ul className="flex flex-col gap-5">
               {s.challenges.map((c) => (
-                <ChallengeLine key={c.id} workId={s.workId} c={c} />
+                <ChallengeLine key={c.id} workId={s.workId} c={c} onOpen={follow(`/challenges/${c.id}`)} />
               ))}
             </ul>
           </section>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
-          <Field label="Finished on">
-            <Input type="date" value={finishedAt} onChange={(e) => setFinishedAt(e.target.value)} className="h-10 text-sm" />
-          </Field>
-          <Field label="A line to remember it by">
-            <textarea
-              value={review}
-              onChange={(e) => setReview(e.target.value)}
-              rows={2}
-              placeholder="Optional"
-              className="w-full rounded-[3px] border border-rule-strong bg-paper-raised p-2.5 font-serif text-[15px] focus:border-ink focus:outline-none"
-            />
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 min-[420px]:grid-cols-2">
+            <Field label="Started">
+              <Input type="date" value={startedAt} max={finishedAt || today} onChange={(e) => setStartedAt(e.target.value)} />
+            </Field>
+            <Field label="Finished">
+              <Input type="date" value={finishedAt} max={today} onChange={(e) => setFinishedAt(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Your note">
+            <Textarea value={review} onChange={(e) => setReview(e.target.value)} rows={3} maxLength={20_000} placeholder="What do you want to remember about it?" />
           </Field>
         </div>
 
-        <ErrorText>{error}</ErrorText>
-        <div className="flex items-center justify-between gap-3">
-          <Link href={`/book/${s.workId}`} onClick={closeFinishSheet} className="text-sm text-ink-3 underline-offset-4 hover:text-ink hover:underline">
-            Open the book
-          </Link>
-          <Button disabled={pending}>{changed ? "Save" : "Done"}</Button>
+        <div className="flex flex-col gap-3">
+          <ErrorText>{error}</ErrorText>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <Button size="lg" disabled={pending}>
+              {pending ? "Saving…" : "Done"}
+            </Button>
+            <div className="flex flex-wrap gap-x-5">
+              {canUndo && (
+                <button type="button" disabled={pending} onClick={undo} className="link min-h-11 text-[15px]">
+                  Not finished yet
+                </button>
+              )}
+              <Link href={`/book/${s.workId}`} onClick={follow(`/book/${s.workId}`)} className="link flex min-h-11 items-center text-[15px]">
+                Open the book
+              </Link>
+            </div>
+          </div>
         </div>
       </form>
     </dialog>
   );
 }
 
-function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
+function ChallengeLine({ workId, c, onOpen }: { workId: string; c: FinishChallenge; onOpen: (e: React.MouseEvent) => void }) {
   const [placed, setPlaced] = useState<string | null>(null);
   const { pending, error, go } = useAction();
-  const title = (
-    <Link href={`/challenges/${c.id}`} className="font-serif text-[17px] hover:underline">
-      {c.title}
-    </Link>
-  );
-
-  if (c.kind === "counts") {
-    return (
-      <li className="flex flex-col gap-1.5">
-        <div className="flex items-baseline justify-between gap-3">
-          {title}
-          <span className="num text-sm text-ink-2">
-            {c.progress.done} of {plural(c.progress.goal, "book")}
-          </span>
-        </div>
-        <ProgressBar done={c.progress.done} goal={c.progress.goal} />
-        {c.justCompleted && <span className="text-sm font-medium text-moss">Goal reached. Well read!</span>}
-      </li>
-    );
-  }
-
-  const stamped = c.stampedOn ?? placed;
-  const squares = c.progress.done + (placed ? 1 : 0);
+  const href = `/challenges/${c.id}`;
+  const on = c.kind === "bingo" ? (c.stampedOn ?? placed) : null;
+  const done = c.progress.done + (placed ? 1 : 0);
   return (
     <li className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-3">
-        {title}
-        <span className="num text-sm text-ink-2">
-          {squares} of {c.progress.goal} squares
-        </span>
-      </div>
-      {stamped ? (
-        <span className="text-sm text-moss">Stamped “{stamped}”</span>
-      ) : c.squares.length > 0 ? (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-sm text-ink-2">It fits {c.squares.length === 1 ? "a square" : "these squares"}. Stamp one:</span>
-          <div className="flex flex-wrap gap-1.5">
-            {c.squares.slice(0, 4).map((q) => (
-              <button
-                key={q.square}
-                type="button"
-                disabled={pending}
-                onClick={() => go(() => placeBookAction(c.id, q.square, workId), () => setPlaced(q.label))}
-                className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 hover:border-moss hover:text-moss disabled:opacity-60"
-              >
-                {q.label}
-              </button>
-            ))}
+      <Link href={href} onClick={onOpen} className="self-start text-[17px] font-semibold underline-offset-4 hover:underline">
+        {c.title}
+      </Link>
+      <ProgressBar done={done} goal={c.progress.goal} label={c.title} />
+      <span className="data">
+        {done} of {plural(c.progress.goal, c.kind === "bingo" ? "square" : "book")}
+      </span>
+      {c.kind === "counts" && c.justCompleted && <span className="font-semibold">Goal reached.</span>}
+      {c.kind === "bingo" &&
+        (on ? (
+          <span className="text-[15px]">On your card: {on}</span>
+        ) : c.squares.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-[15px]">{c.squares.length === 1 ? "It fits this square:" : "It fits these squares. Pick one:"}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {c.squares.slice(0, 4).map((q) => (
+                <button
+                  key={q.square}
+                  type="button"
+                  disabled={pending}
+                  onClick={() => go(() => placeBookAction(c.id, q.square, workId), () => setPlaced(q.label))}
+                  className="choice h-auto bg-paper text-left whitespace-normal disabled:opacity-60"
+                >
+                  {q.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
-      ) : (
-        <Link href={`/challenges/${c.id}`} className="text-sm text-ink-3 hover:text-ink">
-          Put it on a square yourself →
-        </Link>
-      )}
+        ) : (
+          <Link href={href} onClick={onOpen} className="link flex min-h-11 items-center self-start text-[15px]">
+            Choose a square for it
+          </Link>
+        ))}
       <ErrorText>{error}</ErrorText>
     </li>
   );

@@ -3,7 +3,9 @@ import type { DbLike } from "@/db";
 import { user } from "@/db/schema";
 import { notFound } from "./errors";
 import { befriend } from "./friends";
-import { plateOf, readerName, type Plate } from "./profile";
+import { mothOf, mothsOf } from "./moths";
+import { readerName } from "./profile";
+import { BLANK_MOTH, type MothSpec } from "@/lib/moth";
 
 /**
  * Personal invite links: every reader has /i/<code>. During the invite-only beta it lets a friend
@@ -44,7 +46,7 @@ export type PersonalInvite = {
   inviterEmail: string;
   name: string;
   handle: string | null;
-  plate: Plate;
+  moth: MothSpec;
   /** Readers who joined through this link. */
   used: number;
 };
@@ -55,7 +57,7 @@ export async function personalInvite(db: DbLike, rawCode: string | null | undefi
   const inviter = await db.query.user.findFirst({ where: eq(user.inviteCode, code) });
   if (!inviter) return null;
   const used = await db.$count(user, eq(user.invitedBy, inviter.id));
-  return { inviterId: inviter.id, inviterEmail: inviter.email, name: readerName(inviter), handle: inviter.handle, plate: plateOf(inviter), used };
+  return { inviterId: inviter.id, inviterEmail: inviter.email, name: readerName(inviter), handle: inviter.handle, moth: await mothOf(db, inviter.id), used };
 }
 
 /** Whether a link still has room: readers get INVITES_PER_READER, some (admins) have no limit. */
@@ -82,7 +84,8 @@ export async function acceptInvite(db: DbLike, userId: string, invite: Pick<Pers
 /** The readers who joined through someone's link, newest first. */
 export async function inviteesOf(db: DbLike, userId: string) {
   const rows = await db.query.user.findMany({ where: eq(user.invitedBy, userId) });
+  const moths = await mothsOf(db, rows.map((u) => u.id));
   return rows
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-    .map((u) => ({ name: readerName(u), handle: u.handle, plate: plateOf(u), joinedOn: u.createdAt.toISOString().slice(0, 10) }));
+    .map((u) => ({ name: readerName(u), handle: u.handle, moth: moths.get(u.id) ?? BLANK_MOTH, joinedOn: u.createdAt.toISOString().slice(0, 10) }));
 }

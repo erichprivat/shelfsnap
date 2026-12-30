@@ -1,29 +1,35 @@
 import { and, desc, eq, gte, isNotNull, isNull, lte } from "drizzle-orm";
 import type { Db } from "@/db";
-import { lists, readThroughs, works } from "@/db/schema";
+import type { Genre } from "@/lib/genre";
+import { lists, readThroughs, snapSessions, works } from "@/db/schema";
 import { category } from "./bingo-categories";
-import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard } from "./challenges";
-import { libraryItems, type LibraryItem } from "./library";
+import { bingoBoard, challengesFor, expectedByNow, type ChallengeCard, justEnded } from "./challenges";
+import { isToBuy, libraryItems, type LibraryItem } from "./library";
 import { friendsOverview } from "./friends";
 import { listsSharedWith } from "./list-shares";
 import { listBooks, listGoal, listProgress } from "./lists";
 
 /** One thing on Home that wants the reader's attention, with where to go about it. */
 export type NeedsYou = {
-  kind: "overdue" | "due" | "friend" | "list" | "shared" | "rate" | "bingo" | "unshelved" | "behind";
+  kind: "snap" | "overdue" | "due" | "friend" | "list" | "shared" | "rate" | "bingo" | "unshelved" | "behind";
   title: string;
   body: string;
   href: string;
   cta: string;
+  /** Set when the card can do the job itself instead of sending the reader elsewhere. */
+  returns?: { workId: string; copyId: string };
 };
 
-export type HomeBook = { workId: string; title: string; author: string | null; coverUrl: string | null };
+export type HomeBook = { workId: string; title: string; author: string | null; coverUrl: string | null; genre: Genre };
 
 export type Home = {
+  /** Books owned. */
   books: number;
+  /** Everything owned or tracked. */
+  tracked: number;
   reading: HomeBook[];
   needs: NeedsYou[];
-  /** Running challenges, the one most behind first. */
+  /** Running challenges, the one most behind first; then ones yet to start, then ones that just ended. */
   challenges: (ChallengeCard & { behindBy: number })[];
   counts: { wantToRead: number; wishlist: number; lent: number; unshelved: number };
 };
@@ -36,7 +42,7 @@ const LIST_SOON_DAYS = 7;
 const LIST_GRACE_DAYS = 7;
 const daysBefore = (today: string, days: number) => new Date(Date.parse(`${today}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
-const book = (i: LibraryItem): HomeBook => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, coverUrl: i.coverUrl });
+const book = (i: LibraryItem): HomeBook => ({ workId: i.workId, title: i.title, author: i.authors[0] ?? null, coverUrl: i.coverUrl, genre: i.genre });
 const weekday = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
@@ -52,15 +58,32 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
   const reading = items.filter((i) => i.status === "reading").map(book);
   const needs: NeedsYou[] = [];
 
-  const overdue = copies.filter(({ copy }) => copy.lentTo && copy.dueBackAt && copy.dueBackAt < today);
+  const overdue = copies.filter(({ copy }) => copy.lentTo && copy.dueBackAt && copy.dueBackAt < today).sort((a, b) => a.copy.dueBackAt!.localeCompare(b.copy.dueBackAt!));
   if (overdue[0]) {
     const { item, copy } = overdue[0];
     needs.push({
       kind: "overdue",
       title: overdue.length === 1 ? `${item.title} is overdue` : `${overdue.length} loans are overdue`,
       body: overdue.length === 1 ? `${copy.lentTo} was due to bring it back on ${shortDate(copy.dueBackAt!)}.` : `Oldest: ${item.title}, with ${copy.lentTo}.`,
-      href: overdue.length === 1 ? `/book/${item.workId}` : "/library?show=lent",
+      href: overdue.length === 1 ? `/book/${item.workId}` : "/library?show=lent&view=list",
       cta: overdue.length === 1 ? "Mark returned" : "See loans",
+      ...(overdue.length === 1 ? { returns: { workId: item.workId, copyId: copy.id } } : {}),
+    });
+  }
+
+  // A photo that's been read but not shelved yet: easy to forget once the tab is closed.
+  const openSnaps = await db.query.snapSessions.findMany({
+    where: and(eq(snapSessions.userId, userId), eq(snapSessions.status, "ready")),
+    orderBy: [desc(snapSessions.createdAt)],
+    columns: { id: true },
+  });
+  if (openSnaps[0]) {
+    needs.push({
+      kind: "snap",
+      title: openSnaps.length === 1 ? "A shelf photo is waiting to be checked" : `${openSnaps.length} shelf photos are waiting to be checked`,
+      body: "Its books aren't in your library until you shelve them.",
+      href: openSnaps.length === 1 ? `/snap/${openSnaps[0].id}` : "/snap",
+      cta: "Check",
     });
   }
 
@@ -147,7 +170,8 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
     needs.push({ kind: "rate", title: `How was ${title}?`, body: "You finished it recently. A rating and a line or two help you remember it.", href: `/book/${unrated.workId}#history`, cta: "Rate it" });
   }
 
-  const running = (await challengesFor(db, userId)).filter((c) => c.startsOn <= today && c.endsOn >= today);
+  const joined = await challengesFor(db, userId);
+  const running = joined.filter((c) => c.startsOn <= today && c.endsOn >= today);
   for (const c of running.filter((c) => c.kind === "bingo")) {
     const board = await bingoBoard(db, userId, c, today);
     const fit = board.finished.find((b) => b.fits.length > 0);
@@ -169,22 +193,27 @@ export async function homeFor(db: Db, userId: string, today: string): Promise<Ho
     });
   }
 
-  const challenges = running
+  const still = running
     .map((c) => ({ ...c, behindBy: Math.round(expectedByNow(c, c.progress.goal, today) - c.progress.done) }))
     .sort((a, b) => b.behindBy - a.behindBy);
-  const behind = challenges.find((c) => c.behindBy >= 2 && c.progress.done < c.progress.goal);
+  const behind = still.find((c) => c.behindBy >= 2 && c.progress.done < c.progress.goal);
   if (behind) {
     needs.push({ kind: "behind", title: `${behind.title} needs you`, body: `${behind.behindBy} ${behind.kind === "bingo" ? "squares" : "books"} behind pace.`, href: `/challenges/${behind.id}`, cta: "Open it" });
   }
 
+  const upcoming = joined.filter((c) => c.startsOn > today).sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  const ended = joined.filter((c) => justEnded(c, today)).sort((a, b) => b.endsOn.localeCompare(a.endsOn));
+  const challenges = [...still, ...[...upcoming, ...ended].map((c) => ({ ...c, behindBy: 0 }))];
+
   return {
     books: owned.length,
+    tracked: items.length,
     reading,
     needs: needs.slice(0, MAX_NEEDS),
     challenges,
     counts: {
-      wantToRead: owned.filter((i) => i.status === null || i.status === "want_to_read").length,
-      wishlist: items.filter((i) => i.copies.length === 0 && i.status === "want_to_read").length,
+      wantToRead: items.filter((i) => i.status === "want_to_read").length,
+      wishlist: items.filter(isToBuy).length,
       lent: copies.filter(({ copy }) => copy.lentTo).length,
       unshelved,
     },

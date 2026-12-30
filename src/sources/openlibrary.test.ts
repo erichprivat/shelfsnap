@@ -67,6 +67,19 @@ describe("OpenLibrarySource", () => {
     expect(await src.search("  ", 5)).toEqual([]);
   });
 
+  it("looks up names under three characters by title, which free text refuses", async () => {
+    const { fetchImpl, calls } = sequence(Response.json({ docs: [{ key: "/works/OL1W", title: "It" }] }));
+    expect(await new OpenLibrarySource(fetchImpl).search("It", 5)).toHaveLength(1);
+    expect(calls[0]).toContain("title=It");
+    expect(calls[0]).not.toContain("q=");
+  });
+
+  it("treats a refused query as no result, not an outage", async () => {
+    const { fetchImpl, calls } = sequence(new Response("", { status: 422 }));
+    expect(await new OpenLibrarySource(fetchImpl, "test", { sleep: noWait }).search("lantern", 5)).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
   describe("retries", () => {
     const ok = Response.json({ docs: [{ key: "/works/OL1W", title: "Lantern Harbour" }] });
 

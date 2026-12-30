@@ -6,7 +6,7 @@ import { latestAllowedDate, requireDate, todayUtc, type IsoDate } from "./dates"
 
 type ReadThrough = typeof readThroughs.$inferSelect;
 
-const MAX_REVIEW = 20_000;
+export const MAX_REVIEW = 20_000;
 
 async function assertWork(db: DbLike, workId: string) {
   const w = await db.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
@@ -20,15 +20,15 @@ export async function getStatus(db: DbLike, userId: string, workId: string): Pro
   return row?.status ?? null;
 }
 
-async function writeStatus(db: DbLike, userId: string, workId: string, status: ReadingStatus | null) {
+async function writeStatus(db: DbLike, userId: string, workId: string, status: ReadingStatus | null, now = new Date()) {
   if (status === null) {
     await db.delete(readingStatus).where(and(eq(readingStatus.userId, userId), eq(readingStatus.workId, workId)));
     return;
   }
   await db
     .insert(readingStatus)
-    .values({ userId, workId, status })
-    .onConflictDoUpdate({ target: [readingStatus.userId, readingStatus.workId], set: { status, updatedAt: new Date() } });
+    .values({ userId, workId, status, updatedAt: now })
+    .onConflictDoUpdate({ target: [readingStatus.userId, readingStatus.workId], set: { status, updatedAt: now } });
 }
 
 async function openReadThrough(db: DbLike, userId: string, workId: string) {
@@ -36,6 +36,22 @@ async function openReadThrough(db: DbLike, userId: string, workId: string) {
     where: and(eq(readThroughs.userId, userId), eq(readThroughs.workId, workId), eq(readThroughs.outcome, "in_progress")),
     orderBy: [desc(readThroughs.createdAt)],
   });
+}
+
+/** Taking a finish back within this long means it was a mistake; later, it's a new chapter in the book's history. */
+const UNDO_MS = 24 * 3_600_000;
+
+/** The finish the reader recorded a moment ago, if moving on from it now should take it back. */
+async function freshFinish(db: DbLike, userId: string, workId: string, now: Date) {
+  const s = await db.query.readingStatus.findFirst({ where: and(eq(readingStatus.userId, userId), eq(readingStatus.workId, workId)) });
+  if (!s || (s.status !== "read" && s.status !== "dnf") || now.getTime() - s.updatedAt.getTime() > UNDO_MS) return null;
+  const reads = await db.query.readThroughs.findMany({
+    where: and(eq(readThroughs.userId, userId), eq(readThroughs.workId, workId), eq(readThroughs.outcome, s.status === "read" ? "finished" : "dnf")),
+    orderBy: [desc(readThroughs.createdAt)],
+  });
+  // Imported history arrives in one go too; only a read finished around now is one just marked by hand.
+  const recent = new Date(now.getTime() - 2 * UNDO_MS).toISOString().slice(0, 10);
+  return reads.find((r) => r.finishedAt !== null && r.finishedAt >= recent) ?? null;
 }
 
 function checkedDate(raw: string | null | undefined, field: string, now: Date): IsoDate | null {
@@ -65,16 +81,28 @@ export async function setStatus(
   status: ReadingStatus,
   opts: SetStatusOptions = {},
 ) {
+  // In one step, so a double tap can't record the same read twice.
+  await db.transaction((tx) => moveToStatus(tx, userId, workId, status, opts));
+}
+
+async function moveToStatus(db: DbLike, userId: string, workId: string, status: ReadingStatus, opts: SetStatusOptions) {
   await assertWork(db, workId);
   const now = opts.now ?? new Date();
   const current = await getStatus(db, userId, workId);
   if (current === status) return;
 
-  const open = await openReadThrough(db, userId, workId);
+  let open = await openReadThrough(db, userId, workId);
+  const undone = open ? null : await freshFinish(db, userId, workId, now);
   const date = opts.dateUnknown ? null : (checkedDate(opts.date, "Date", now) ?? todayUtc(now));
+
+  // "Read" by mistake: the read goes back to being open, with its start date, rating and review kept for later.
+  if (undone && (status === "reading" || status === "paused" || status === "read" || status === "dnf")) {
+    [open] = await db.update(readThroughs).set({ outcome: "in_progress", finishedAt: null }).where(eq(readThroughs.id, undone.id)).returning();
+  }
 
   switch (status) {
     case "want_to_read":
+      if (undone && !undone.rating && !undone.review) await db.delete(readThroughs).where(eq(readThroughs.id, undone.id));
       if (open) await db.delete(readThroughs).where(eq(readThroughs.id, open.id));
       break;
     case "reading":
@@ -101,7 +129,8 @@ export async function setStatus(
           throw invalid("The finish date can't be before you started");
         }
         await db.update(readThroughs).set({ outcome, finishedAt: date }).where(eq(readThroughs.id, open.id));
-      } else {
+      } else if (current !== null || opts.date || !(await hasRead(db, userId, workId, outcome))) {
+        // With no status but a finished read on record, "Read" only puts the status back.
         await db.insert(readThroughs).values({
           userId,
           workId,
@@ -113,11 +142,19 @@ export async function setStatus(
       break;
     }
   }
-  await writeStatus(db, userId, workId, status);
+  await writeStatus(db, userId, workId, status, now);
+}
+
+async function hasRead(db: DbLike, userId: string, workId: string, outcome: ReadThrough["outcome"]) {
+  return (await db.$count(readThroughs, and(eq(readThroughs.userId, userId), eq(readThroughs.workId, workId), eq(readThroughs.outcome, outcome)))) > 0;
 }
 
 /** Starts a fresh read of a book that's already been read or abandoned. Earlier reads stay in history. */
 export async function startReread(db: DbLike, userId: string, workId: string, opts: { date?: string | null; now?: Date } = {}) {
+  await db.transaction((tx) => openReread(tx, userId, workId, opts));
+}
+
+async function openReread(db: DbLike, userId: string, workId: string, opts: { date?: string | null; now?: Date }) {
   const current = await getStatus(db, userId, workId);
   if (current !== "read" && current !== "dnf") throw invalid("Only finished or abandoned books can be started again");
   const now = opts.now ?? new Date();
@@ -130,8 +167,10 @@ export async function startReread(db: DbLike, userId: string, workId: string, op
   await writeStatus(db, userId, workId, "reading");
 }
 
-/** Stops tracking a book's reading status. Finished reads stay as history; an unfinished one is dropped. */
-export async function clearStatus(db: DbLike, userId: string, workId: string) {
+/** Stops tracking a book's reading status. Finished reads stay as history; an unfinished one, or a finish just marked, is dropped. */
+export async function clearStatus(db: DbLike, userId: string, workId: string, now = new Date()) {
+  const undone = await freshFinish(db, userId, workId, now);
+  if (undone && !undone.rating && !undone.review) await db.delete(readThroughs).where(eq(readThroughs.id, undone.id));
   const open = await openReadThrough(db, userId, workId);
   if (open) await db.delete(readThroughs).where(eq(readThroughs.id, open.id));
   await writeStatus(db, userId, workId, null);

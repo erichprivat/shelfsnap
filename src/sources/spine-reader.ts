@@ -25,8 +25,10 @@ export class SpineReaderError extends Error {
   constructor(
     message: string,
     readonly usage: ModelUsage | null = null,
+    /** What went wrong underneath, for the log; readers only see the message. */
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, { cause });
   }
 }
 
@@ -109,8 +111,8 @@ export class ClaudeSpineReader implements SpineReader {
         ],
       });
     } catch (e) {
-      if (e instanceof Anthropic.RateLimitError) throw new SpineReaderError("We're reading a lot of shelves right now. Try again in a minute.");
-      if (e instanceof Anthropic.APIError) throw new SpineReaderError("The spine reader is unavailable right now. Try again shortly.");
+      if (e instanceof Anthropic.RateLimitError) throw new SpineReaderError("We're reading a lot of shelves right now. Try again in a minute.", null, e);
+      if (e instanceof Anthropic.APIError) throw new SpineReaderError("The spine reader is unavailable right now. Try again shortly.", null, e);
       throw e;
     }
     // A failed read is still billed, so its usage travels with the error and counts against the limits.

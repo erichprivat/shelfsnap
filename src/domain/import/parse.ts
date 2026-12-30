@@ -15,7 +15,8 @@ type Raw = Record<string, string | undefined>;
 const GOODREADS_HEADERS = ["Book Id", "Title", "Author", "Exclusive Shelf"];
 const STORYGRAPH_HEADERS = ["Title", "Authors", "Read Status"];
 
-const get = (r: Raw, k: string) => (r[k] ?? "").trim();
+/** Our own export puts an apostrophe before text a spreadsheet would run as a formula (see exportCsv in ../account). */
+const get = (r: Raw, k: string) => (r[k] ?? "").replace(/^'(?=[=+\-@\t\r])/, "").trim();
 const int = (s: string) => {
   const n = Number.parseInt(s.replace(/[^\d-]/g, ""), 10);
   return Number.isFinite(n) ? n : null;
@@ -95,10 +96,14 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
     .filter(Boolean);
 
   const exclusive = get(r, "Exclusive Shelf");
+  let shelf: string | null = null;
   let status = statusFromShelf(exclusive);
   if (status === undefined) {
     status = shelves.map(statusFromShelf).find((s) => s !== undefined) ?? null;
-    if (status === null && exclusive) warnings.push(`Unknown shelf “${exclusive}” — imported without a reading status`);
+    if (status === null && exclusive) {
+      shelf = exclusive;
+      warnings.push(`On your shelf “${exclusive}”, which isn't a reading status. It's on a list with that name`);
+    }
   }
 
   const ownedCount = int(get(r, "Owned Copies")) ?? 0;
@@ -111,6 +116,9 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
   const dateRead = parseDate(get(r, "Date Read"));
   const review = htmlToText(get(r, "My Review"));
   const note = htmlToText(get(r, "Private Notes"));
+  // Goodreads exports half and quarter stars as decimals ("4.75"), so this can't go through int(), as it once did.
+  const rating = toHalfStars(Number.parseFloat(get(r, "My Rating")));
+  const misread = toHalfStars(int(get(r, "My Rating")));
 
   return {
     line,
@@ -132,7 +140,9 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
     ownedCopies,
     ownedFormat,
     reads: readsFor(status, dateRead, readCount),
-    rating: toHalfStars(int(get(r, "My Rating"))),
+    rating,
+    misreadRating: misread !== rating ? misread : null,
+    shelf,
     review: review || null,
     notes: note ? [{ body: note, page: null, addedAt: null }] : [],
     warnings,
@@ -170,7 +180,7 @@ function parseStoryGraphRow(r: Raw, line: number): ImportRow | string {
 
   const statusRaw = get(r, "Read Status");
   const status = statusFromShelf(statusRaw) ?? null;
-  if (!status && statusRaw) warnings.push(`Unknown read status “${statusRaw}” — imported without a reading status`);
+  if (!status && statusRaw) warnings.push(`“${statusRaw}” isn't a reading status we know, so it came in without one`);
 
   const ranges = parseStoryGraphDates(get(r, "Dates Read"));
   const lastRead = parseDate(get(r, "Last Date Read"));
@@ -214,6 +224,13 @@ export function openLibraryCover(isbn: string) {
   return `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
 }
 
+const BROKEN: Record<string, string> = {
+  TooManyFields: "more columns than the header, so we couldn't tell which value is which",
+  TooFewFields: "columns are missing, so we couldn't tell which value is which",
+  MissingQuotes: "a quotation mark never closes, so this row and any after it couldn't be read",
+  InvalidQuotes: "a quotation mark is in the wrong place",
+};
+
 export function parseImportCsv(text: string): ParseResult {
   if (text.length > MAX_IMPORT_BYTES) throw new DomainError("unsupported_file", "That file is too large (15 MB max)");
   const clean = text.replace(/^﻿/, "");
@@ -226,18 +243,26 @@ export function parseImportCsv(text: string): ParseResult {
   if (!source) {
     throw new DomainError(
       "unsupported_file",
-      "We couldn't recognise this file. Upload the CSV export from Goodreads (My Books → Import and export) or The StoryGraph (Manage account → Export).",
+      "We couldn't recognise this file. Upload the CSV export from Goodreads (under My Books, Import and export) or The StoryGraph (under Manage account, Export).",
     );
   }
   if (parsed.data.length > MAX_IMPORT_ROWS) {
-    throw new DomainError("unsupported_file", `That's more than ${MAX_IMPORT_ROWS.toLocaleString("en")} books — split the file and import in parts`);
+    throw new DomainError("unsupported_file", `That's more than ${MAX_IMPORT_ROWS.toLocaleString("en")} books. Split the file and import it in parts`);
   }
 
   const rows: ImportRow[] = [];
   const skipped: ParseResult["skipped"] = [];
   const seen = new Set<string>();
+  // A row with too many or too few columns, or a quote that never closes, has its values in the wrong places.
+  const broken = new Map<number, string>();
+  for (const e of parsed.errors) if (e.row !== undefined && !broken.has(e.row)) broken.set(e.row, BROKEN[e.code] ?? "this row is damaged");
   parsed.data.forEach((r, i) => {
     const line = i + 2;
+    const damage = broken.get(i);
+    if (damage) {
+      skipped.push({ line, reason: `${get(r, "Title") ? `${get(r, "Title").slice(0, 80)}: ` : ""}${damage}` });
+      return;
+    }
     const out = source === "goodreads" ? parseGoodreadsRow(r, line) : parseStoryGraphRow(r, line);
     if (typeof out === "string") {
       skipped.push({ line, reason: out });

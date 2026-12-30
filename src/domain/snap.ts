@@ -3,12 +3,13 @@ import type { Db, DbLike } from "@/db";
 import { copies, editions, snapSessions, snapSpines, type SpineCandidate } from "@/db/schema";
 import type { DetectedSpine, SpineReader } from "@/sources/spine-reader";
 import { SpineReaderError } from "@/sources/spine-reader";
-import { createManualBook, searchLocal, upsertBook, type BookRecord, type CatalogueSource } from "./catalogue";
+import { createManualBook, getVisibleEdition, searchLocal, upsertBook, type BookRecord, type CatalogueSource } from "./catalogue";
 import { conflict, invalid, notFound } from "./errors";
 import { getOwnedLocation } from "./locations";
-import { recordUsage } from "./usage";
+import { settleRead } from "./snap-budget";
+import { recordUsage, type TokenUsage } from "./usage";
 import { positionBetween } from "./ordering";
-import { mainTitle, normalizeText, tokenCoverage, tokens, workMatchKey } from "./text";
+import { isSameTitle, mainTitle, normalizeText, stripSeries, subtitleOf, tokenCoverage, tokens, workMatchKey } from "./text";
 
 export const MAX_SNAP_BYTES = 20 * 1024 * 1024;
 const ACCEPTED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
@@ -47,8 +48,11 @@ export async function createSnapSession(db: DbLike, userId: string, input: { ima
   return row!;
 }
 
-/** `book` groups candidates that are the same book under different catalogue records. */
-type Scored = { editionId: string; workId: string; score: number; book: string };
+/** `book` names it for grouping: candidates that are the same book under different catalogue records count once. */
+type Scored = { editionId: string; workId: string; score: number; book: BookName };
+type BookName = { title: string; key: string };
+/** A confirmed candidate marked `again` is a copy the reader asked for on top of one they own. */
+type Candidate = SpineCandidate & { again?: boolean };
 
 /**
  * Scores a candidate against what's printed on the spine. The title carries
@@ -61,7 +65,19 @@ export function scoreCandidate(
 ) {
   // A translated edition ("The Plague") sits under a work titled in the original ("La Peste").
   const titles = [cand.title, ...(cand.editionTitles ?? [])];
-  return Math.max(...titles.map((t) => scoreTitle(spine, mainTitle(t), cand.authors)));
+  return Math.max(...titles.map((t) => scoreTitle(spine, mainTitle(t), cand.authors) * volumeFit(spine, t, cand.authors)));
+}
+
+/**
+ * Books of a series share a main title, so the rest decides: with more title on the spine than the main title, a
+ * candidate whose own subtitle isn't there is probably another volume.
+ */
+function volumeFit(spine: Pick<DetectedSpine, "title">, title: string, authors: string[]) {
+  const rest = subtitleOf(title);
+  if (!rest || !spine.title) return 1;
+  const known = new Set([...tokens(mainTitle(title)), ...authors.flatMap(tokens)]);
+  const extra = tokens(spine.title).filter((t) => !known.has(t));
+  return extra.length > 0 && tokenCoverage(extra.join(" "), rest) < 0.5 && tokenCoverage(rest, extra.join(" ")) < 0.5 ? 0.7 : 1;
 }
 
 function scoreTitle(spine: Pick<DetectedSpine, "text" | "title" | "author">, title: string, authors: string[]) {
@@ -144,28 +160,41 @@ const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const authorPrefix = (author: string) =>
   new RegExp(`^${author.trim().split(/[\s.]+/).filter(Boolean).map(escapeRegExp).join("[\\s.]+")}[\\s.,:–—-]+`, "i");
 
-/** Same main title, keyed on the author actually printed on the spine (records order co-authors differently). */
-function bookKey(spine: DetectedSpine, title: string, authors: string[]) {
+/** A candidate's title and the author actually printed on the spine (records order co-authors differently). */
+function bookName(spine: DetectedSpine, title: string, authors: string[]): BookName {
   const observed = [spine.text, spine.title, spine.author].filter(Boolean).join(" ");
   const onSpine = authors.find((a) => tokenCoverage(observed, a) > 0) ?? authors[0] ?? "";
   // Some records bake the author into the title: "Stefan Zweig - Sternstunden der Menschheit".
-  const bare = authors.reduce((t, a) => t.replace(authorPrefix(a), ""), title).trim();
-  return workMatchKey(bare || title, [onSpine]);
+  const bare = stripSeries(authors.reduce((t, a) => t.replace(authorPrefix(a), ""), title).trim() || title);
+  return { title: bare, key: workMatchKey(bare, [onSpine]) };
 }
 
-async function localCandidates(db: Db, spine: DetectedSpine): Promise<Scored[]> {
-  const local = await searchLocal(db, spine.title ?? spine.text, 8);
+const isSameName = (a: BookName, b: BookName) => a.key === b.key && isSameTitle(a.title, b.title);
+
+/** Among volumes of one series, the ones whose subtitle the spine shows beat the ones it doesn't. */
+function preferVolume(spine: DetectedSpine, scored: Scored[]) {
+  const observed = [spine.text, spine.title].filter(Boolean).join(" ");
+  const shown = scored.map((c) => (subtitleOf(c.book.title) ? tokenCoverage(observed, subtitleOf(c.book.title)) : 0));
+  return scored.map((c, i) => {
+    const best = Math.max(...scored.map((o, j) => (o.book.key === c.book.key ? shown[j]! : 0)));
+    return best >= 0.5 && shown[i]! < best - 0.25 ? { ...c, score: c.score * 0.8 } : c;
+  });
+}
+
+async function localCandidates(db: Db, userId: string, spine: DetectedSpine): Promise<Scored[]> {
+  const local = await searchLocal(db, spine.title ?? spine.text, 8, { id: userId });
   return local.flatMap((w) => {
     const edition = w.editions.find((e) => e.isbn13) ?? w.editions[0];
     if (!edition) return [];
     const score = scoreCandidate(spine, { ...w, editionTitles: w.editions.map((e) => e.title) });
-    return [{ editionId: edition.id, workId: w.id, score, book: bookKey(spine, edition.title, w.authors) }];
+    return [{ editionId: edition.id, workId: w.id, score, book: bookName(spine, subtitleOf(edition.title) || !w.subtitle ? edition.title : `${edition.title}: ${w.subtitle}`, w.authors) }];
   });
 }
 
 /** `unreachable`: the catalogue was down, so some spines were only matched against books already stored. */
 async function candidatesFor(
   db: Db,
+  userId: string,
   catalogue: CatalogueSource,
   spines: DetectedSpine[],
 ): Promise<{ results: Scored[][]; unreachable: boolean }> {
@@ -174,7 +203,9 @@ async function candidatesFor(
   // catalogue writes stay sequential so dedupe can't race.
   const gathered = await mapLimit(spines, 2, async (spine) => {
     if (tokens(spine.title ?? spine.text).length === 0) return { local: [], remote: [] };
-    const local = await localCandidates(db, spine);
+    // A letter or two off a half-hidden spine would "match" whatever book is called that.
+    if (!spine.title && spine.text.trim().length < 3) return { local: [], remote: [] };
+    const local = await localCandidates(db, userId, spine);
     if (unreachable || local.some((c) => c.score >= CONFIDENT)) return { local, remote: [] };
     try {
       return { local, remote: await remoteCandidates(catalogue, spine) };
@@ -187,17 +218,18 @@ async function candidatesFor(
   const results: Scored[][] = [];
   for (const [i, { local, remote }] of gathered.entries()) {
     const spine = spines[i]!;
-    const byBook = new Map<string, Scored>();
+    const books: Scored[] = [];
     const keep = (c: Scored) => {
-      const prev = byBook.get(c.book);
-      if (!prev || prev.score < c.score) byBook.set(c.book, c);
+      const at = books.findIndex((b) => b.workId === c.workId || isSameName(b.book, c.book));
+      if (at < 0) books.push(c);
+      else if (books[at]!.score < c.score) books[at] = c;
     };
     local.forEach(keep);
     for (const { rec, score } of remote) {
-      const entry = await upsertBook(db, rec);
-      keep({ ...entry, score, book: bookKey(spine, rec.edition?.title ?? rec.title, rec.authors) });
+      const entry = await upsertBook(db, rec, { id: userId });
+      keep({ ...entry, score, book: bookName(spine, rec.edition?.title ?? (rec.subtitle ? `${rec.title}: ${rec.subtitle}` : rec.title), rec.authors) });
     }
-    results.push([...byBook.values()].sort((a, b) => b.score - a.score).slice(0, CANDIDATES_PER_SPINE));
+    results.push(preferVolume(spine, books).sort((a, b) => b.score - a.score).slice(0, CANDIDATES_PER_SPINE));
   }
   return { results, unreachable };
 }
@@ -233,16 +265,27 @@ async function workIdsOf(db: DbLike, editionIds: string[]) {
 }
 
 /**
- * Overlapping photos of one shelf: a book matched here may have been added from another photo since this one
- * was read. Turns those matches into duplicates so they wait for an explicit decision. Returns how many changed.
+ * Matches that need a decision after all: the book was added from another photo of the shelf since this one was read,
+ * or it stands twice in this photo. They become duplicates and wait for the reader. Returns how many changed.
  */
 export async function markNewDuplicates(db: DbLike, userId: string, sessionId: string) {
   const session = await getOwnedSession(db, userId, sessionId);
   if (session.status !== "ready") return 0;
-  const matched = await db.query.snapSpines.findMany({ where: and(eq(snapSpines.sessionId, sessionId), eq(snapSpines.state, "matched")) });
-  const works = await workIdsOf(db, matched.flatMap((s) => (s.chosenEditionId ? [s.chosenEditionId] : [])));
-  const owned = await ownedWorkIds(db, userId, [...new Set(works.values())]);
-  const now = matched.filter((s) => s.chosenEditionId && owned.has(works.get(s.chosenEditionId)!)).map((s) => s.id);
+  const chosen = await db.query.snapSpines.findMany({
+    where: and(eq(snapSpines.sessionId, sessionId), inArray(snapSpines.state, ["matched", "confirmed"])),
+    orderBy: [asc(snapSpines.ordinal)],
+  });
+  const works = await workIdsOf(db, chosen.flatMap((s) => (s.chosenEditionId ? [s.chosenEditionId] : [])));
+  const taken = await ownedWorkIds(db, userId, [...new Set(works.values())]);
+  // What the reader already confirmed comes first, wherever it stands; then the first of two identical spines.
+  for (const s of chosen) if (s.state === "confirmed" && s.chosenEditionId) taken.add(works.get(s.chosenEditionId)!);
+  const now: string[] = [];
+  for (const s of chosen) {
+    if (s.state !== "matched" || !s.chosenEditionId) continue;
+    const work = works.get(s.chosenEditionId)!;
+    if (taken.has(work)) now.push(s.id);
+    taken.add(work);
+  }
   if (now.length) await db.update(snapSpines).set({ state: "duplicate" }).where(inArray(snapSpines.id, now));
   return now.length;
 }
@@ -255,6 +298,30 @@ export async function processSnap(
   userId: string,
   sessionId: string,
   image: Uint8Array,
+  /** The place this read holds in the limits (see claimRead); its real cost replaces the assumed one. */
+  claimId: string | null = null,
+) {
+  let settled = false;
+  const settle = async (usage: TokenUsage | null) => {
+    settled = true;
+    if (claimId) await settleRead(db, claimId, usage);
+    else if (usage) await recordUsage(db, userId, sessionId, usage);
+  };
+  try {
+    return await readAndMatch(db, reader, catalogue, userId, sessionId, image, settle);
+  } finally {
+    if (claimId && !settled) await settle(null);
+  }
+}
+
+async function readAndMatch(
+  db: Db,
+  reader: SpineReader,
+  catalogue: CatalogueSource,
+  userId: string,
+  sessionId: string,
+  image: Uint8Array,
+  settle: (usage: TokenUsage | null) => Promise<void>,
 ) {
   const session = await getOwnedSession(db, userId, sessionId);
   if (session.status !== "processing" && session.status !== "failed") return session;
@@ -263,7 +330,7 @@ export async function processSnap(
   let detected: DetectedSpine[];
   try {
     const result = await reader.read(image);
-    if (result.usage) await recordUsage(db, userId, sessionId, result.usage);
+    await settle(result.usage);
     if (!result.isShelf) {
       // Reading the same photo again won't change the answer, so it isn't kept for a retry.
       const failed = { status: "failed" as const, error: NOT_A_SHELF, photoDeletedAt: new Date() };
@@ -272,18 +339,22 @@ export async function processSnap(
     }
     detected = result.spines;
   } catch (e) {
-    if (e instanceof SpineReaderError && e.usage) await recordUsage(db, userId, sessionId, e.usage);
+    console.error(`Reading snap ${sessionId} failed:`, e instanceof Error ? e.message : e, e instanceof Error && e.cause instanceof Error ? `(${e.cause.message})` : "");
+    await settle(e instanceof SpineReaderError ? e.usage : null);
     const error = e instanceof SpineReaderError ? e.message : "Something went wrong reading the photo. Try again.";
     await db.update(snapSessions).set({ status: "failed", error }).where(eq(snapSessions.id, sessionId));
     return { ...session, status: "failed" as const, error };
   }
 
   const usable = detected.filter((d) => normalizeText(d.text).length > 0 || d.title);
-  const { results: candidates, unreachable } = await candidatesFor(db, catalogue, usable);
+  const { results: candidates, unreachable } = await candidatesFor(db, userId, catalogue, usable);
   const results = usable.map((spine, i) => ({ spine, scored: candidates[i]! }));
   const owned = await ownedWorkIds(db, userId, results.flatMap((r) => r.scored.slice(0, 1).map((s) => s.workId)));
 
   await db.transaction(async (tx) => {
+    // The same photo read twice at once: the first result stands, along with anything the reader did to it since.
+    const now = await getOwnedSession(tx, userId, sessionId);
+    if (now.status !== "processing" && now.status !== "failed") return;
     await tx.delete(snapSpines).where(eq(snapSpines.sessionId, sessionId));
     for (const [ordinal, { spine, scored }] of results.entries()) {
       const state = classify(scored, scored[0] ? owned.has(scored[0].workId) : false);
@@ -301,6 +372,7 @@ export async function processSnap(
       });
     }
     await tx.update(snapSessions).set({ status: "ready", error: null, catalogueError: unreachable, matchedAt: new Date() }).where(eq(snapSessions.id, sessionId));
+    await markNewDuplicates(tx, userId, sessionId);
   });
   return getOwnedSession(db, userId, sessionId);
 }
@@ -328,7 +400,7 @@ export async function rematchSnap(db: Db, catalogue: CatalogueSource, userId: st
   });
   const rows = open.filter((s) => normalizeText(s.rawText).length > 0 || s.title);
   const spines: DetectedSpine[] = rows.map((s) => ({ text: s.rawText, title: s.title, author: s.author, box: s.box }));
-  const { results, unreachable } = await candidatesFor(db, catalogue, spines);
+  const { results, unreachable } = await candidatesFor(db, userId, catalogue, spines);
   const owned = await ownedWorkIds(db, userId, results.flatMap((scored) => scored.slice(0, 1).map((s) => s.workId)));
 
   let matched = 0;
@@ -344,8 +416,9 @@ export async function rematchSnap(db: Db, catalogue: CatalogueSource, userId: st
           candidates: scored.map((s) => ({ editionId: s.editionId, score: Math.round(s.score * 100) / 100 })),
           chosenEditionId: state === "matched" || state === "duplicate" ? scored[0]!.editionId : null,
         })
-        .where(eq(snapSpines.id, row.id));
+        .where(and(eq(snapSpines.id, row.id), inArray(snapSpines.state, OPEN_STATES)));
     }
+    matched -= await markNewDuplicates(tx, userId, sessionId);
     await tx.update(snapSessions).set({ catalogueError: unreachable, matchedAt: new Date() }).where(eq(snapSessions.id, sessionId));
   });
   return { matched, unreachable };
@@ -359,19 +432,43 @@ async function getOwnedSpine(db: DbLike, userId: string, spineId: string) {
   return spine;
 }
 
-/** Confirms a spine as a specific edition — a listed candidate, or any edition the user found by searching. */
+/** Confirms a spine as a specific edition: a listed candidate, or any edition the reader found by searching. */
 export async function confirmSpine(db: DbLike, userId: string, spineId: string, editionId?: string) {
-  const spine = await getOwnedSpine(db, userId, spineId);
-  const chosen = editionId ?? spine.chosenEditionId;
-  if (!chosen) throw invalid("Pick which book this is first");
-  const exists = await db.query.editions.findFirst({ where: eq(editions.id, chosen), columns: { id: true } });
-  if (!exists) throw notFound("Edition");
-  await db.update(snapSpines).set({ state: "confirmed", chosenEditionId: chosen }).where(eq(snapSpines.id, spineId));
+  await db.transaction(async (tx) => {
+    const spine = await getOwnedSpine(tx, userId, spineId);
+    const chosen = editionId ?? spine.chosenEditionId;
+    if (!chosen) throw invalid("Pick which book this is first");
+    const edition = await getVisibleEdition(tx, chosen, { id: userId });
+    // The reader can see they own it and says yes anyway: that's a second copy, not a slip.
+    const again = (await ownedWorkIds(tx, userId, [edition.workId])).size > 0;
+    const candidates: Candidate[] = spine.candidates.map((c) => ({ editionId: c.editionId, score: c.score }));
+    const own = candidates.find((c) => c.editionId === chosen);
+    if (own) own.again = again;
+    else if (again) candidates.push({ editionId: chosen, score: 0, again });
+    await tx.update(snapSpines).set({ state: "confirmed", chosenEditionId: chosen, candidates }).where(eq(snapSpines.id, spineId));
+  });
 }
 
 export async function rejectSpine(db: DbLike, userId: string, spineId: string) {
   await getOwnedSpine(db, userId, spineId);
   await db.update(snapSpines).set({ state: "rejected", chosenEditionId: null }).where(eq(snapSpines.id, spineId));
+}
+
+/** Takes a decision back: the spine is as it was when the photo had just been read. */
+export async function undoSpine(db: DbLike, userId: string, spineId: string) {
+  await db.transaction(async (tx) => {
+    const spine = await getOwnedSpine(tx, userId, spineId);
+    if (spine.state !== "rejected" && spine.state !== "confirmed") return;
+    const scored = spine.candidates.map((c) => ({ editionId: c.editionId, score: c.score })).filter((c) => c.score > 0);
+    const works = await workIdsOf(tx, scored.slice(0, 1).map((c) => c.editionId));
+    const top = scored[0] ? works.get(scored[0].editionId) : undefined;
+    const state = classify(scored, top ? (await ownedWorkIds(tx, userId, [top])).size > 0 : false);
+    await tx
+      .update(snapSpines)
+      .set({ state, candidates: scored, chosenEditionId: state === "matched" || state === "duplicate" ? scored[0]!.editionId : null })
+      .where(eq(snapSpines.id, spineId));
+    await markNewDuplicates(tx, userId, spine.sessionId);
+  });
 }
 
 /** One tap: confirm every confident match. Duplicates stay for an explicit decision. */
@@ -390,10 +487,9 @@ export async function confirmAllMatched(db: DbLike, userId: string, sessionId: s
 /**
  * Adds confirmed spines to the library as physical copies, in shelf order,
  * after whatever is already in the location. Safe to call twice.
- */
-/**
- * `skipped` counts confirmed books another photo added after this one was read; books the reader already owned
- * when it was read were shown as duplicates, so confirming those is a deliberate second copy.
+ *
+ * `skipped` counts confirmed books another photo added since; they go back to being duplicates, so the review shows
+ * they weren't added. A book the reader confirmed knowing they own it is a deliberate second copy.
  * `photo` is the stored photo this commit made obsolete, for the caller to delete.
  */
 export async function commitSnap(db: Db, userId: string, sessionId: string): Promise<{ added: number; skipped: number; photo: string | null }> {
@@ -412,7 +508,10 @@ export async function commitSnap(db: Db, userId: string, sessionId: string): Pro
     );
     const works = await workIdsOf(tx, confirmed.flatMap((s) => (s.chosenEditionId ? [s.chosenEditionId] : [])));
     const addedElsewhere = await ownedWorkIds(tx, userId, [...new Set(works.values())], session.createdAt);
-    const toAdd = confirmed.filter((s) => s.chosenEditionId && !addedElsewhere.has(works.get(s.chosenEditionId)!));
+    const wantsAgain = (s: (typeof confirmed)[number]) => (s.candidates as Candidate[]).some((c) => c.editionId === s.chosenEditionId && c.again);
+    const toAdd = confirmed.filter((s) => s.chosenEditionId && (wantsAgain(s) || !addedElsewhere.has(works.get(s.chosenEditionId)!)));
+    const left = confirmed.filter((s) => s.chosenEditionId && !toAdd.includes(s)).map((s) => s.id);
+    if (left.length) await tx.update(snapSpines).set({ state: "duplicate" }).where(inArray(snapSpines.id, left));
     const [end] = await tx.select({ p: sql<number | null>`max(${copies.position})` }).from(copies).where(scope);
     let pos = end?.p ?? null;
     for (const spine of toAdd) {
@@ -428,7 +527,7 @@ export async function commitSnap(db: Db, userId: string, sessionId: string): Pro
     await tx.update(snapSessions).set({ status: "committed", photoDeletedAt: session.photoDeletedAt ?? new Date() }).where(eq(snapSessions.id, sessionId));
     return {
       added: toAdd.length,
-      skipped: confirmed.filter((s) => s.chosenEditionId).length - toAdd.length,
+      skipped: left.length,
       photo: session.photoDeletedAt ? null : session.imagePath,
     };
   });
@@ -441,21 +540,19 @@ export async function expireSnapPhotos(db: DbLike, now = new Date()) {
   return rows.map((r) => r.imagePath);
 }
 
-export type BookChoice = { editionId: string } | { title: string; author?: string | null };
+export type BookChoice = { editionId: string } | { title: string; author?: string | null; isbn?: string | null };
 
-async function resolveChoice(db: DbLike, choice: BookChoice) {
+async function resolveChoice(db: DbLike, userId: string, choice: BookChoice) {
   if ("editionId" in choice) {
-    const e = await db.query.editions.findFirst({ where: eq(editions.id, choice.editionId), columns: { id: true } });
-    if (!e) throw notFound("Edition");
-    return e.id;
+    return (await getVisibleEdition(db, choice.editionId, { id: userId })).id;
   }
-  return (await createManualBook(db, choice)).editionId;
+  return (await createManualBook(db, userId, choice)).editionId;
 }
 
 /** Confirms a spine as a different book: a search result, or one the user typed in. */
 export async function correctSpine(db: Db, userId: string, spineId: string, choice: BookChoice) {
   await getOwnedSpine(db, userId, spineId);
-  const editionId = await resolveChoice(db, choice);
+  const editionId = await resolveChoice(db, userId, choice);
   await confirmSpine(db, userId, spineId, editionId);
 }
 
@@ -473,14 +570,14 @@ export async function addMissedBook(db: Db, userId: string, sessionId: string, c
     if (afterOrdinal !== null && (!Number.isInteger(afterOrdinal) || afterOrdinal < 0 || afterOrdinal >= count)) {
       throw invalid("Pick where on the shelf it stands");
     }
-    const editionId = await resolveChoice(tx, choice);
+    const editionId = await resolveChoice(tx, userId, choice);
     const ordinal = afterOrdinal === null ? 0 : afterOrdinal + 1;
     // Two steps so the unique (session, ordinal) index never sees a collision mid-shift.
     await tx.update(snapSpines).set({ ordinal: sql`${snapSpines.ordinal} + 100000` }).where(and(eq(snapSpines.sessionId, sessionId), gte(snapSpines.ordinal, ordinal)));
     await tx.update(snapSpines).set({ ordinal: sql`${snapSpines.ordinal} - 99999` }).where(and(eq(snapSpines.sessionId, sessionId), gte(snapSpines.ordinal, 100000)));
     const [row] = await tx
       .insert(snapSpines)
-      .values({ sessionId, ordinal, rawText: "", box: null, state: "confirmed", candidates: [], chosenEditionId: editionId })
+      .values({ sessionId, ordinal, rawText: "", box: null, state: "confirmed", candidates: [{ editionId, score: 1 }], chosenEditionId: editionId })
       .returning();
     return row!;
   });

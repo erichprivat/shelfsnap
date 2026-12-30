@@ -12,11 +12,11 @@ export function Description({ text: raw, source }: { text: string; source: keyof
   const text = stripInlineMarkdown(raw);
   const long = text.length > 420;
   return (
-    <div className="flex max-w-prose flex-col gap-2 border-t border-rule pt-5">
-      <p className={`text-[15px] leading-relaxed whitespace-pre-line text-ink-2 ${long && !open ? "line-clamp-6" : ""}`}>{text}</p>
-      <div className="flex items-baseline gap-4 text-xs text-ink-3">
+    <div className="flex max-w-prose flex-col gap-2">
+      <p className={`leading-relaxed whitespace-pre-line ${long && !open ? "line-clamp-6" : ""}`}>{text}</p>
+      <div className="flex items-baseline gap-4 text-[15px] text-ink-2">
         {long && (
-          <button type="button" onClick={() => setOpen(!open)} className="underline decoration-rule-strong underline-offset-4 hover:text-ink">
+          <button type="button" onClick={() => setOpen(!open)} className="link py-1 text-ink">
             {open ? "Less" : "More"}
           </button>
         )}

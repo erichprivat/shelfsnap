@@ -2,9 +2,10 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { listItems, lists, listShares, user } from "@/db/schema";
 import { invalid, notFound } from "./errors";
-import { addToList, createList, getOwnedList, listWithItems } from "./lists";
-import { areFriends, friendsOverview, type Reader } from "./friends";
-import { plateOf, shortName } from "./profile";
+import { createList, getOwnedList, listWithItems } from "./lists";
+import { areFriends, blockedAround, friendsOverview, isBlocked, type Reader } from "./friends";
+import { mothOf } from "./moths";
+import { shortName } from "./profile";
 
 /** Friends one list can be shared with. */
 export const MAX_SHARES_PER_LIST = 25;
@@ -18,13 +19,12 @@ async function emailOf(db: DbLike, userId: string) {
   return normalEmail(me.email);
 }
 
-type Owner = { id: string; name: string | null; email: string; handle: string | null; plateEmblem: string | null; plateColour: string | null };
+type Owner = { id: string; name: string | null; handle: string | null };
 
-/** How a friend sees the sharer: their first name or handle, their address only if they have neither, and their bookplate. */
-const sharer = (u: Owner | undefined) => {
-  if (!u) return { from: "A friend", fromHandle: null, fromPlate: null };
-  const name = shortName({ name: u.name ?? "", handle: u.handle });
-  return { from: name === "A reader" ? u.email : name, fromHandle: u.handle, fromPlate: plateOf({ ...u, name: u.name ?? "" }) };
+/** How a friend sees the sharer: their first name or handle, and their moth. Never their address. */
+const sharer = async (db: DbLike, u: Owner | undefined) => {
+  if (!u) return { from: "A friend", fromHandle: null, fromMoth: null };
+  return { from: shortName({ name: u.name ?? "", handle: u.handle }), fromHandle: u.handle, fromMoth: await mothOf(db, u.id) };
 };
 
 /** Shares a list with a friend's email address. Sharing again is harmless. */
@@ -33,10 +33,12 @@ export async function shareListWith(db: DbLike, ownerId: string, listId: string,
   const email = normalEmail(rawEmail);
   if (!EMAIL.test(email) || email.length > 254) throw invalid("That doesn't look like an email address");
   if (email === (await emailOf(db, ownerId))) throw invalid("That's your own address");
-  const existing = await db.select({ email: listShares.email }).from(listShares).where(eq(listShares.listId, listId));
-  if (existing.some((s) => s.email === email)) return email;
-  if (existing.length >= MAX_SHARES_PER_LIST) throw invalid(`A list can be shared with up to ${MAX_SHARES_PER_LIST} people`);
-  await db.insert(listShares).values({ listId, email }).onConflictDoNothing();
+  await db.transaction(async (tx) => {
+    const existing = await tx.select({ email: listShares.email }).from(listShares).where(eq(listShares.listId, listId));
+    if (existing.some((s) => s.email === email)) return;
+    if (existing.length >= MAX_SHARES_PER_LIST) throw invalid(`A list can be shared with up to ${MAX_SHARES_PER_LIST} people`);
+    await tx.insert(listShares).values({ listId, email });
+  });
   return email;
 }
 
@@ -50,7 +52,7 @@ export type ShareEntry = { email: string | null; friend: Reader | null };
 
 /**
  * Who the owner shared a list with, oldest first. A share with a friend shows as that friend (their
- * bookplate and name), never their address; one typed in by address shows that address.
+ * moth and name), never their address; one typed in by address shows that address.
  */
 export async function sharesOf(db: DbLike, ownerId: string, listId: string): Promise<ShareEntry[]> {
   await getOwnedList(db, ownerId, listId);
@@ -78,31 +80,34 @@ export async function shareListWithFriend(db: DbLike, ownerId: string, listId: s
   return shareListWith(db, ownerId, listId, friend.email);
 }
 
-/** Lists friends shared with this reader, with who shared them. */
+/** Lists others shared with this reader, with who shared them. Nothing shows between readers where one blocked the other. */
 export async function listsSharedWith(db: DbLike, userId: string) {
   const email = await emailOf(db, userId);
   const rows = await db
-    .select({ listId: listShares.listId, seenAt: listShares.seenAt, ownerId: lists.userId, owner: { id: user.id, name: user.name, email: user.email, handle: user.handle, plateEmblem: user.plateEmblem, plateColour: user.plateColour } })
+    .select({ listId: listShares.listId, seenAt: listShares.seenAt, ownerId: lists.userId, owner: { id: user.id, name: user.name, handle: user.handle } })
     .from(listShares)
     .innerJoin(lists, eq(listShares.listId, lists.id))
     .innerJoin(user, eq(lists.userId, user.id))
     .where(eq(listShares.email, email));
-  const mine = rows.filter((r) => r.ownerId !== userId);
+  const blocked = await blockedAround(db, userId);
+  const mine = rows.filter((r) => r.ownerId !== userId && !blocked.has(r.ownerId));
   if (mine.length === 0) return [];
   const full = await db.query.lists.findMany({
     where: inArray(lists.id, mine.map((r) => r.listId)),
     with: { items: { orderBy: [asc(listItems.position)], with: { work: { with: { editions: true } } } } },
   });
-  return full.map((l) => {
-    const r = mine.find((m) => m.listId === l.id)!;
-    return { ...l, ...sharer(r.owner), seen: r.seenAt !== null };
-  });
+  return Promise.all(
+    full.map(async (l) => {
+      const r = mine.find((m) => m.listId === l.id)!;
+      return { ...l, ...(await sharer(db, r.owner)), seen: r.seenAt !== null };
+    }),
+  );
 }
 
 /** A list this reader may open: their own, or one shared with their address. */
 export async function visibleList(db: DbLike, userId: string, listId: string) {
   const own = await db.query.lists.findFirst({ where: and(eq(lists.id, listId), eq(lists.userId, userId)), columns: { id: true } });
-  if (own) return { list: await listWithItems(db, { userId, id: listId }), from: null, fromHandle: null, fromPlate: null };
+  if (own) return { list: await listWithItems(db, { userId, id: listId }), from: null, fromHandle: null, fromMoth: null };
   const email = await emailOf(db, userId);
   const share = await db.query.listShares.findFirst({ where: and(eq(listShares.listId, listId), eq(listShares.email, email)) });
   if (!share) throw notFound("List");
@@ -110,12 +115,12 @@ export async function visibleList(db: DbLike, userId: string, listId: string) {
     where: eq(lists.id, listId),
     with: { items: { orderBy: [asc(listItems.position)], with: { work: { with: { editions: true } } } } },
   });
-  if (!list) throw notFound("List");
+  if (!list || (await isBlocked(db, userId, list.userId))) throw notFound("List");
   const owner = await db.query.user.findFirst({
     where: eq(user.id, list.userId),
-    columns: { id: true, name: true, email: true, handle: true, plateEmblem: true, plateColour: true },
+    columns: { id: true, name: true, handle: true },
   });
-  return { list, ...sharer(owner) };
+  return { list, ...(await sharer(db, owner)) };
 }
 
 /** The friend opened it: Home stops mentioning it. */
@@ -137,7 +142,12 @@ export async function leaveSharedList(db: DbLike, userId: string, listId: string
 export async function copySharedList(db: DbLike, userId: string, listId: string) {
   const { list, from } = await visibleList(db, userId, listId);
   if (!from) throw invalid("That's already your list");
-  const copy = await createList(db, userId, { name: list.name, description: list.description ? `${list.description.slice(0, 960)}\n\nFrom ${from}.` : `From ${from}.` });
-  for (const item of list.items) await addToList(db, userId, copy.id, item.workId, item.note);
-  return copy;
+  return db.transaction(async (tx) => {
+    const copy = await createList(tx, userId, { name: list.name, description: list.description ? `${list.description.slice(0, 960)}\n\nFrom ${from}.` : `From ${from}.` });
+    // In blocks, as one statement can only carry so many values.
+    for (let i = 0; i < list.items.length; i += 200) {
+      await tx.insert(listItems).values(list.items.slice(i, i + 200).map((item, n) => ({ listId: copy.id, workId: item.workId, note: item.note, position: i + n + 1 })));
+    }
+    return copy;
+  });
 }

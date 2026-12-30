@@ -25,10 +25,10 @@ describe("personal invite links", () => {
   });
 
   it("names the inviter and counts who joined through the link", async () => {
-    await updateProfile(db, ada, { name: "Ada Quill", handle: "ada_q", emblem: "owl", colour: "teal" });
+    await updateProfile(db, ada, { name: "Ada Quill", handle: "ada_q" });
     const code = await inviteCodeOf(db, ada);
     let invite = (await personalInvite(db, code.toUpperCase()))!;
-    expect(invite).toMatchObject({ inviterId: ada, name: "Ada Quill", handle: "ada_q", plate: { initials: "AQ", emblem: "owl", colour: "teal" }, used: 0 });
+    expect(invite).toMatchObject({ inviterId: ada, name: "Ada Quill", handle: "ada_q", moth: expect.objectContaining({ read: 0 }), used: 0 });
     expect(invitesLeft(invite, false)).toBe(INVITES_PER_READER);
 
     const bo = await makeUser(db, "Bo Ferren");

@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, notLike } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { copies, feedback, importRecords, modelUsage, readingStatus, session, snapSessions, user } from "@/db/schema";
 
@@ -42,7 +42,8 @@ export async function readerStats(db: DbLike): Promise<ReaderStats[]> {
   );
   const byUser = groupBy(added, (r) => r.userId);
   const snaps = groupBy(await db.select({ userId: snapSessions.userId }).from(snapSessions), (r) => r.userId);
-  const imports = groupBy(await db.select({ userId: importRecords.userId }).from(importRecords), (r) => r.userId);
+  // A "#rating" record marks a corrected rating, not another imported book.
+  const imports = groupBy(await db.select({ userId: importRecords.userId }).from(importRecords).where(notLike(importRecords.externalId, "%#rating")), (r) => r.userId);
   const notes = groupBy(await db.select({ userId: feedback.userId, at: feedback.createdAt }).from(feedback), (r) => r.userId);
   const seen = groupBy(await db.select({ userId: session.userId, at: session.updatedAt }).from(session), (r) => r.userId);
   const reads = groupBy(await db.select({ userId: modelUsage.userId, at: modelUsage.createdAt }).from(modelUsage), (r) => r.userId);

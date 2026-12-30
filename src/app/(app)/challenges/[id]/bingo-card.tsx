@@ -1,203 +1,187 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
 import { clearSquareAction, placeBookAction } from "@/app/actions/challenges";
 import { Cover } from "@/components/cover";
-import { Mark } from "@/components/logo";
-import { Button, ErrorText, Input } from "@/components/ui";
-import { category, categoryTheme, FREE, type ThemeId } from "@/domain/bingo-categories";
+import { Button, ErrorText, Field, Input } from "@/components/ui";
+import { category, FREE } from "@/domain/bingo-categories";
 import type { BingoBoard, BingoCandidate } from "@/domain/challenges";
+import { GENRES } from "@/lib/genre";
+import { formatDate, plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
+import { CARD_WIDTH, SQUARE, SQUARE_TEXT } from "./card-style";
 
-/** Each theme tints its squares, so a card reads like a patchwork rather than a spreadsheet. */
-const HUE: Record<ThemeId, number> = { classic: 30, time: 38, world: 205, genre: 275, size: 145, shelves: 18, voices: 340 };
-
-export const squareTint = (id: string): CSSProperties => {
-  const theme = categoryTheme(id);
-  if (!theme) return {};
-  const h = HUE[theme];
-  return { backgroundColor: `hsl(${h} 55% 50% / 0.11)`, borderColor: `hsl(${h} 45% 50% / 0.38)` };
-};
-
-/** A small, fixed tilt per square, so placed covers look stuck on by hand. */
-const tilt = (i: number) => `rotate(${(((i * 37) % 7) - 3) * 0.7}deg)`;
-
-/** Smaller cards stay compact instead of blowing three squares up to full width. */
-export const CARD_WIDTH: Record<number, string> = { 3: "max-w-sm", 4: "max-w-lg", 5: "max-w-2xl" };
-
-const LABEL_SIZE: Record<number, string> = { 3: "text-[12px] sm:text-[15px]", 4: "text-[10px] sm:text-[13px]", 5: "text-[9px] sm:text-[12px]" };
-
-type Dragged = { workId: string; fits: number[] };
-
-/** The card: tap a square to put a book on it, or drag a book from the tray. Finished books get stamped. */
 type Window = { startsOn: string; endsOn: string; today: string };
+type Held = { workId: string; title: string; fits: number[] };
 
+const labelOf = (id: string) => category(id)?.label ?? "";
+
+/**
+ * The card. Press a square to choose its book, or pick a book first and then a square: with a mouse,
+ * a finger or the keyboard. Covers can be dragged too.
+ */
 export function BingoCard({ challengeId, board, window, readOnly = false }: { challengeId: string; board: BingoBoard; window: Window; readOnly?: boolean }) {
   const [open, setOpen] = useState<number | null>(null);
-  const [dragged, setDragged] = useState<Dragged | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
   const [dropOn, setDropOn] = useState<number | null>(null);
+  const grid = useRef<HTMLOListElement>(null);
   const { pending, error, go } = useAction();
   const placed = new Map(board.placed.map((p) => [p.square, p]));
   const inLine = new Set(board.lines.flat());
   const celebrate = useCelebration(board.lines.length);
+  const total = 2 * board.size + 2;
 
-  const place = (square: number, workId: string, readOn?: string) => go(() => placeBookAction(challengeId, square, workId, readOn), () => setOpen(null));
-  const clear = (square: number) => go(() => clearSquareAction(challengeId, square), () => setOpen(null));
+  const focusSquare = (i: number) => grid.current?.querySelector<HTMLElement>(`[data-square="${i}"]`)?.focus();
+  const close = () => {
+    if (open !== null) focusSquare(open);
+    setOpen(null);
+  };
+  const place = (square: number, workId: string, readOn?: string) =>
+    go(
+      () => placeBookAction(challengeId, square, workId, readOn),
+      () => {
+        setHeld(null);
+        setOpen(null);
+        focusSquare(square);
+      },
+    );
+  const clear = (square: number) =>
+    go(
+      () => clearSquareAction(challengeId, square),
+      () => {
+        setOpen(null);
+        focusSquare(square);
+      },
+    );
+
+  // Arrow keys walk the card, stepping over the free square.
+  const walk = (e: KeyboardEvent, from: number) => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -board.size, ArrowDown: board.size }[e.key];
+    if (e.key === "Escape" && held) setHeld(null);
+    if (!by) return;
+    e.preventDefault();
+    const sameRow = Math.abs(by) === 1;
+    for (let to = from + by; to >= 0 && to < board.card.length; to += by) {
+      if (sameRow && Math.floor(to / board.size) !== Math.floor(from / board.size)) return;
+      if (board.card[to] !== FREE) return focusSquare(to);
+    }
+  };
 
   return (
-    <section className="flex flex-col gap-5">
-      <div className={`relative ${CARD_WIDTH[board.size]}`}>
-        <ol
-          className="grid gap-1.5 rounded-[6px] border border-rule-strong bg-paper-sunk p-1.5 shadow-book sm:gap-2 sm:p-2.5"
-          style={{ gridTemplateColumns: `repeat(${board.size}, minmax(0, 1fr))` }}
-          aria-label="Bingo card"
-        >
-          {board.card.map((id, i) => {
-            if (id === FREE) return <FreeSquare key={i} inLine={inLine.has(i)} />;
-            const c = category(id);
-            const p = placed.get(i);
-            const fitsDrag = dragged?.fits.includes(i);
-            return (
-              <li key={i}>
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  aria-pressed={open === i}
-                  aria-label={p ? `${c?.label}: ${p.title}${p.counts ? "" : " (planned)"}` : c?.label}
-                  onClick={() => setOpen(open === i ? null : i)}
-                  onDragOver={(e) => {
-                    if (!dragged || readOnly) return;
-                    e.preventDefault();
-                    setDropOn(i);
-                  }}
-                  onDragLeave={() => setDropOn((d) => (d === i ? null : d))}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const workId = e.dataTransfer.getData("text/plain") || dragged?.workId;
-                    setDropOn(null);
-                    setDragged(null);
-                    if (workId) place(i, workId);
-                  }}
-                  style={p ? undefined : squareTint(id)}
-                  className={`group relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-[4px] border p-1 text-center transition-all duration-150 disabled:cursor-default ${
-                    inLine.has(i) ? "border-moss shadow-[0_0_0_2px_var(--moss)]" : p ? "border-transparent" : "hover:-translate-y-0.5 hover:shadow-md"
-                  } ${open === i ? "ring-2 ring-accent ring-offset-2 ring-offset-paper-sunk" : ""} ${dropOn === i ? "scale-[1.04] ring-2 ring-offset-1 ring-offset-paper-sunk " + (fitsDrag ? "ring-moss" : "ring-ink-3") : ""} ${
-                    dragged && fitsDrag && !p ? "animate-pulse" : ""
-                  }`}
-                >
-                  {p ? <PlacedBook square={i} book={p} label={c?.label ?? ""} /> : <EmptySquare label={c?.label ?? ""} judged={!c?.rule} size={board.size} />}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-        {celebrate && <Celebration lines={board.lines.length} total={2 * board.size + 2} />}
+    <section className="flex flex-col gap-3" aria-labelledby="card-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="card-title" className="display text-[1.4rem]">
+          {readOnly ? "The card" : "Your card"}
+        </h2>
+        {board.lines.length > 0 && <span className="font-semibold">{board.lines.length === total ? "Every line complete" : `${plural(board.lines.length, "line")} complete`}</span>}
       </div>
+      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="drawer flex flex-col gap-4 p-2 sm:p-5">
+          <div className={`relative w-full ${CARD_WIDTH[board.size]}`}>
+            <ol ref={grid} className="grid gap-1 sm:gap-1.5" style={{ gridTemplateColumns: `repeat(${board.size}, minmax(0, 1fr))` }} aria-label="Bingo card">
+              {board.card.map((id, i) => {
+                if (id === FREE)
+                  return (
+                    <li key={i} className={`${SQUARE[board.size]} bg-ink text-[15px] font-semibold text-paper`}>
+                      Free
+                    </li>
+                  );
+                const label = labelOf(id);
+                const p = placed.get(i);
+                const fits = held?.fits.includes(i) && !p;
+                return (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      data-square={i}
+                      disabled={readOnly}
+                      aria-pressed={readOnly ? undefined : open === i}
+                      aria-label={`${label}${p ? `: ${p.title}, ${p.counts ? "read" : "planned"}` : ""}${inLine.has(i) ? ", in a complete line" : ""}${fits ? `. ${held!.title} fits here` : ""}`}
+                      onKeyDown={(e) => walk(e, i)}
+                      onClick={() => (held ? place(i, held.workId) : setOpen(open === i ? null : i))}
+                      onDragOver={(e) => {
+                        if (!held) return;
+                        e.preventDefault();
+                        setDropOn(i);
+                      }}
+                      onDragLeave={() => setDropOn((d) => (d === i ? null : d))}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDropOn(null);
+                        if (held) place(i, held.workId);
+                      }}
+                      className={`${SQUARE[board.size]} bg-paper text-ink disabled:cursor-default ${readOnly ? "" : "hover:bg-sunk"} ${
+                        open === i || dropOn === i ? "outline-4 outline-pin" : fits || (!held && inLine.has(i)) ? "outline-3 outline-ink" : ""
+                      }`}
+                    >
+                      {p ? (
+                        <PlacedBook book={p} label={label} />
+                      ) : (
+                        <span lang="en" className={SQUARE_TEXT[board.size]}>
+                          {label}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+            {celebrate && <Celebration all={board.lines.length === total} />}
+          </div>
+          {!readOnly && (
+            <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[15px]">
+              <span className="flex items-center gap-2">
+                <span className="size-3.5 rounded-full bg-pin" aria-hidden /> Read, so it counts
+              </span>
+              <span>Without a pin: planned, counts once you finish it</span>
+            </p>
+          )}
+          <ErrorText>{error}</ErrorText>
+        </div>
 
-      <Legend lines={board.lines.length} total={2 * board.size + 2} />
-
-      {open !== null && !readOnly && (
-        <SquarePicker
-          square={open}
-          label={category(board.card[open]!)?.label ?? ""}
-          judged={!category(board.card[open]!)?.rule}
-          placed={placed.get(open) ?? null}
-          finished={board.finished}
-          planned={board.planned}
-          window={window}
-          pending={pending}
-          onPick={(workId, readOn) => place(open, workId, readOn)}
-          onClear={() => clear(open)}
-          onClose={() => setOpen(null)}
-        />
-      )}
-
-      {!readOnly && (
-        <Tray
-          finished={board.finished}
-          planned={board.planned}
-          onDragStart={(b) => setDragged({ workId: b.workId, fits: b.fits })}
-          onDragEnd={() => {
-            setDragged(null);
-            setDropOn(null);
-          }}
-        />
-      )}
-      <ErrorText>{error}</ErrorText>
+        {!readOnly &&
+          (open !== null ? (
+            <SquarePicker
+              key={open}
+              square={open}
+              label={labelOf(board.card[open]!)}
+              judged={!category(board.card[open]!)?.rule}
+              placed={placed.get(open) ?? null}
+              finished={board.finished}
+              planned={board.planned}
+              window={window}
+              pending={pending}
+              onPick={(workId, readOn) => place(open, workId, readOn)}
+              onClear={() => clear(open)}
+              onClose={close}
+            />
+          ) : (
+            <Tray finished={board.finished} planned={board.planned} held={held} onHold={setHeld} />
+          ))}
+      </div>
     </section>
   );
 }
 
-function FreeSquare({ inLine }: { inLine: boolean }) {
-  return (
-    <li
-      className={`relative flex aspect-square flex-col items-center justify-center gap-0.5 overflow-hidden rounded-[4px] p-1 text-center ${inLine ? "bg-moss text-paper" : "bg-accent text-accent-ink"}`}
-      style={{ backgroundImage: "radial-gradient(circle at 30% 25%, rgb(255 255 255 / 0.18), transparent 55%)" }}
-    >
-      <Mark className="h-1/3 w-1/3 opacity-90" />
-      <span className="font-serif text-[11px] italic sm:text-base">Free</span>
-    </li>
-  );
-}
-
-function EmptySquare({ label, judged, size }: { label: string; judged: boolean; size: number }) {
+function PlacedBook({ book, label }: { book: BingoBoard["placed"][number]; label: string }) {
   return (
     <>
-      <span className={`line-clamp-4 leading-tight text-ink ${LABEL_SIZE[size]}`}>{label}</span>
-      {judged && <span className="mt-0.5 hidden text-[9px] text-ink-3 italic sm:block">you decide</span>}
-      <span className="pointer-events-none absolute right-1 bottom-0.5 text-[11px] text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden>
-        +
+      <Cover
+        seed={book.workId}
+        title={book.title}
+        authors={book.author ? [book.author] : []}
+        url={book.coverUrl}
+        size="sm"
+        genre={book.genre}
+        fill={book.counts ? "full" : "blank"}
+        className={`absolute! inset-0 aspect-auto! h-full w-full ${book.counts ? "" : "opacity-60 grayscale"}`}
+      />
+      {book.counts && <span className="bingo-stamp absolute top-1.5 right-1.5 size-4 rounded-full bg-pin outline-2 outline-label sm:size-5" aria-hidden />}
+      <span className="absolute inset-x-0.5 bottom-0.5 bg-label px-0.5 py-0.5 text-[11px] leading-[1.1] sm:inset-x-1 sm:bottom-1 sm:px-1 sm:leading-tight text-label-ink sm:text-[13px]">
+        <span lang="en" className="line-clamp-3 hyphens-auto [overflow-wrap:anywhere] sm:line-clamp-2">{label}</span>
       </span>
     </>
-  );
-}
-
-function PlacedBook({ square, book, label }: { square: number; book: BingoBoard["placed"][number]; label: string }) {
-  return (
-    <>
-      <div className="absolute inset-[6%] transition-transform duration-200 group-hover:scale-[1.03]" style={{ transform: tilt(square) }}>
-        <Cover
-          seed={book.workId}
-          title={book.title}
-          authors={book.author ? [book.author] : []}
-          url={book.coverUrl}
-          size="sm"
-          className={`h-full w-full ${book.counts ? "" : "opacity-45 grayscale"}`}
-        />
-      </div>
-      {book.counts ? (
-        <span
-          className="bingo-stamp pointer-events-none absolute top-[8%] right-[8%] flex aspect-square w-[42%] items-center justify-center rounded-full border-2 border-accent bg-accent/25 font-serif text-[9px] font-semibold tracking-wide text-accent uppercase sm:text-[11px]"
-          aria-hidden
-        >
-          Read
-        </span>
-      ) : (
-        <span className="pointer-events-none absolute top-[6%] right-[6%] rotate-3 rounded-[2px] border border-dashed border-ink-3 bg-paper/90 px-1 text-[8px] text-ink-2 italic sm:text-[10px]" aria-hidden>
-          planned
-        </span>
-      )}
-      <span className="absolute inset-x-0 bottom-0 bg-paper/85 px-0.5 py-0.5 text-[8px] leading-tight text-ink backdrop-blur-[1px] sm:text-[10px]">{label}</span>
-    </>
-  );
-}
-
-function Legend({ lines, total }: { lines: number; total: number }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-3">
-      <span className="flex items-center gap-1.5">
-        <span className="inline-block h-3 w-3 rounded-full border-2 border-accent bg-accent/25" /> Read, counts
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="inline-block h-3 w-4 rounded-[2px] border border-dashed border-ink-3" /> Planned, counts once you finish it
-      </span>
-      {lines > 0 && (
-        <span className="font-medium text-moss">
-          {lines === total ? "Every line. Blackout!" : `Bingo × ${lines}`}
-        </span>
-      )}
-    </div>
   );
 }
 
@@ -219,9 +203,9 @@ function useCelebration(lines: number) {
   return on;
 }
 
-const CONFETTI = ["var(--accent)", "var(--moss)", "var(--ochre)", "hsl(205 60% 55%)", "hsl(275 50% 60%)", "hsl(340 60% 60%)"];
+const CONFETTI = Object.values(GENRES).flatMap((g) => [g.deep, g.pale]);
 
-function Celebration({ lines, total }: { lines: number; total: number }) {
+function Celebration({ all }: { all: boolean }) {
   const pieces = Array.from({ length: 36 }, (_, i) => {
     const angle = (i / 36) * Math.PI * 2;
     const dist = 120 + ((i * 53) % 90);
@@ -237,13 +221,11 @@ function Celebration({ lines, total }: { lines: number; total: number }) {
     };
   });
   return (
-    <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-live="polite">
+    <div className="pointer-events-none absolute inset-0 flex items-center justify-center" role="status">
       {pieces.map((p) => (
-        <span key={p.key} className="bingo-confetti absolute h-2 w-1.5 rounded-[1px]" style={p.style} />
+        <span key={p.key} className="bingo-confetti absolute h-3 w-2" style={p.style} />
       ))}
-      <span className="bingo-banner rounded-[4px] border-2 border-moss bg-paper px-5 py-2 font-serif text-3xl text-moss shadow-book sm:text-5xl">
-        {lines === total ? "Blackout!" : "Bingo!"}
-      </span>
+      <span className="display bingo-banner bg-ink px-5 py-3 text-3xl text-paper sm:text-5xl">{all ? "Full card" : "Bingo"}</span>
     </div>
   );
 }
@@ -273,121 +255,136 @@ function SquarePicker({
   onClear: () => void;
   onClose: () => void;
 }) {
-  // A book not finished during the challenge yet: ask before pencilling it in, since a newcomer has often read it already.
+  // A book not finished during the challenge yet: ask before planning it, since a newcomer has often read it already.
   const [asking, setAsking] = useState<{ workId: string; title: string } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Opening a square moves on to choosing its book; on a phone that is further down the page.
+  useEffect(() => {
+    heading.current?.focus();
+  }, [asking]);
   const pick = (workId: string, title: string) => (finished.some((b) => b.workId === workId) ? onPick(workId) : setAsking({ workId, title }));
   const fits = (b: BingoCandidate) => b.fits.includes(square);
   const finishedFit = finished.filter(fits);
   const plannedFit = planned.filter(fits);
   return (
-    <div className="flex max-w-2xl flex-col gap-4 rounded-[4px] border border-rule-strong bg-paper-raised p-4 shadow-book">
+    <section
+      className="drawer flex scroll-mt-20 flex-col gap-5 sm:p-5"
+      aria-labelledby="square-title"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+    >
       <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <span className="label">{judged ? "Square · you decide" : "Square"}</span>
-          <span className="font-serif text-2xl leading-tight">{label}</span>
-        </div>
-        <button type="button" className="text-sm text-ink-3 hover:text-ink" onClick={onClose}>
+        <h3 id="square-title" ref={heading} tabIndex={-1} className="display scroll-mt-24 text-[1.4rem] outline-none">
+          {asking ? `Have you read ${asking.title} already?` : label}
+        </h3>
+        <button type="button" className="link -my-2 min-h-11 shrink-0 text-[15px]" onClick={onClose}>
           Close
         </button>
       </div>
-      {placed && (
-        <div className="flex items-center justify-between gap-3 border-b border-rule pb-3 text-sm">
-          <span>
-            On this square: <span className="font-serif">{placed.title}</span>
-            <span className="text-ink-3">{placed.counts ? " · read, counts" : " · planned, counts once you finish it during the challenge"}</span>
-          </span>
-          <Button size="sm" variant="quiet" disabled={pending} onClick={onClear}>
-            Take it off
-          </Button>
-        </div>
-      )}
       {asking ? (
-        <AlreadyRead title={asking.title} window={window} pending={pending} onAnswer={(readOn) => onPick(asking.workId, readOn)} onBack={() => setAsking(null)} />
+        <AlreadyRead window={window} pending={pending} onAnswer={(readOn) => onPick(asking.workId, readOn)} onBack={() => setAsking(null)} />
       ) : (
-        <div className="flex flex-col gap-4">
-        {finishedFit.length > 0 && <Choices title="Read, and it fits" tone="moss" books={finishedFit} onPick={pick} disabled={pending} />}
-        {plannedFit.length > 0 && <Choices title="Fits, still to read" books={plannedFit} onPick={pick} disabled={pending} />}
-        {finished.length > finishedFit.length && (
-          <Choices title={finishedFit.length ? "Other books you've read" : judged ? "Books you've read" : "Books you've read (none fit by their details, but it's your call)"} books={finished.filter((b) => !fits(b))} onPick={pick} disabled={pending} />
-        )}
-        {planned.length > plannedFit.length && <Choices title="Pencil in from your library" books={planned.filter((b) => !fits(b))} onPick={pick} disabled={pending} collapsed />}
-        <Search onPick={pick} disabled={pending} />
-        </div>
+        <>
+          {placed ? (
+            <div className="flex flex-col items-start gap-2 bg-paper p-3.5">
+              <p>
+                <b className="font-semibold">{placed.title}</b> is on this square. {placed.counts ? "You read it, so it counts." : "It counts once you finish it during the challenge."}
+              </p>
+              <Button variant="line" size="sm" disabled={pending} onClick={onClear}>
+                Take it off
+              </Button>
+            </div>
+          ) : (
+            judged && <p className="text-[15px] text-ink-2">Readmoth can&apos;t tell which books fit here. You decide.</p>
+          )}
+          {finishedFit.length > 0 && <Choices title="Read, and it fits" books={finishedFit} read onPick={pick} disabled={pending} />}
+          {plannedFit.length > 0 && <Choices title="Fits, not read yet" books={plannedFit} onPick={pick} disabled={pending} />}
+          {finished.length > finishedFit.length && (
+            <Choices title={finishedFit.length || judged ? "Books you've read" : "Books you've read, if you think one fits"} books={finished.filter((b) => !fits(b))} read onPick={pick} disabled={pending} />
+          )}
+          {planned.length > plannedFit.length && <Choices title="Plan one from your library" books={planned.filter((b) => !fits(b))} onPick={pick} disabled={pending} />}
+          <Search onPick={pick} disabled={pending} />
+        </>
       )}
-    </div>
+    </section>
   );
 }
 
 /** "Have you read it already?" Yes logs it as finished on a day inside the challenge, so it counts. */
-function AlreadyRead({ title, window, pending, onAnswer, onBack }: { title: string; window: Window; pending: boolean; onAnswer: (readOn?: string) => void; onBack: () => void }) {
+function AlreadyRead({ window, pending, onAnswer, onBack }: { window: Window; pending: boolean; onAnswer: (readOn?: string) => void; onBack: () => void }) {
   const latest = window.today < window.endsOn ? window.today : window.endsOn;
   const [day, setDay] = useState(latest);
   const started = window.today >= window.startsOn;
+  const inside = day >= window.startsOn && day <= latest;
   return (
-    <div className="flex flex-col gap-4 border-t border-rule pt-4">
-      <p className="font-serif text-xl leading-snug">Have you read {title} already?</p>
+    <div className="flex flex-col items-start gap-5">
       {started && (
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-sm text-ink-2">
-            Finished on
-            <Input type="date" value={day} min={window.startsOn} max={latest} onChange={(e) => setDay(e.target.value)} className="h-9 w-44 text-sm" />
-          </label>
-          <Button size="sm" variant="accent" disabled={pending || !day} onClick={() => onAnswer(day)}>
+        <div className="flex flex-col items-start gap-3">
+          <Field label="Finished on" hint={`Between ${formatDate(window.startsOn)} and ${formatDate(latest)}. If you read it earlier, plan it: it counts when you read it again.`}>
+            <Input type="date" value={day} min={window.startsOn} max={latest} onChange={(e) => setDay(e.target.value)} />
+          </Field>
+          <Button disabled={pending || !inside} onClick={() => onAnswer(day)}>
             Yes, it counts
           </Button>
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-4">
-        <Button size="sm" variant="line" disabled={pending} onClick={() => onAnswer()}>
-          Not yet, pencil it in
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="line" disabled={pending} onClick={() => onAnswer()}>
+          Not yet, plan it
         </Button>
-        <button type="button" className="text-sm text-ink-3 hover:text-ink" onClick={onBack}>
+        <Button variant="quiet" onClick={onBack}>
           Pick another book
-        </button>
+        </Button>
       </div>
-      {started && <p className="text-xs text-ink-3">Only books finished during the challenge count. Read it before then? Pencil it in, and it counts if you read it again.</p>}
     </div>
   );
 }
 
-function Choices({ title, books, onPick, disabled, tone, collapsed = false }: { title: string; books: BingoCandidate[]; onPick: (workId: string, title: string) => void; disabled: boolean; tone?: "moss"; collapsed?: boolean }) {
-  const [all, setAll] = useState(!collapsed);
-  const shown = all ? books.slice(0, 40) : books.slice(0, 6);
+const FIRST = 6;
+
+function BookOption({ b, read, disabled, onPick }: { b: { workId: string; title: string; author: string | null; coverUrl: string | null; genre?: BingoCandidate["genre"] }; read?: boolean; disabled: boolean; onPick: (workId: string, title: string) => void }) {
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className={`label ${tone === "moss" ? "text-moss" : ""}`}>{title}</span>
-      <ul className="grid gap-1 sm:grid-cols-2">
-        {shown.map((b) => (
-          <li key={b.workId}>
-            <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
-              <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" className="w-8 shrink-0" />
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-serif text-[15px]">{b.title}</span>
-                {b.author && <span className="truncate text-xs text-ink-3">{b.author}</span>}
-              </span>
-            </button>
-          </li>
+    <li>
+      <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex min-h-11 w-full items-center gap-3 bg-paper p-2 text-left hover:bg-sunk disabled:opacity-60">
+        <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" genre={b.genre} fill={read ? "full" : "blank"} className="w-9 shrink-0" />
+        <span className="flex min-w-0 flex-col">
+          <span className="line-clamp-2 leading-tight font-semibold">{b.title}</span>
+          {b.author && <span className="truncate text-[15px] text-ink-2">{b.author}</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Choices({ title, books, read, onPick, disabled }: { title: string; books: BingoCandidate[]; read?: boolean; onPick: (workId: string, title: string) => void; disabled: boolean }) {
+  const [shown, setShown] = useState(FIRST);
+  return (
+    <div className="flex flex-col gap-2">
+      <h4 className="label">{title}</h4>
+      <ul className="flex flex-col gap-1">
+        {books.slice(0, shown).map((b) => (
+          <BookOption key={b.workId} b={b} read={read} disabled={disabled} onPick={onPick} />
         ))}
       </ul>
-      {books.length > shown.length && (
-        <button type="button" className="self-start text-xs text-ink-3 underline-offset-4 hover:text-ink hover:underline" onClick={() => setAll(true)}>
-          Show {books.length - shown.length} more
+      {books.length > shown && (
+        <button type="button" className="link min-h-11 self-start text-[15px]" onClick={() => setShown(shown + 30)}>
+          Show more ({books.length - shown})
         </button>
       )}
     </div>
   );
 }
 
-/** Pencil in a book that isn't in the library yet. */
+/** Plan a book that isn't in the library yet. */
 function Search({ onPick, disabled }: { onPick: (workId: string, title: string) => void; disabled: boolean }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<FoundBook[] | null>(null);
   const { pending, error, go } = useAction();
   return (
-    <div className="flex flex-col gap-2 border-t border-rule pt-3">
-      <span className="label">Or find any book</span>
+    <div className="flex flex-col gap-2">
       <form
-        className="flex gap-2"
+        className="flex items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           go(async () => {
@@ -397,25 +394,21 @@ function Search({ onPick, disabled }: { onPick: (workId: string, title: string) 
           });
         }}
       >
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or author" className="h-9 text-sm" />
-        <Button size="sm" variant="line" disabled={pending || q.trim().length < 2}>
+        <div className="min-w-0 flex-1">
+          <Field label="Or find any book">
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or author" />
+          </Field>
+        </div>
+        <Button variant="line" className="min-h-12" disabled={pending || q.trim().length < 2}>
           {pending ? "Looking…" : "Search"}
         </Button>
       </form>
       <ErrorText>{error}</ErrorText>
-      {found && found.length === 0 && <p className="text-sm text-ink-3">Nothing found.</p>}
+      {found && found.length === 0 && <p>Nothing found.</p>}
       {found && found.length > 0 && (
-        <ul className="grid gap-1 sm:grid-cols-2">
+        <ul className="flex flex-col gap-1">
           {found.slice(0, 8).map((b) => (
-            <li key={b.workId}>
-              <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
-                <Cover seed={b.workId} title={b.title} authors={b.authors} url={b.coverUrl} size="sm" className="w-8 shrink-0" />
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-serif text-[15px]">{b.title}</span>
-                  <span className="truncate text-xs text-ink-3">{[b.authors[0], b.year].filter(Boolean).join(" · ")}</span>
-                </span>
-              </button>
-            </li>
+            <BookOption key={b.workId} b={{ workId: b.workId, title: b.title, author: b.authors[0] ?? null, coverUrl: b.coverUrl }} disabled={disabled} onPick={onPick} />
           ))}
         </ul>
       )}
@@ -423,58 +416,70 @@ function Search({ onPick, disabled }: { onPick: (workId: string, title: string) 
   );
 }
 
-/** Your books as covers to drag onto the card (desktop); on a phone, tap a square instead. */
-function Tray({ finished, planned, onDragStart, onDragEnd }: { finished: BingoCandidate[]; planned: BingoCandidate[]; onDragStart: (b: BingoCandidate) => void; onDragEnd: () => void }) {
+/** Books to put on the card: pick one, then its square. The ones that fit most squares come first. */
+function Tray({ finished, planned, held, onHold }: { finished: BingoCandidate[]; planned: BingoCandidate[]; held: Held | null; onHold: (b: Held | null) => void }) {
   const [tab, setTab] = useState<"finished" | "planned">(finished.length ? "finished" : "planned");
   const books = tab === "finished" ? finished : planned;
   return (
-    <div className="flex max-w-2xl flex-col gap-3">
-      <div className="flex items-baseline justify-between gap-3">
-        <div className="flex gap-1 text-[13px]" role="tablist">
-          {(["finished", "planned"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className="rounded-full border border-transparent px-3 py-1 text-ink-2 hover:text-ink aria-selected:border-ink aria-selected:text-ink"
-            >
-              {t === "finished" ? `Read (${finished.length})` : `To read (${planned.length})`}
-            </button>
-          ))}
-        </div>
-        <span className="hidden text-xs text-ink-3 sm:inline">Drag a cover onto a square</span>
+    <section className="drawer flex min-w-0 flex-col gap-4 sm:p-5" aria-labelledby="tray-title">
+      <h3 id="tray-title" className="display text-[1.4rem]">
+        Put a book on it
+      </h3>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Which books">
+        {(["finished", "planned"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={tab === t}
+            onClick={() => {
+              setTab(t);
+              onHold(null);
+            }}
+            className="choice bg-paper aria-pressed:bg-ink"
+          >
+            {t === "finished" ? "Read" : "To read"} <span className="num">{(t === "finished" ? finished : planned).length}</span>
+          </button>
+        ))}
       </div>
-      {books.length === 0 ? (
-        <p className="text-sm text-ink-3">{tab === "finished" ? "Books you finish during the challenge land here." : "Nothing left in your library to plan with."}</p>
-      ) : (
-        <ul className="-mx-1 flex gap-2.5 overflow-x-auto px-1 pt-1 pb-2">
-          {books.slice(0, 60).map((b, i) => (
-            <li key={b.workId} className="w-14 shrink-0 sm:w-16">
-              <div
+      <p className="text-[15px]" role="status">
+        {held
+          ? `${held.title}: ${held.fits.length ? `fits ${plural(held.fits.length, "square")}, outlined on the card.` : "no square fits by its details, but you decide."} Now press a square.`
+          : books.length > 0
+            ? "Press a square, or pick a book here first."
+            : tab === "finished"
+              ? "Books you finish during the challenge show up here."
+              : "There are no unread books in your library."}
+      </p>
+      {books.length > 0 && (
+        <ul className="grid max-h-[26rem] grid-cols-[repeat(auto-fill,minmax(3.5rem,1fr))] gap-2 overflow-y-auto p-1">
+          {books.slice(0, 60).map((b) => (
+            <li key={b.workId}>
+              <button
+                type="button"
                 draggable
+                aria-pressed={held?.workId === b.workId}
+                aria-label={`${b.title}${b.fits.length ? `, fits ${plural(b.fits.length, "square")}` : ""}`}
+                title={b.title}
+                onClick={() => onHold(held?.workId === b.workId ? null : b)}
                 onDragStart={(e) => {
                   e.dataTransfer.setData("text/plain", b.workId);
                   e.dataTransfer.effectAllowed = "copy";
-                  onDragStart(b);
+                  onHold(b);
                 }}
-                onDragEnd={onDragEnd}
-                title={`${b.title}${b.fits.length ? ` · fits ${b.fits.length} square${b.fits.length === 1 ? "" : "s"}` : ""}`}
-                className="relative cursor-grab transition-transform hover:-translate-y-1 active:cursor-grabbing"
-                style={{ transform: tilt(i) }}
+                onDragEnd={() => onHold(null)}
+                className="relative block w-full cursor-grab outline-offset-2 active:cursor-grabbing aria-pressed:outline-4 aria-pressed:outline-pin"
               >
-                <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" className={tab === "planned" ? "opacity-80" : ""} />
+                <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" genre={b.genre} fill={tab === "finished" ? "full" : "blank"} />
                 {b.fits.length > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-moss px-1 text-[9px] font-semibold text-paper" aria-hidden>
+                  <span className="num absolute right-1 bottom-1 flex size-5 items-center justify-center rounded-full bg-ink text-xs font-semibold text-paper" aria-hidden>
                     {b.fits.length}
                   </span>
                 )}
-              </div>
+              </button>
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </section>
   );
 }

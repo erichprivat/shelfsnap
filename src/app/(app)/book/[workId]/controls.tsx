@@ -13,14 +13,15 @@ import {
   returnCopyAction,
   setStatusAction,
   startRereadAction,
+  updateCopyAction,
   updateReadAction,
 } from "@/app/actions/books";
 import { addToListAction, createListAction, removeFromListAction } from "@/app/actions/lists";
 import { showFinishSheet } from "@/components/finish-sheet";
-import { ReaderPlate } from "@/components/reader-plate";
+import { ReaderMoth } from "@/components/reader-moth";
 import type { Reader } from "@/domain/friends";
 import { Rating } from "@/components/rating";
-import { Button, ErrorText, Field, Input, Select } from "@/components/ui";
+import { Button, ErrorText, Field, Input, Select, Textarea } from "@/components/ui";
 import type { CopyFormat, ReadingStatus } from "@/db/schema";
 import { useAction } from "@/lib/use-action";
 import { formatDate, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
@@ -28,65 +29,60 @@ import { formatDate, STATUS_LABEL, STATUS_ORDER } from "@/lib/labels";
 
 export function StatusControl({ workId, status, hasReads }: { workId: string; status: ReadingStatus | null; hasReads: boolean }) {
   const { pending, error, go } = useAction();
+  const pick = (s: ReadingStatus) =>
+    go(async () => {
+      const res = await setStatusAction(workId, s);
+      if (res.ok) showFinishSheet(res.data);
+      return res;
+    });
   return (
-    <div className="flex flex-col gap-2">
-      <span className="label">Reading</span>
-      <div role="radiogroup" aria-label="Reading status" className="flex flex-wrap gap-1.5">
-        {STATUS_ORDER.map((s) => (
-          <button
+    <fieldset className="flex flex-col gap-2" disabled={pending}>
+      <legend className="label mb-2">Status</legend>
+      <div className="grid grid-cols-2 gap-1 sm:grid-cols-6">
+        {STATUS_ORDER.map((s, i) => (
+          <label
             key={s}
-            role="radio"
-            aria-checked={status === s}
-            title={status === s ? "Tap again to stop tracking" : undefined}
-            disabled={pending}
-            onClick={() =>
-              go(async () => {
-                if (status === s) return clearStatusAction(workId);
-                const res = await setStatusAction(workId, s);
-                if (res.ok) showFinishSheet(res.data);
-                return res;
-              })
-            }
-            className="rounded-full border border-rule-strong px-3.5 py-1.5 text-[13px] text-ink-2 transition-colors hover:border-ink hover:text-ink disabled:opacity-60 aria-checked:border-ink aria-checked:bg-ink aria-checked:text-paper"
+            className={`relative flex min-h-13 items-center gap-2.5 bg-lining px-3 py-2 leading-tight font-semibold hover:bg-sunk has-checked:bg-ink has-checked:text-paper has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-pin ${i < 3 ? "sm:col-span-2" : i === 3 ? "sm:col-span-3" : "col-span-2 sm:col-span-3"}`}
           >
+            <input type="radio" name="status" value={s} checked={status === s} onChange={() => pick(s)} className="peer absolute inset-0 size-full cursor-pointer opacity-0" />
+            <span className="size-3.5 shrink-0 rounded-full shadow-[inset_0_0_0_2px_var(--ink-2)] peer-checked:bg-pin peer-checked:shadow-none" aria-hidden />
             {STATUS_LABEL[s]}
-          </button>
+          </label>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-4 text-[13px] text-ink-3">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[15px]">
         {(status === "read" || status === "dnf") && (
-          <button className="underline-offset-4 hover:text-ink hover:underline" disabled={pending} onClick={() => go(() => startRereadAction(workId))}>
-            Start a re-read
+          <button type="button" className="link py-1" onClick={() => go(() => startRereadAction(workId))}>
+            Read it again
           </button>
         )}
-        {status === null && hasReads && <span>Not currently tracking — your past reads are kept below.</span>}
+        {status !== null && (
+          <button type="button" className="link py-1" onClick={() => go(() => clearStatusAction(workId))}>
+            Clear status
+          </button>
+        )}
+        {status === null && hasReads && <span className="text-ink-2">No status now. Your past reads are kept below.</span>}
       </div>
+      <ErrorText>{error}</ErrorText>
+    </fieldset>
+  );
+}
+
+/** The latest finished read's rating, up top where a reader looks first. */
+export function TopRating({ workId, readId, rating }: { workId: string; readId: string | null; rating: number | null }) {
+  const { pending, error, go } = useAction();
+  if (!readId) return null;
+  return (
+    <div className="drawer flex flex-wrap items-center justify-between gap-x-6 gap-y-2 sm:px-5">
+      <span className="label">Your rating</span>
+      <Rating value={rating} disabled={pending} onChange={(v) => go(() => updateReadAction(workId, readId, { rating: v }))} />
       <ErrorText>{error}</ErrorText>
     </div>
   );
 }
 
-/** The latest finished read's rating, up top where a reader looks first. */
-export function TopRating({ workId, readId, rating, notes }: { workId: string; readId: string | null; rating: number | null; notes: number }) {
-  const { pending, error, go } = useAction();
-  if (!readId && notes === 0) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-      {readId && (
-        <div className="flex items-center gap-3">
-          <span className="label">Your rating</span>
-          <Rating value={rating} disabled={pending} onChange={(v) => go(() => updateReadAction(workId, readId, { rating: v }))} />
-        </div>
-      )}
-      {notes > 0 && (
-        <a href="#notes" className="text-[13px] text-ink-2 underline-offset-4 hover:text-ink hover:underline">
-          {notes === 1 ? "1 note" : `${notes} notes`} ↓
-        </a>
-      )}
-      <ErrorText>{error}</ErrorText>
-    </div>
-  );
-}
+const CONDITIONS = { new: "New", fine: "Fine", good: "Good", worn: "Worn", poor: "Poor" } as const;
+type Condition = keyof typeof CONDITIONS;
 
 type CopyView = {
   id: string;
@@ -94,104 +90,88 @@ type CopyView = {
   format: CopyFormat;
   formatLabel: string;
   locationId: string | null;
-  place: string | null;
   lentTo: string | null;
   lentAt: string | null;
   dueBackAt: string | null;
   overdue: boolean;
+  condition: Condition | null;
+  acquiredAt: string | null;
+  notes: string | null;
   edition: string;
 };
 type Place = { id: string; label: string };
 
 export function CopyCard({ workId, title, today, copy, places, friends = [] }: { workId: string; title: string; today: string; copy: CopyView; places: Place[]; friends?: Reader[] }) {
   const { pending, error, go } = useAction();
-  const [mode, setMode] = useState<"idle" | "lend" | "remove" | "due">("idle");
-  const [to, setTo] = useState("");
-  // A friend picked from the chips; typing a name instead lends to someone outside Readmoth.
-  const [friend, setFriend] = useState<Reader | null>(null);
-  const [due, setDue] = useState("");
+  const [mode, setMode] = useState<"idle" | "lend" | "remove" | "due" | "details">("idle");
   const [newDue, setNewDue] = useState("");
+  const idle = () => setMode("idle");
+  const details = [copy.condition && `${CONDITIONS[copy.condition]} condition`, copy.acquiredAt && `yours since ${formatDate(copy.acquiredAt)}`].filter(Boolean).join(", ");
   return (
-    <li className="flex flex-col gap-4 border border-rule bg-paper-raised p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <span className="text-[15px]">
-            {copy.formatLabel}
-            {copy.edition && <span className="text-ink-3"> · {copy.edition}</span>}
-          </span>
-          {copy.lentTo ? (
-            <span className={`text-sm ${copy.overdue ? "text-accent" : "text-ochre"}`}>
+    <li className="flex flex-col gap-3 bg-paper p-3.5">
+      <div className="flex flex-col gap-0.5">
+        <span className="font-semibold">{copy.formatLabel}</span>
+        {copy.edition && <span className="text-[15px] text-ink-2">{copy.edition}</span>}
+        {details && <span className="text-[15px] text-ink-2">{details}</span>}
+        {copy.notes && mode !== "details" && <span className="text-[15px] whitespace-pre-line">{copy.notes}</span>}
+      </div>
+
+      {copy.lentTo && (
+        <div className="flex flex-col gap-3 bg-lining p-3">
+          <p className="flex items-baseline gap-2.5">
+            <span className="size-2.5 shrink-0 rounded-full bg-pin" aria-hidden />
+            <span>
               With{" "}
               {copy.lentToHandle ? (
-                <Link href={`/u/${copy.lentToHandle}`} className="underline-offset-4 hover:underline">
+                <Link href={`/u/${copy.lentToHandle}`} className="link">
                   {copy.lentTo}
                 </Link>
               ) : (
-                copy.lentTo
+                <b className="font-semibold">{copy.lentTo}</b>
               )}{" "}
               since {formatDate(copy.lentAt)}
-              {copy.dueBackAt && ` · ${copy.overdue ? "was due" : "due"} ${formatDate(copy.dueBackAt)}`}
+              {copy.dueBackAt ? `, ${copy.overdue ? "was due" : "due"} ${formatDate(copy.dueBackAt)}` : ", no due date"}.
             </span>
-          ) : null}
+          </p>
+          {mode === "due" ? (
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                go(() => changeDueDateAction(workId, copy.id, newDue || null), idle);
+              }}
+            >
+              <Field label="Due back">
+                <Input type="date" value={newDue} min={copy.lentAt ?? undefined} onChange={(e) => setNewDue(e.target.value)} />
+              </Field>
+              <DueChips today={today} value={newDue} onPick={setNewDue} />
+              <FormButtons label="Save" pending={pending} onCancel={idle} />
+            </form>
+          ) : (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button size="sm" disabled={pending} onClick={() => go(() => returnCopyAction(workId, copy.id))}>
+                Mark returned
+              </Button>
+              <AskBack title={title} to={copy.lentTo} dueBackAt={copy.dueBackAt} overdue={copy.overdue} />
+              <button
+                type="button"
+                className="link py-1 text-[15px]"
+                onClick={() => {
+                  setNewDue(copy.dueBackAt ?? "");
+                  setMode("due");
+                }}
+              >
+                {copy.dueBackAt ? "Change due date" : "Set a due date"}
+              </button>
+            </div>
+          )}
         </div>
-        {copy.format === "physical" && !copy.lentTo && mode === "idle" && (
-          <Button variant="line" size="sm" onClick={() => setMode("lend")}>
-            Lend
-          </Button>
-        )}
-        {copy.lentTo && (
-          <Button variant="line" size="sm" disabled={pending} onClick={() => go(() => returnCopyAction(workId, copy.id))}>
-            Mark returned
-          </Button>
-        )}
-      </div>
-
-      {copy.lentTo && mode !== "due" && (
-        <div className="-mt-1 flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
-          <AskBack title={title} to={copy.lentTo} dueBackAt={copy.dueBackAt} overdue={copy.overdue} />
-          <button
-            className="text-ink-2 underline-offset-4 hover:text-ink hover:underline"
-            onClick={() => {
-              setNewDue(copy.dueBackAt ?? "");
-              setMode("due");
-            }}
-          >
-            {copy.dueBackAt ? "Change due date" : "Set a due date"}
-          </button>
-        </div>
-      )}
-      {copy.lentTo && mode === "due" && (
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            go(() => changeDueDateAction(workId, copy.id, newDue || null), () => setMode("idle"));
-          }}
-        >
-          <Field label="Due back">
-            <Input type="date" value={newDue} min={copy.lentAt ?? undefined} onChange={(e) => setNewDue(e.target.value)} className="h-10 text-sm" />
-          </Field>
-          <DueChips today={today} value={newDue} onPick={setNewDue} />
-          <div className="flex gap-2">
-            <Button size="sm" disabled={pending}>
-              Save
-            </Button>
-            <Button size="sm" type="button" variant="quiet" onClick={() => setMode("idle")}>
-              Cancel
-            </Button>
-          </div>
-        </form>
       )}
 
       {copy.format === "physical" && (
-        <Field label="Shelf">
-          <Select
-            value={copy.locationId ?? ""}
-            disabled={pending}
-            onChange={(e) => go(() => moveCopyAction(workId, copy.id, e.target.value || null))}
-            className="h-9 text-sm"
-          >
-            <option value="">Not shelved yet</option>
+        <Field label="Shelf" hint={places.length === 0 ? <Link href="/places" className="link">Add your rooms and shelves</Link> : undefined}>
+          <Select value={copy.locationId ?? ""} disabled={pending} onChange={(e) => go(() => moveCopyAction(workId, copy.id, e.target.value || null))}>
+            <option value="">Without a shelf</option>
             {places.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -200,90 +180,144 @@ export function CopyCard({ workId, title, today, copy, places, friends = [] }: {
           </Select>
         </Field>
       )}
-      {copy.format === "physical" && places.length === 0 && (
-        <p className="-mt-2 text-xs text-ink-3">
-          <Link href="/places" className="underline underline-offset-2">
-            Add your rooms and shelves
-          </Link>{" "}
-          to give books a place.
-        </p>
-      )}
 
-      {mode === "lend" && (
-        <form
-          className="flex flex-col gap-4 border-t border-rule pt-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            go(() => lendCopyAction(workId, copy.id, { to, friendId: friend?.id ?? null, dueBack: due || null }), () => setMode("idle"));
-          }}
-        >
-          <Field label="Who's borrowing it?">
-            <Input
-              value={friend ? friend.name : to}
-              onChange={(e) => {
-                setFriend(null);
-                setTo(e.target.value);
-              }}
-              placeholder={friends.length ? "A friend below, or anyone's name" : "Their name"}
-              autoFocus
-              required
-              maxLength={80}
-              autoComplete="off"
-              className="h-11 text-[15px]"
-            />
-          </Field>
-          {friends.length > 0 && (
-            <div className="-mt-2 flex flex-wrap gap-1.5" aria-label="Lend to a friend">
-              {friends.map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  aria-pressed={friend?.id === f.id}
-                  onClick={() => setFriend(friend?.id === f.id ? null : f)}
-                  className="flex items-center gap-1.5 rounded-full border border-rule-strong py-0.5 pr-3 pl-0.5 text-[13px] text-ink-2 hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
-                >
-                  <ReaderPlate plate={f.plate} size={20} />
-                  {f.name}
-                </button>
-              ))}
-            </div>
+      {mode === "lend" && <LendForm workId={workId} copyId={copy.id} today={today} friends={friends} onDone={idle} />}
+      {mode === "details" && <CopyDetails workId={workId} copy={copy} today={today} onDone={idle} />}
+      {mode === "remove" && (
+        <div className="flex flex-col gap-3 bg-lining p-3" role="group" aria-label="Remove this copy">
+          <p>
+            {copy.lentTo ? (
+              <>
+                <b className="font-semibold">{copy.lentTo} still has this copy.</b> Removing it also removes the record of the loan.
+              </>
+            ) : (
+              "Remove this copy from your library?"
+            )}{" "}
+            Your reads and notes stay.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={pending} onClick={() => go(() => removeCopyAction(workId, copy.id))}>
+              Remove copy
+            </Button>
+            <Button size="sm" variant="line" onClick={idle}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
+      {mode === "idle" && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {copy.format === "physical" && !copy.lentTo && (
+            <Button variant="line" size="sm" onClick={() => setMode("lend")}>
+              Lend it
+            </Button>
           )}
-          <div className="flex flex-col gap-2">
-            <Field label="Due back (optional)">
-              <Input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} className="h-10 text-sm" />
-            </Field>
-            <DueChips today={today} value={due} onPick={setDue} />
-          </div>
-          <div className="flex gap-2">
-            <Button size="sm" disabled={pending}>
-              Lend
-            </Button>
-            <Button size="sm" type="button" variant="quiet" onClick={() => setMode("idle")}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
-
-      <div className="flex items-center justify-between border-t border-rule pt-3 text-[13px]">
-        {mode === "remove" ? (
-          <span className="flex items-center gap-3">
-            <span className="text-ink-2">Remove this copy? Reading history stays.</span>
-            <button className="font-medium text-accent" disabled={pending} onClick={() => go(() => removeCopyAction(workId, copy.id))}>
-              Remove
-            </button>
-            <button className="text-ink-3" onClick={() => setMode("idle")}>
-              Keep
-            </button>
-          </span>
-        ) : (
-          <button className="text-ink-3 hover:text-accent" onClick={() => setMode("remove")}>
-            Remove copy
+          <button type="button" className="link py-1 text-[15px]" onClick={() => setMode("details")}>
+            Edit details
           </button>
-        )}
-      </div>
+          <button type="button" className="link py-1 text-[15px]" onClick={() => setMode("remove")}>
+            Remove
+          </button>
+        </div>
+      )}
       <ErrorText>{error}</ErrorText>
     </li>
+  );
+}
+
+function FormButtons({ label, pending, onCancel }: { label: string; pending: boolean; onCancel: () => void }) {
+  return (
+    <div className="flex items-center gap-4">
+      <Button size="sm" disabled={pending}>
+        {label}
+      </Button>
+      <Button size="sm" type="button" variant="quiet" onClick={onCancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+function LendForm({ workId, copyId, today, friends, onDone }: { workId: string; copyId: string; today: string; friends: Reader[]; onDone: () => void }) {
+  const { pending, error, go } = useAction();
+  const [to, setTo] = useState("");
+  // A friend picked from the chips; typing a name instead lends to someone outside Readmoth.
+  const [friend, setFriend] = useState<Reader | null>(null);
+  const [due, setDue] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-3 bg-lining p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        go(() => lendCopyAction(workId, copyId, { to, friendId: friend?.id ?? null, dueBack: due || null }), onDone);
+      }}
+    >
+      <Field label="Who's borrowing it?">
+        <Input
+          value={friend ? friend.name : to}
+          onChange={(e) => {
+            setFriend(null);
+            setTo(e.target.value);
+          }}
+          placeholder={friends.length ? "A friend below, or anyone's name" : "Their name"}
+          autoFocus
+          required
+          maxLength={80}
+          autoComplete="off"
+        />
+      </Field>
+      {friends.length > 0 && (
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Lend to a friend">
+          {friends.map((f) => (
+            <button key={f.id} type="button" aria-pressed={friend?.id === f.id} onClick={() => setFriend(friend?.id === f.id ? null : f)} className="choice max-w-full bg-paper">
+              <ReaderMoth moth={f.moth} size={24} />
+              <span className="truncate">{f.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <Field label="Due back (optional)">
+        <Input type="date" value={due} min={today} onChange={(e) => setDue(e.target.value)} />
+      </Field>
+      <DueChips today={today} value={due} onPick={setDue} />
+      <FormButtons label="Lend it" pending={pending} onCancel={onDone} />
+      <ErrorText>{error}</ErrorText>
+    </form>
+  );
+}
+
+function CopyDetails({ workId, copy, today, onDone }: { workId: string; copy: CopyView; today: string; onDone: () => void }) {
+  const { pending, error, go } = useAction();
+  const [condition, setCondition] = useState<Condition | "">(copy.condition ?? "");
+  const [acquiredAt, setAcquiredAt] = useState(copy.acquiredAt ?? "");
+  const [notes, setNotes] = useState(copy.notes ?? "");
+  return (
+    <form
+      className="flex flex-col gap-3 bg-lining p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        go(() => updateCopyAction(workId, copy.id, { condition: condition || null, acquiredAt: acquiredAt || null, notes }), onDone);
+      }}
+    >
+      <Field label="Condition">
+        <Select value={condition} onChange={(e) => setCondition(e.target.value as Condition | "")}>
+          <option value="">Not noted</option>
+          {Object.entries(CONDITIONS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Yours since">
+        <Input type="date" value={acquiredAt} max={today} onChange={(e) => setAcquiredAt(e.target.value)} />
+      </Field>
+      <Field label="About this copy">
+        <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={1000} placeholder="Signed, a gift, missing its jacket" />
+      </Field>
+      <FormButtons label="Save" pending={pending} onCancel={onDone} />
+      <ErrorText>{error}</ErrorText>
+    </form>
   );
 }
 
@@ -298,14 +332,14 @@ function DueChips({ today, value, onPick }: { today: string; value: string; onPi
     ["No date", ""],
   ] as const;
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex flex-wrap gap-1">
       {options.map(([label, v]) => (
         <button
           key={label}
           type="button"
           aria-pressed={value === v}
           onClick={() => onPick(v)}
-          className="rounded-full border border-rule-strong px-3 py-1 text-[12px] text-ink-2 hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
+          className="choice bg-paper"
         >
           {label}
         </button>
@@ -330,7 +364,7 @@ function AskBack({ title, to, dueBackAt, overdue }: { title: string; to: string;
     setCopied(true);
   };
   return (
-    <button type="button" onClick={share} title={text} className={`underline-offset-4 hover:underline ${overdue ? "font-medium text-accent" : "text-ink-2 hover:text-ink"}`}>
+    <button type="button" onClick={share} title={text} className="link py-1 text-[15px]">
       {copied ? "Message copied. Paste it to them" : "Ask for it back"}
     </button>
   );
@@ -338,21 +372,21 @@ function AskBack({ title, to, dueBackAt, overdue }: { title: string; to: string;
 
 export function AddCopy({ workId, editions, places, first }: { workId: string; editions: Place[]; places: Place[]; first: boolean }) {
   const { pending, error, go, setError } = useAction();
-  const [open, setOpen] = useState(first);
+  const [open, setOpen] = useState(false);
   const [editionId, setEditionId] = useState(editions[0]?.id ?? "");
   const [format, setFormat] = useState<CopyFormat>("physical");
   const [locationId, setLocationId] = useState("");
   const [dupe, setDupe] = useState(false);
   if (!open) {
     return (
-      <button className="self-start text-sm text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => setOpen(true)}>
-        Add another copy
-      </button>
+      <Button variant={first ? "ink" : "line"} size="sm" className="self-start" onClick={() => setOpen(true)}>
+        {first ? "I own it" : "Add another copy"}
+      </Button>
     );
   }
   return (
     <form
-      className="flex flex-col gap-3 border border-dashed border-rule-strong p-4"
+      className="flex flex-col gap-3 bg-paper p-3.5"
       onSubmit={(e) => {
         e.preventDefault();
         go(async () => {
@@ -366,10 +400,9 @@ export function AddCopy({ workId, editions, places, first }: { workId: string; e
         });
       }}
     >
-      <span className="font-serif text-lg">{first ? "I own this" : "Add a copy"}</span>
-      {editions.length > 1 && (
+            {editions.length > 1 && (
         <Field label="Edition">
-          <Select value={editionId} onChange={(e) => setEditionId(e.target.value)} className="h-9 text-sm">
+          <Select value={editionId} onChange={(e) => setEditionId(e.target.value)} >
             {editions.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.label}
@@ -380,7 +413,7 @@ export function AddCopy({ workId, editions, places, first }: { workId: string; e
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Format">
-          <Select value={format} onChange={(e) => setFormat(e.target.value as CopyFormat)} className="h-9 text-sm">
+          <Select value={format} onChange={(e) => setFormat(e.target.value as CopyFormat)} >
             <option value="physical">Print</option>
             <option value="ebook">Ebook</option>
             <option value="audio">Audiobook</option>
@@ -388,7 +421,7 @@ export function AddCopy({ workId, editions, places, first }: { workId: string; e
         </Field>
         {format === "physical" && (
           <Field label="Shelf">
-            <Select value={locationId} onChange={(e) => setLocationId(e.target.value)} className="h-9 text-sm">
+            <Select value={locationId} onChange={(e) => setLocationId(e.target.value)} >
               <option value="">Decide later</option>
               {places.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -400,16 +433,14 @@ export function AddCopy({ workId, editions, places, first }: { workId: string; e
         )}
       </div>
       <ErrorText>{error}</ErrorText>
-      <div className="flex gap-2">
+      <div className="flex items-center gap-4">
         <Button size="sm" disabled={pending || !editionId}>
-          {dupe ? "Yes, add a second copy" : "Add to library"}
+          {dupe ? "Yes, add a second copy" : "Add to my library"}
         </Button>
-        {!first && (
           <Button size="sm" type="button" variant="quiet" onClick={() => setOpen(false)}>
             Cancel
           </Button>
-        )}
-      </div>
+        </div>
     </form>
   );
 }
@@ -417,11 +448,11 @@ export function AddCopy({ workId, editions, places, first }: { workId: string; e
 type Read = { id: string; outcome: "in_progress" | "finished" | "dnf"; startedAt: string | null; finishedAt: string | null; rating: number | null; review: string | null };
 
 export function ReadHistory({ workId, reads }: { workId: string; reads: Read[] }) {
-  if (reads.length === 0) return <p className="text-[15px] text-ink-2">No reads recorded yet.</p>;
   return (
-    <ol className="flex flex-col">
+    <ol className="flex flex-col gap-2">
       {reads.map((r) => (
-        <ReadRow key={r.id} workId={workId} read={r} />
+        // A new form whenever the saved read changes, so finishing a book doesn't leave old fields behind.
+        <ReadRow key={[r.id, r.outcome, r.startedAt, r.finishedAt, r.review].join("|")} workId={workId} read={r} />
       ))}
     </ol>
   );
@@ -429,61 +460,79 @@ export function ReadHistory({ workId, reads }: { workId: string; reads: Read[] }
 
 function ReadRow({ workId, read }: { workId: string; read: Read }) {
   const { pending, error, go } = useAction();
-  const [editing, setEditing] = useState(false);
+  const [mode, setMode] = useState<"idle" | "edit" | "delete">("idle");
   const [startedAt, setStartedAt] = useState(read.startedAt ?? "");
   const [finishedAt, setFinishedAt] = useState(read.finishedAt ?? "");
   const [review, setReview] = useState(read.review ?? "");
   const closed = read.outcome !== "in_progress";
-  const range =
-    read.outcome === "in_progress"
-      ? read.startedAt
-        ? `Started ${formatDate(read.startedAt)}`
-        : "In progress"
-      : [read.startedAt && formatDate(read.startedAt), read.finishedAt ? formatDate(read.finishedAt) : "date unknown"].filter(Boolean).join(" – ");
+  const range = !closed
+    ? read.startedAt
+      ? `since ${formatDate(read.startedAt)}`
+      : ""
+    : read.finishedAt
+      ? `${read.startedAt ? `${formatDate(read.startedAt)} to ` : ""}${formatDate(read.finishedAt)}`
+      : "date unknown";
+  // Only what was changed is sent, so nothing else on the read can be overwritten.
+  const patch = {
+    ...(startedAt !== (read.startedAt ?? "") && { startedAt: startedAt || null }),
+    ...(closed && finishedAt !== (read.finishedAt ?? "") && { finishedAt: finishedAt || null }),
+    ...(closed && review !== (read.review ?? "") && { review }),
+  };
   return (
-    <li className="flex flex-col gap-2 border-b border-rule py-4 first:pt-0">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="flex items-baseline gap-2">
-          <span className="text-[15px]">{read.outcome === "finished" ? "Finished" : read.outcome === "dnf" ? "Didn't finish" : "Reading"}</span>
-          <span className="num text-sm text-ink-3">{range}</span>
-        </span>
-        <button className="text-[13px] text-ink-3 hover:text-ink" onClick={() => setEditing((v) => !v)}>
-          {editing ? "Done" : "Edit"}
-        </button>
+    <li className="flex flex-col gap-2 bg-paper p-3.5">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="font-semibold">{read.outcome === "finished" ? "Read" : read.outcome === "dnf" ? "Didn't finish" : "Reading"}</span>
+        <span className="data">{range}</span>
       </div>
       {closed && <Rating value={read.rating} disabled={pending} onChange={(v) => go(() => updateReadAction(workId, read.id, { rating: v }))} />}
-      {!editing && read.review && <p className="font-serif text-[15px] leading-relaxed whitespace-pre-line text-ink-2">{read.review}</p>}
-      {editing && (
+      {mode !== "edit" && read.review && <p className="leading-relaxed whitespace-pre-line">{read.review}</p>}
+      {mode === "idle" && (
+        <div className="flex gap-5 text-[15px]">
+          <button type="button" className="link py-1" onClick={() => setMode("edit")}>
+            {closed && !read.review ? "Write a review or change dates" : "Edit"}
+          </button>
+          <button type="button" className="link py-1" onClick={() => setMode("delete")}>
+            Delete
+          </button>
+        </div>
+      )}
+      {mode === "delete" && (
+        <div className="flex flex-col gap-3 bg-lining p-3">
+          <p>Delete this read{read.review || read.rating ? ", with its rating and review" : ""}? It can&apos;t be undone.</p>
+          <div className="flex gap-2">
+            <Button size="sm" disabled={pending} onClick={() => go(() => deleteReadAction(workId, read.id))}>
+              Delete read
+            </Button>
+            <Button size="sm" variant="line" onClick={() => setMode("idle")}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      )}
+      {mode === "edit" && (
         <form
           className="flex flex-col gap-3 pt-1"
           onSubmit={(e) => {
             e.preventDefault();
-            go(() => updateReadAction(workId, read.id, { startedAt: startedAt || null, finishedAt: closed ? finishedAt || null : undefined, review }), () => setEditing(false));
+            go(() => updateReadAction(workId, read.id, patch), () => setMode("idle"));
           }}
         >
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Started">
-              <Input type="date" value={startedAt} onChange={(e) => setStartedAt(e.target.value)} className="h-9 text-sm" />
+              <Input type="date" value={startedAt} onChange={(e) => setStartedAt(e.target.value)} />
             </Field>
             {closed && (
               <Field label={read.outcome === "dnf" ? "Stopped" : "Finished"}>
-                <Input type="date" value={finishedAt} onChange={(e) => setFinishedAt(e.target.value)} className="h-9 text-sm" />
+                <Input type="date" value={finishedAt} onChange={(e) => setFinishedAt(e.target.value)} />
               </Field>
             )}
           </div>
           {closed && (
             <Field label="Review">
-              <textarea value={review} onChange={(e) => setReview(e.target.value)} rows={4} className="w-full rounded-[3px] border border-rule-strong bg-paper-raised p-3 font-serif text-[15px] focus:border-ink focus:outline-none" />
+              <Textarea value={review} onChange={(e) => setReview(e.target.value)} rows={4} maxLength={20000} />
             </Field>
           )}
-          <div className="flex items-center justify-between">
-            <Button size="sm" disabled={pending}>
-              Save
-            </Button>
-            <button type="button" className="text-[13px] text-ink-3 hover:text-accent" onClick={() => go(() => deleteReadAction(workId, read.id))}>
-              Delete this read
-            </button>
-          </div>
+          <FormButtons label="Save" pending={pending} onCancel={() => setMode("idle")} />
         </form>
       )}
       <ErrorText>{error}</ErrorText>
@@ -502,13 +551,13 @@ export function ListPicker({ workId, lists, member }: { workId: string; lists: {
             const on = member.includes(l.id);
             return (
               <li key={l.id}>
-                <label className="flex cursor-pointer items-center gap-3 py-1.5 text-[15px]">
+                <label className="flex min-h-11 items-center gap-3">
                   <input
                     type="checkbox"
                     checked={on}
                     disabled={pending}
                     onChange={() => go(() => (on ? removeFromListAction(l.id, workId) : addToListAction(l.id, workId)))}
-                    className="h-4 w-4 accent-[var(--accent)]"
+                    className="size-5"
                   />
                   {l.name}
                 </label>
@@ -531,7 +580,7 @@ export function ListPicker({ workId, lists, member }: { workId: string; lists: {
           }, () => setName(""));
         }}
       >
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New list…" className="h-9 text-sm" maxLength={80} />
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New list" aria-label="Name of a new list" maxLength={80} />
         <Button size="sm" variant="line" disabled={pending || !name.trim()}>
           Create
         </Button>

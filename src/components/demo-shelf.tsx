@@ -1,46 +1,38 @@
+import type { ReadingStatus } from "@/db/schema";
+import type { Genre } from "@/lib/genre";
 import { Spine } from "./spine";
 
-const BOOKS: [string, string, number][] = [
-  ["Middlemarch", "George Eliot", 880],
-  ["Sult", "Knut Hamsun", 230],
-  ["Piranesi", "Susanna Clarke", 272],
-  ["The Left Hand of Darkness", "Ursula K. Le Guin", 304],
-  ["Stoner", "John Williams", 288],
-  ["Beloved", "Toni Morrison", 324],
-  ["Kristin Lavransdatter", "Sigrid Undset", 1124],
-  ["The Remains of the Day", "Kazuo Ishiguro", 258],
-  ["Moby-Dick", "Herman Melville", 720],
-  ["Pachinko", "Min Jin Lee", 496],
-  ["Orlando", "Virginia Woolf", 333],
-  ["The Summer Book", "Tove Jansson", 172],
-  ["Austerlitz", "W. G. Sebald", 298],
+const BOOKS: [title: string, author: string, pages: number, genre: Genre, status: ReadingStatus][] = [
+  ["Middlemarch", "George Eliot", 880, "cla", "read"],
+  ["Sult", "Knut Hamsun", 230, "lit", "read"],
+  ["Piranesi", "Susanna Clarke", 272, "fan", "reading"],
+  ["The Left Hand of Darkness", "Ursula K. Le Guin", 304, "sci", "read"],
+  ["Stoner", "John Williams", 288, "lit", "want_to_read"],
+  ["Beloved", "Toni Morrison", 324, "lit", "read"],
+  ["Kristin Lavransdatter", "Sigrid Undset", 1124, "his", "want_to_read"],
+  ["The Remains of the Day", "Kazuo Ishiguro", 258, "lit", "read"],
+  ["Moby-Dick", "Herman Melville", 720, "cla", "read"],
+  ["Pachinko", "Min Jin Lee", 496, "his", "want_to_read"],
+  ["Orlando", "Virginia Woolf", 333, "lit", "read"],
+  ["The Summer Book", "Tove Jansson", 172, "lit", "read"],
+  ["Austerlitz", "W. G. Sebald", 298, "lit", "want_to_read"],
 ];
 
-/** Marketing illustration: a real shelf of spines with the snap overlay the review screen uses. */
+/** The spine the check below the drawer is about. */
+const TO_CHECK = 7;
+
+/** For the landing page: a drawer of spines as the photo review shows them, with one left to check. */
 export function DemoShelf() {
   return (
-    <figure className="relative select-none" aria-label="A bookshelf being catalogued">
-      <div className="relative flex h-64 items-end gap-[3px] overflow-hidden px-3 sm:h-72">
-        {BOOKS.map(([title, author, pages], i) => (
-          <div key={title} className="relative flex h-full items-end pt-7">
-            <Spine seed={title} title={title} authors={[author]} pageCount={pages} />
-            {i < 9 && (
-              <span
-                className={`absolute top-0 left-1/2 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full px-1 font-mono text-[10px] ${
-                  i === 7 ? "bg-ochre text-paper" : "bg-ink text-paper"
-                }`}
-              >
-                {i + 1}
-              </span>
-            )}
-          </div>
+    <figure className="drawer flex min-w-0 flex-col gap-4 select-none sm:p-6" aria-label="A shelf of books, catalogued from a photo">
+      <div className="flex items-end gap-1 overflow-hidden" aria-hidden>
+        {BOOKS.map(([title, author, pages, genre, status], i) => (
+          <Spine key={title} seed={title} title={title} authors={[author]} pageCount={pages} genre={genre} status={status} no={i + 1} marked={i === TO_CHECK} />
         ))}
       </div>
-      <div className="shelf-board" />
-      <div className="shelf-shade" />
-      <figcaption className="mt-4 flex items-center justify-between font-mono text-[11px] text-ink-3">
-        <span>IMG_2048.HEIC · living room, shelf 2</span>
-        <span>8 matched · 1 to check</span>
+      <figcaption className="tag">
+        <b>Living room, shelf 2</b>
+        {BOOKS.length - 1} books matched, 1 to check
       </figcaption>
     </figure>
   );

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { copies } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { upsertBook } from "./catalogue";
-import { addCopy, changeDueDate, findDuplicates, isOverdue, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy } from "./copies";
+import { addCopy, changeDueDate, findDuplicates, isOverdue, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "./copies";
 import { createLocation } from "./locations";
 import { borrowedFromFriends, respondToRequest, sendFriendRequest } from "./friends";
 import { setStatus } from "./reading";
@@ -229,5 +229,18 @@ describe("moveCopies", () => {
     const theirShelf = await createLocation(db, other, { name: "Theirs" });
     const a = await book("A");
     await expect(moveCopies(db, me, [a.id], theirShelf.id)).rejects.toThrow(/not found/i);
+  });
+});
+
+describe("input limits", () => {
+  it("refuses endless notes and made-up conditions or formats", async () => {
+    const db = await testDb();
+    const me = await makeUser(db);
+    const { editionId } = await addBook(db, "Lantern Harbour", "Bo Ferren");
+    await expect(addCopy(db, me, { editionId, notes: "x".repeat(2001) })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(addCopy(db, me, { editionId, format: "scroll" as never })).rejects.toMatchObject({ code: "invalid_input" });
+    const copy = await addCopy(db, me, { editionId });
+    await expect(updateCopyDetails(db, me, copy.id, { condition: "eaten" as never })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(updateCopyDetails(db, me, copy.id, { notes: "x".repeat(2001) })).rejects.toMatchObject({ code: "invalid_input" });
   });
 });

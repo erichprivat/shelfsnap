@@ -1,7 +1,10 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { copies, editions, locations, readingStatus, readThroughs, works, type CopyFormat, type ReadingStatus } from "@/db/schema";
-import { normalizeText } from "./text";
+import { genreOf, type Genre } from "@/lib/genre";
+import { genreTagsOf } from "./badges";
+import { linksOf } from "./library-links";
+import { matchesSearch } from "./text";
 
 export type LibraryCopy = {
   id: string;
@@ -15,6 +18,7 @@ export type LibraryCopy = {
   pageCount: number | null;
   coverUrl: string | null;
   isbn13: string | null;
+  language: string | null;
 };
 
 export type LibraryItem = {
@@ -23,10 +27,14 @@ export type LibraryItem = {
   authors: string[];
   year: number | null;
   subjects: string[];
+  /** The one genre that colours its spine. */
+  genre: Genre;
   coverUrl: string | null;
   pageCount: number | null;
   status: ReadingStatus | null;
   copies: LibraryCopy[];
+  /** A copy of a book the reader linked to this one, when they have no copy of this one itself. */
+  ownedAs: { workId: string; title: string; language: string | null } | null;
   lastFinishedAt: string | null;
   addedAt: number;
 };
@@ -34,8 +42,8 @@ export type LibraryItem = {
 export type LibraryFilter = {
   q?: string;
   ownership?: "all" | "owned" | "wishlist";
-  /** "to_read": not started, whether marked "Want to read" or not tracked at all. */
-  status?: ReadingStatus | "none" | "any" | "to_read";
+  /** "none": owned or listed, but never given a status. */
+  status?: ReadingStatus | "none" | "any";
   format?: CopyFormat | "any";
   locationId?: string | "unplaced" | null;
   lent?: boolean;
@@ -67,10 +75,12 @@ export async function libraryItems(db: DbLike, userId: string): Promise<LibraryI
         authors: w.authors,
         year: w.firstPublishYear,
         subjects: w.subjects,
+        genre: "lit",
         coverUrl: null,
         pageCount: null,
         status: null,
         copies: [],
+        ownedAs: null,
         lastFinishedAt: null,
         addedAt: Number.POSITIVE_INFINITY,
       };
@@ -98,6 +108,7 @@ export async function libraryItems(db: DbLike, userId: string): Promise<LibraryI
       pageCount: edition.pageCount,
       coverUrl: edition.coverUrl,
       isbn13: edition.isbn13,
+      language: edition.language,
     });
   }
 
@@ -123,27 +134,32 @@ export async function libraryItems(db: DbLike, userId: string): Promise<LibraryI
     if (item && f.finishedAt && !item.lastFinishedAt) item.lastFinishedAt = f.finishedAt;
   }
   const result = [...items.values()];
+  const links = await linksOf(db, userId);
+  for (const item of result) {
+    if (item.copies.length > 0) continue;
+    const other = (links.get(item.workId) ?? []).map((id) => items.get(id)).find((o) => o && o.copies.length > 0);
+    if (other) item.ownedAs = { workId: other.workId, title: other.title, language: other.copies[0]!.language };
+  }
+  const tags = await genreTagsOf(db, userId, result.map((i) => i.workId));
+  for (const item of result) item.genre = genreOf(item, tags.get(item.workId));
   for (const item of result) if (!Number.isFinite(item.addedAt)) item.addedAt = 0;
   return result;
 }
 
+/** Wanted, and neither it nor a book linked to it is in the house. */
+export const isToBuy = (i: Pick<LibraryItem, "copies" | "status" | "ownedAs">) => i.copies.length === 0 && !i.ownedAs && i.status === "want_to_read";
+
 export function filterLibrary(items: LibraryItem[], f: LibraryFilter): LibraryItem[] {
-  const q = f.q ? normalizeText(f.q) : "";
   return items.filter((item) => {
     if (f.ownership === "owned" && item.copies.length === 0) return false;
-    if (f.ownership === "wishlist" && (item.copies.length > 0 || item.status !== "want_to_read")) return false;
+    if (f.ownership === "wishlist" && !isToBuy(item)) return false;
     if (f.status === "none" && item.status !== null) return false;
-    if (f.status === "to_read" && item.status !== null && item.status !== "want_to_read") return false;
-    if (f.status && f.status !== "any" && f.status !== "none" && f.status !== "to_read" && item.status !== f.status) return false;
+    if (f.status && f.status !== "any" && f.status !== "none" && item.status !== f.status) return false;
     if (f.format && f.format !== "any" && !item.copies.some((c) => c.format === f.format)) return false;
     if (f.locationId === "unplaced" && !item.copies.some((c) => c.format === "physical" && c.locationId === null)) return false;
     if (f.locationId && f.locationId !== "unplaced" && !item.copies.some((c) => c.locationId === f.locationId)) return false;
     if (f.lent && !item.copies.some((c) => c.lentTo)) return false;
-    if (q) {
-      // Word-prefix match: "read" finds "Reader" but not "Unread".
-      const words = normalizeText([item.title, ...item.authors, ...item.copies.map((c) => c.isbn13 ?? "")].join(" ")).split(" ");
-      if (!q.split(" ").every((t) => words.some((w) => w.startsWith(t)))) return false;
-    }
+    if (f.q && !matchesSearch([item.title, ...item.authors, ...item.copies.map((c) => c.isbn13 ?? "")].join(" "), f.q)) return false;
     return true;
   });
 }
@@ -167,7 +183,7 @@ export function libraryStats(items: LibraryItem[], today: string): LibraryStats 
     owned: items.filter((i) => i.copies.length > 0).length,
     physical: all.filter((c) => c.format === "physical").length,
     digital: all.filter((c) => c.format !== "physical").length,
-    wishlist: items.filter((i) => i.copies.length === 0 && i.status === "want_to_read").length,
+    wishlist: items.filter(isToBuy).length,
     reading: items.filter((i) => i.status === "reading").length,
     lent: all.filter((c) => c.lentTo).length,
     overdue: all.filter((c) => c.lentTo && c.dueBackAt && c.dueBackAt < today).length,

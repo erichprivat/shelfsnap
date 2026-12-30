@@ -1,7 +1,8 @@
 import { and, desc, eq } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { readThroughs, works } from "@/db/schema";
-import { BADGE_BY_ID, badgeProgress, finishedBooks, newlyEarned, TIERS } from "./badges";
+import { genreOf, type Genre } from "@/lib/genre";
+import { BADGE_BY_ID, badgeProgress, finishedBooks, newlyEarned } from "./badges";
 import { bookInChallenges, challengesFor, finishedIn, type Progress } from "./challenges";
 import { todayUtc } from "./dates";
 import { notFound } from "./errors";
@@ -13,7 +14,7 @@ export type FinishChallenge =
       id: string;
       title: string;
       progress: Progress;
-      /** The square it was pencilled in on, now stamped. */
+      /** The square it was planned on, now filled. */
       stampedOn: string | null;
       /** Open squares it fits, when it isn't on the card yet. */
       squares: { square: number; label: string }[];
@@ -24,12 +25,13 @@ export type FinishSummary = {
   title: string;
   author: string | null;
   coverUrl: string | null;
+  genre: Genre;
   read: { id: string; startedAt: string | null; finishedAt: string | null; rating: number | null; review: string | null };
   /** Books finished in the finish date's year, this one included. */
   yearCount: number | null;
   challenges: FinishChallenge[];
-  /** Badges this finish earned, or moved up a tier. */
-  badges: { id: string; tier: number; art: string; genre: string; tierName: string }[];
+  /** Badges this finish earned, or moved up a level. */
+  badges: { id: string; tier: number; genre: string }[];
 };
 
 /**
@@ -49,13 +51,20 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
   const yearCount = year ? ((await finishedIn(db, [userId], `${year}-01-01`, `${year}-12-31`)).get(userId)?.size ?? 0) : null;
 
   const [notes, cards] = await Promise.all([bookInChallenges(db, userId, workId, today), challengesFor(db, userId)]);
-  const progressOf = new Map(cards.map((c) => [c.id, c.progress]));
+  const cardOf = new Map(cards.map((c) => [c.id, c]));
+  const reads = await db.query.readThroughs.findMany({
+    where: and(eq(readThroughs.userId, userId), eq(readThroughs.workId, workId), eq(readThroughs.outcome, "finished")),
+    columns: { finishedAt: true },
+  });
   const out: FinishChallenge[] = [];
   for (const n of notes) {
-    const progress = progressOf.get(n.challengeId);
-    if (!progress) continue;
+    const card = cardOf.get(n.challengeId);
+    if (!card) continue;
+    const { progress } = card;
     if (n.kind === "counts") {
-      out.push({ kind: "counts", id: n.challengeId, title: n.title, progress, justCompleted: progress.goal > 0 && progress.done === progress.goal });
+      // A book counts once, so finishing it again can't be what reached the goal.
+      const again = reads.filter((r) => r.finishedAt && r.finishedAt >= card.startsOn && r.finishedAt <= card.endsOn).length > 1;
+      out.push({ kind: "counts", id: n.challengeId, title: n.title, progress, justCompleted: progress.goal > 0 && progress.done === progress.goal && !again });
     } else if (n.finished) {
       out.push({ kind: "bingo", id: n.challengeId, title: n.title, progress, stampedOn: n.placedOn, squares: n.placedOn ? [] : n.squares });
     }
@@ -65,10 +74,10 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
   const books = await finishedBooks(db, userId);
   const mine = books.find((b) => b.workId === workId);
   const badges =
-    mine && mine.finishedOn === read.finishedAt
+    mine && reads.length === 1
       ? newlyEarned(badgeProgress(books), mine).map(({ id, tier }) => {
           const def = BADGE_BY_ID.get(id)!;
-          return { id, tier, art: def.art, genre: def.genre, tierName: TIERS[tier - 1]!.name };
+          return { id, tier, genre: def.genre };
         })
       : [];
 
@@ -78,6 +87,7 @@ export async function finishSummary(db: DbLike, userId: string, workId: string, 
     title: work.title,
     author: work.authors[0] ?? null,
     coverUrl: edition?.coverUrl ?? null,
+    genre: genreOf({ title: work.title, year: work.firstPublishYear, subjects: work.subjects }, mine?.tags),
     read: { id: read.id, startedAt: read.startedAt, finishedAt: read.finishedAt, rating: read.rating, review: read.review },
     yearCount,
     challenges: out,

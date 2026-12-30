@@ -1,32 +1,44 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Cover } from "@/components/cover";
+import { SearchForm } from "@/components/search-form";
+import { AddTabs, LibraryTabs } from "@/components/section-tabs";
+import { StatusMenu } from "@/components/status-menu";
+import { LinkButton } from "@/components/ui";
 import { db } from "@/db";
-import { readingStatuses, type ReadingStatus } from "@/db/schema";
 import { todayUtc } from "@/domain/dates";
 import { filterLibrary, libraryItems, libraryStats, shelvesFor, type LibraryFilter, type LibraryItem } from "@/domain/library";
-import { Cover } from "@/components/cover";
-import { StatusMenu } from "@/components/status-menu";
-import { ArrangeShelf } from "./arrange-shelf";
-import { ReadingBoard } from "./board";
-import { Input, LinkButton } from "@/components/ui";
-import { FORMAT_LABEL, plural } from "@/lib/labels";
+import { fillOf } from "@/lib/genre";
+import { FORMAT_LABEL, formatDate, plural } from "@/lib/labels";
 import { placeOrder, placePaths } from "@/lib/places";
 import { requireUser } from "@/server/auth";
+import { ArrangeShelf } from "./arrange-shelf";
+import { ReadingBoard } from "./board";
 
 export const metadata: Metadata = { title: "Library" };
 
 const VIEWS = ["shelves", "covers", "list", "board"] as const;
 type View = (typeof VIEWS)[number];
+const VIEW_LABEL: Record<View, string> = { shelves: "Shelves", covers: "Covers", list: "List", board: "Board" };
 
+/** `heading` is what the page is called with that filter on, after the number of books. */
 const FILTERS: { key: string; label: string; filter: LibraryFilter }[] = [
   { key: "all", label: "Everything", filter: {} },
-  { key: "owned", label: "On my shelves", filter: { ownership: "owned" } },
-  { key: "want", label: "Want to read", filter: { ownership: "owned", status: "to_read" } },
+  { key: "owned", label: "Owned", filter: { ownership: "owned" } },
+  { key: "want", label: "Want to read", filter: { status: "want_to_read" } },
+  { key: "tobuy", label: "To buy", filter: { ownership: "wishlist" } },
   { key: "reading", label: "Reading", filter: { status: "reading" } },
+  { key: "paused", label: "Paused", filter: { status: "paused" } },
   { key: "read", label: "Read", filter: { status: "read" } },
-  { key: "wishlist", label: "Wishlist", filter: { ownership: "wishlist" } },
+  { key: "dnf", label: "Didn't finish", filter: { status: "dnf" } },
+  { key: "none", label: "No status", filter: { status: "none" } },
   { key: "lent", label: "Lent out", filter: { lent: true } },
 ];
+/** Links from before "Wishlist" became "To buy". */
+const OLD_FILTERS: Record<string, string> = { wishlist: "tobuy" };
+
+/** Covers and rows shown at first, and added by each "Show more". */
+const PAGE = 120;
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 
@@ -34,18 +46,18 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
   const user = await requireUser();
   const sp = await searchParams;
   const view: View = VIEWS.includes(one(sp.view) as View) ? (one(sp.view) as View) : "shelves";
-  const filterKey = FILTERS.some((f) => f.key === one(sp.show)) ? one(sp.show)! : "all";
+  const asked = one(sp.show) ?? "all";
+  const filterKey = FILTERS.find((f) => f.key === (OLD_FILTERS[asked] ?? asked))?.key ?? "all";
   const q = one(sp.q)?.slice(0, 120) ?? "";
-  const statusParam = one(sp.status);
-  const status = (readingStatuses as readonly string[]).includes(statusParam ?? "") ? (statusParam as ReadingStatus) : undefined;
+  const limit = Math.min(6000, Math.max(PAGE, Number.parseInt(one(sp.n) ?? "", 10) || PAGE));
 
   const [items, places] = await Promise.all([libraryItems(db, user.id), shelvesFor(db, user.id)]);
   if (items.length === 0) return <EmptyLibrary />;
 
   const today = todayUtc();
   const stats = libraryStats(items, today);
-  const base = FILTERS.find((f) => f.key === filterKey)!.filter;
-  const shown = filterLibrary(items, { ...base, q, ...(status ? { status } : {}) }).sort((a, b) => a.title.localeCompare(b.title));
+  const { filter } = FILTERS.find((f) => f.key === filterKey)!;
+  const shown = filterLibrary(items, { ...filter, q }).sort((a, b) => a.title.localeCompare(b.title));
   const paths = placePaths(places);
 
   const href = (patch: Record<string, string | null>) => {
@@ -55,76 +67,48 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
     const s = p.toString();
     return s ? `/library?${s}` : "/library";
   };
+  const more = shown.length > limit ? { href: href({ n: String(limit + PAGE) }), left: shown.length - limit } : null;
+
+  const facts = [
+    { label: `read in ${today.slice(0, 4)}`, value: stats.readThisYear, href: href({ show: "read", view: "list" }) },
+    { label: "to buy", value: stats.wishlist, href: href({ show: "tobuy" }) },
+    { label: stats.overdue ? `lent out, ${stats.overdue} overdue` : "lent out", value: stats.lent, href: href({ show: "lent", view: "list" }), alert: stats.overdue > 0 },
+    { label: "without a shelf", value: stats.unplaced, href: "/library/shelve", alert: true },
+  ].filter((f) => f.value > 0);
 
   return (
-    <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-5 border-b border-rule pb-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-2">
-            <span className="label">Library</span>
-            <h1 className="font-serif text-[2.6rem] leading-none tracking-[-0.01em] sm:text-[3.2rem]">
-              <span className="num">{stats.owned.toLocaleString("en")}</span> {stats.owned === 1 ? "book" : "books"}
-            </h1>
-          </div>
-          <div className="hidden gap-2 sm:flex">
-            <LinkButton href="/add" variant="line" size="sm">
-              Find a book
-            </LinkButton>
-            <LinkButton href="/snap" variant="accent" size="sm">
-              Snap a shelf
-            </LinkButton>
-          </div>
-        </div>
-        <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-ink-2">
-          <Stat label="print copies" value={stats.physical} />
-          {stats.digital > 0 && <Stat label="digital" value={stats.digital} />}
-          {stats.unplaced > 0 && (
-            <Link href="/library/shelve" className="hover:text-ink">
-              <Stat label="not yet shelved" value={stats.unplaced} tone="ochre" />
-            </Link>
-          )}
-          {stats.lent > 0 && (
-            <Link href={href({ show: "lent" })} className="hover:text-ink">
-              <Stat label={stats.overdue ? `lent out · ${stats.overdue} overdue` : "lent out"} value={stats.lent} tone={stats.overdue ? "accent" : undefined} />
-            </Link>
-          )}
-          <Stat label={`read in ${today.slice(0, 4)}`} value={stats.readThisYear} />
-          {stats.wishlist > 0 && <Stat label="on the wishlist" value={stats.wishlist} />}
-          {/* Rooms & shelves left the main navigation; it belongs to the library. */}
-          <Link href="/places" className="ml-auto text-ink-3 underline-offset-4 hover:text-ink hover:underline">
-            Rooms &amp; shelves →
-          </Link>
-        </dl>
+    <div className="flex flex-col gap-6">
+      <LibraryTabs current="/library" />
+      <header className="flex flex-col gap-3">
+        <h1 className="display text-[2.4rem] sm:text-[3.25rem]">{stats.owned > 0 ? `${plural(stats.owned, "book")} owned` : `${plural(items.length, "book")}, none owned yet`}</h1>
+        <ul className="flex flex-wrap gap-x-6 gap-y-1 text-[15px]">
+          {facts.map((f) => (
+            <li key={f.label}>
+              <Link href={f.href} className="flex items-center gap-2 py-1 underline-offset-4 hover:underline">
+                {f.alert && <span className="size-2.5 rounded-full bg-pin" aria-hidden />}
+                <span>
+                  <b className="font-semibold">{f.value.toLocaleString("en")}</b> {f.label}
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </header>
 
       <div className="flex flex-col gap-3">
-        <div className="flex items-center gap-4">
-          <form action="/library" className="relative flex-1 sm:max-w-sm">
-            {view !== "shelves" && <input type="hidden" name="view" value={view} />}
-            {filterKey !== "all" && <input type="hidden" name="show" value={filterKey} />}
-            <Input name="q" defaultValue={q} placeholder="Search your library" aria-label="Search your library" className="h-9 text-sm" />
-          </form>
-          <nav className="ml-auto flex shrink-0 gap-4 text-[13px]" aria-label="View">
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchForm action="/library" q={q} label="Search your library" keep={{ view: view === "shelves" ? "" : view, show: filterKey === "all" ? "" : filterKey }} />
+          <nav className="flex w-fit max-w-full gap-1 bg-lining p-1 sm:ml-auto" aria-label="View">
             {VIEWS.map((v) => (
-              <Link
-                key={v}
-                href={href({ view: v })}
-                aria-current={v === view ? "true" : undefined}
-                className="capitalize text-ink-3 underline-offset-[6px] hover:text-ink aria-[current=true]:text-ink aria-[current=true]:underline aria-[current=true]:decoration-accent aria-[current=true]:decoration-2"
-              >
-                {v}
+              <Link key={v} href={href({ view: v })} aria-current={v === view ? "true" : undefined} className="choice px-3!">
+                {VIEW_LABEL[v]}
               </Link>
             ))}
           </nav>
         </div>
-        <nav className="-mx-1 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]" aria-label="Filter">
+        <nav className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" aria-label="Filter">
           {FILTERS.map((f) => (
-            <Link
-              key={f.key}
-              href={href({ show: f.key })}
-              aria-current={f.key === filterKey ? "true" : undefined}
-              className="shrink-0 rounded-full border border-transparent px-3 py-1 text-[13px] text-ink-2 hover:text-ink aria-[current=true]:border-ink aria-[current=true]:text-ink"
-            >
+            <Link key={f.key} href={href({ show: f.key })} aria-current={f.key === filterKey ? "true" : undefined} className="choice shrink-0">
               {f.label}
             </Link>
           ))}
@@ -132,14 +116,14 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
       </div>
 
       {shown.length === 0 ? (
-        <p className="py-16 text-center text-ink-2">
-          Nothing matches{q ? <> “{q}”</> : " this filter"}.{" "}
-          <Link href="/library" className="underline underline-offset-4">
+        <div className="drawer flex flex-col items-start gap-3 p-6">
+          <p className="text-[17px]">{q ? <>No book here matches “{q}”.</> : "No books here yet."}</p>
+          <LinkButton href="/library" variant="line">
             Show everything
-          </Link>
-        </p>
+          </LinkButton>
+        </div>
       ) : view === "shelves" ? (
-        <ShelvesView items={shown} order={placeOrder(places)} paths={paths} arrangeable={(filterKey === "all" || filterKey === "owned") && !q && !status} />
+        <ShelvesView items={shown} order={placeOrder(places)} paths={paths} today={today} arrangeable={(filterKey === "all" || filterKey === "owned") && !q} />
       ) : view === "board" ? (
         <ReadingBoard
           // Fresh state whenever the server's statuses change.
@@ -149,6 +133,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
             title: i.title,
             author: i.authors[0] ?? null,
             coverUrl: i.coverUrl,
+            genre: i.genre,
             status: i.status,
             readThisYear: Boolean(i.lastFinishedAt?.startsWith(today.slice(0, 4))),
           }))}
@@ -156,194 +141,169 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
           readEarlierHref={href({ show: "read", view: "list" })}
         />
       ) : view === "covers" ? (
-        <CoversView items={shown} />
+        <CoversView items={shown.slice(0, limit)} />
       ) : (
-        <ListView items={shown} paths={paths} />
+        <ListView items={shown.slice(0, limit)} paths={paths} today={today} />
+      )}
+      {more && (view === "covers" || view === "list") && (
+        <LinkButton href={more.href} scroll={false} variant="line" className="self-start">
+          Show {Math.min(PAGE, more.left)} more of {more.left.toLocaleString("en")}
+        </LinkButton>
       )}
     </div>
   );
 }
 
-const TONE_CLASS = { ochre: "text-ochre", accent: "text-accent" } as const;
-
-function Stat({ label, value, tone }: { label: string; value: number; tone?: "ochre" | "accent" }) {
-  const color = tone ? TONE_CLASS[tone] : "text-ink";
-  return (
-    <span className="flex items-baseline gap-1.5">
-      <dd className={`num font-medium ${color}`}>{value.toLocaleString("en")}</dd>
-      <dt>{label}</dt>
-    </span>
-  );
-}
-
 type ShelfBook = { item: LibraryItem; copyId: string; position: number; lentTo: string | null; overdue: boolean };
 
-function ShelvesView({ items, order, paths, arrangeable }: { items: LibraryItem[]; order: { id: string }[]; paths: Map<string, string[]>; arrangeable: boolean }) {
+function ShelvesView({ items, order, paths, today, arrangeable }: { items: LibraryItem[]; order: { id: string }[]; paths: Map<string, string[]>; today: string; arrangeable: boolean }) {
   const byShelf = new Map<string | null, ShelfBook[]>();
   const digital: LibraryItem[] = [];
+  const toBuy: LibraryItem[] = [];
   const notOwned: LibraryItem[] = [];
   for (const item of items) {
     const physical = item.copies.filter((c) => c.format === "physical");
-    if (item.copies.length === 0) notOwned.push(item);
+    if (item.copies.length === 0) (item.status === "want_to_read" ? toBuy : notOwned).push(item);
     else if (physical.length === 0) digital.push(item);
     for (const c of physical) {
       const list = byShelf.get(c.locationId) ?? [];
-      list.push({ item, copyId: c.id, position: c.position, lentTo: c.lentTo, overdue: Boolean(c.lentTo && c.dueBackAt && c.dueBackAt < todayUtc()) });
+      list.push({ item, copyId: c.id, position: c.position, lentTo: c.lentTo, overdue: Boolean(c.lentTo && c.dueBackAt && c.dueBackAt < today) });
       byShelf.set(c.locationId, list);
     }
   }
   const groups = [...order.map((o) => o.id), null].filter((id) => byShelf.has(id));
   return (
-    <div className="flex flex-col gap-12">
+    <div className="flex flex-col gap-3">
       {groups.map((id) => {
         const books = byShelf.get(id)!.sort((a, b) => a.position - b.position);
-        const path = id ? (paths.get(id) ?? []) : null;
-        const heading = (
-          <div className="flex flex-1 items-baseline justify-between gap-4">
-            <h2 className="flex items-baseline gap-2 font-serif text-xl">
-              {path ? (
-                path.map((p, i) => (
-                  <span key={i} className={i < path.length - 1 ? "text-ink-3" : ""}>
-                    {p}
-                    {i < path.length - 1 && <span className="ml-2 text-ink-3">/</span>}
-                  </span>
-                ))
-              ) : (
-                <span className="text-ochre">Not yet shelved</span>
-              )}
-            </h2>
-            <span className="flex items-baseline gap-4">
-              <span className="label num">{plural(books.length, "book")}</span>
-              <Link
-                href={id ? `/library/shelve?from=${id}` : "/library/shelve"}
-                className={`text-sm underline-offset-4 hover:underline ${id ? "text-ink-3 hover:text-ink" : "font-medium text-ochre"}`}
-              >
+        const path = id ? (paths.get(id) ?? []) : [];
+        const read = books.filter((b) => b.item.status === "read").length;
+        return (
+          <ArrangeShelf
+            key={id ?? "unplaced"}
+            heading={
+              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                <h2 className="display text-[1.35rem]">{id ? path.at(-1) : "Without a shelf"}</h2>
+                <span className="data">
+                  {path.length > 1 && `${path.slice(0, -1).join(", ")}. `}
+                  {plural(books.length, "book")}
+                  {read > 0 && `, ${read} read`}
+                </span>
+              </div>
+            }
+            actions={
+              <Link href={id ? `/library/shelve?from=${id}` : "/library/shelve"} className="link py-1 text-[15px]">
                 {id ? "Move books" : "Shelve them"}
               </Link>
-            </span>
-          </div>
-        );
-        return (
-          <div key={id ?? "unplaced"} className="flex flex-col gap-3">
-            <ArrangeShelf
-              heading={heading}
-              arrangeable={arrangeable && Boolean(id)}
-              books={books.map((b) => ({ copyId: b.copyId, workId: b.item.workId, title: b.item.title, authors: b.item.authors, pageCount: b.item.pageCount, lentTo: b.lentTo, overdue: b.overdue }))}
-            />
-            {!path && <p className="text-sm text-ink-3">Pick several at once with Shelve them, or snap the shelf they stand on.</p>}
-          </div>
+            }
+            arrangeable={arrangeable && Boolean(id)}
+            books={books.map((b) => ({
+              copyId: b.copyId,
+              workId: b.item.workId,
+              title: b.item.title,
+              authors: b.item.authors,
+              pageCount: b.item.pageCount,
+              year: b.item.year,
+              coverUrl: b.item.coverUrl,
+              genre: b.item.genre,
+              status: b.item.status,
+              lentTo: b.lentTo,
+              overdue: b.overdue,
+            }))}
+          />
         );
       })}
-      {digital.length > 0 && <CoverStrip title="Ebooks & audiobooks" items={digital} />}
-      {notOwned.length > 0 && <CoverStrip title="Tracked, not owned" items={notOwned} />}
+      {digital.length > 0 && <CoverStrip title="Ebooks and audiobooks" items={digital} moreHref="/library?view=covers&show=owned" />}
+      {toBuy.length > 0 && <CoverStrip title="To buy" note="You want to read these and don't own them." items={toBuy} moreHref="/library?view=covers&show=tobuy" />}
+      {notOwned.length > 0 && <CoverStrip title="Not owned" note="Books you've read or tracked without a copy." items={notOwned} moreHref="/library?view=covers" />}
     </div>
   );
 }
 
-function CoverStrip({ title, items }: { title: string; items: LibraryItem[] }) {
+/** Long strips are cut here on the shelves; the covers view has them all. */
+const STRIP = 24;
+
+function CoverStrip({ title, note, items, moreHref }: { title: string; note?: string; items: LibraryItem[]; moreHref: string }) {
   return (
-    <section className="flex flex-col gap-4 border-t border-rule pt-6">
-      <div className="flex items-baseline justify-between">
-        <h2 className="font-serif text-xl">{title}</h2>
-        <span className="label num">{plural(items.length, "book")}</span>
+    <section className="flex flex-col gap-4 pt-8">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="display text-[1.6rem]">{title}</h2>
+        <span className="data">{plural(items.length, "book")}</span>
+        {note && <p className="basis-full text-[15px] text-ink-2">{note}</p>}
       </div>
-      <CoversView items={items} />
+      <CoversView items={items.slice(0, STRIP)} />
+      {items.length > STRIP && (
+        <Link href={moreHref} className="link self-start">
+          See all {items.length.toLocaleString("en")}
+        </Link>
+      )}
     </section>
   );
 }
 
 function CoversView({ items }: { items: LibraryItem[] }) {
   return (
-    <ul className="grid grid-cols-3 gap-x-4 gap-y-8 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6">
+    <ul className="grid grid-cols-3 gap-x-2.5 gap-y-6 sm:grid-cols-5 lg:grid-cols-8">
       {items.map((item) => (
-        <li key={item.workId} className="flex flex-col gap-1.5">
-          <Link href={`/book/${item.workId}`} className="group flex flex-col gap-2.5">
-            <Cover seed={item.workId} title={item.title} authors={item.authors} url={item.coverUrl} className="transition-transform duration-200 group-hover:-translate-y-1" />
-            <span className="flex flex-col gap-0.5">
-              <span className="line-clamp-2 font-serif text-[15px] leading-snug">{item.title}</span>
-              <span className="truncate text-xs text-ink-3">{item.authors[0]}</span>
-            </span>
+        <li key={item.workId} className="flex min-w-0 flex-col items-start gap-1.5">
+          <Link href={`/book/${item.workId}`} className="group flex w-full flex-col gap-1.5">
+            <Cover seed={item.workId} title={item.title} authors={item.authors} url={item.coverUrl} genre={item.genre} fill={fillOf(item.status)} />
+            <span className="line-clamp-2 text-[15px] leading-tight font-semibold group-hover:underline">{item.title}</span>
+            <span className="w-full truncate text-sm text-ink-2">{item.authors[0]}</span>
           </Link>
-          <StatusMenu key={item.status} workId={item.workId} status={item.status} className="self-start" />
+          <StatusMenu key={item.status} workId={item.workId} status={item.status} title={item.title} />
         </li>
       ))}
     </ul>
   );
 }
 
-function ListView({ items, paths }: { items: LibraryItem[]; paths: Map<string, string[]> }) {
+function ListView({ items, paths, today }: { items: LibraryItem[]; paths: Map<string, string[]>; today: string }) {
   return (
-    <div className="-mx-4 overflow-x-auto sm:mx-0">
-      <table className="w-full min-w-[640px] border-collapse text-left text-sm">
-        <thead>
-          <tr className="border-b border-rule-strong">
-            {["Title", "Author", "Status", "Where", "Format"].map((h) => (
-              <th key={h} className="label px-4 py-2 font-semibold first:pl-4 sm:first:pl-0">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => {
-            const where = item.copies
-              .filter((c) => c.format === "physical")
-              .map((c) => (c.lentTo ? `With ${c.lentTo}` : c.locationId ? (paths.get(c.locationId) ?? []).join(" / ") : "Not shelved"));
-            return (
-              <tr key={item.workId} className="border-b border-rule hover:bg-ink/[0.025]">
-                <td className="py-2.5 pr-4 pl-4 sm:pl-0">
-                  <Link href={`/book/${item.workId}`} className="font-serif text-[15px] hover:underline">
-                    {item.title}
-                  </Link>
-                </td>
-                <td className="px-4 text-ink-2">{item.authors.join(", ")}</td>
-                <td className="px-4">
-                  <StatusMenu key={item.status} workId={item.workId} status={item.status} />
-                </td>
-                <td className="px-4 text-ink-2">{where.join("; ") || <span className="text-ink-3">—</span>}</td>
-                <td className="px-4 text-ink-3">{[...new Set(item.copies.map((c) => FORMAT_LABEL[c.format]))].join(", ") || "Not owned"}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className="flex flex-col gap-1">
+      {items.map((item) => {
+        const physical = item.copies.filter((c) => c.format === "physical");
+        const formats = [...new Set(item.copies.map((c) => FORMAT_LABEL[c.format]))].join(", ");
+        return (
+          <li key={item.workId} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 bg-lining px-3 py-2 sm:grid-cols-[2.5rem_minmax(0,5fr)_minmax(0,4fr)_9.5rem]">
+            <Cover seed={item.workId} title={item.title} authors={[]} url={item.coverUrl} genre={item.genre} fill={fillOf(item.status)} size="sm" className="w-9" />
+            <span className="flex min-w-0 flex-col">
+              <Link href={`/book/${item.workId}`} className="leading-tight font-semibold underline-offset-4 hover:underline">
+                {item.title}
+              </Link>
+              <span className="truncate text-[15px] text-ink-2">{item.authors.join(", ")}</span>
+            </span>
+            <span className="data col-span-2 col-start-2 row-start-2 sm:col-span-1 sm:col-start-auto sm:row-start-auto">
+              {physical.map((c) => {
+                const late = Boolean(c.lentTo && c.dueBackAt && c.dueBackAt < today);
+                return (
+                  <span key={c.id} className={`block ${late ? "font-semibold text-pin-text" : ""}`}>
+                    {c.lentTo ? `With ${c.lentTo}${c.dueBackAt ? `, ${late ? "was due" : "due"} ${formatDate(c.dueBackAt)}` : ", no due date"}` : c.locationId ? (paths.get(c.locationId) ?? []).join(", ") : "Without a shelf"}
+                  </span>
+                );
+              })}
+              {item.copies.length === 0 ? (item.status === "want_to_read" ? "To buy" : "Not owned") : physical.length === 0 ? formats : null}
+            </span>
+            <StatusMenu key={item.status} workId={item.workId} status={item.status} title={item.title} className="row-start-1 justify-self-end [&_button]:bg-paper sm:row-start-auto sm:justify-self-start" />
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 function EmptyLibrary() {
-  const options = [
-    { href: "/snap", title: "Snap a shelf", body: "Take a photo of a bookshelf. We read the spines and you confirm.", cta: "Open the camera", accent: true },
-    { href: "/import", title: "Import your history", body: "Bring your Goodreads or StoryGraph export — ratings, dates and all.", cta: "Upload a CSV" },
-    { href: "/add", title: "Find a book", body: "Search by title or author, or type the ISBN from the back cover.", cta: "Search" },
-  ];
   return (
-    <div className="flex flex-col gap-12">
-      <header className="flex flex-col gap-3 border-b border-rule pb-8">
-        <span className="label">Library</span>
-        <h1 className="font-serif text-[2.6rem] leading-none sm:text-[3.2rem]">An empty shelf</h1>
-        <p className="max-w-lg text-[15px] text-ink-2">Every library starts somewhere. Pick whichever is closest to hand — you can mix all three.</p>
-      </header>
-      <div aria-hidden className="relative">
-        <div className="flex h-40 items-end gap-[3px] px-2">
-          {Array.from({ length: 18 }, (_, i) => (
-            <span key={i} className="rounded-[2px] border border-dashed border-rule-strong" style={{ width: 18 + ((i * 37) % 26), height: `${70 + ((i * 53) % 30)}%` }} />
-          ))}
-        </div>
-        <div className="shelf-board" />
-      </div>
-      <ol className="grid gap-px overflow-hidden border border-rule bg-rule sm:grid-cols-3">
-        {options.map((o, i) => (
-          <li key={o.href} className="flex flex-col gap-3 bg-paper p-6">
-            <span className="font-mono text-xs text-ink-3">0{i + 1}</span>
-            <h2 className="font-serif text-2xl">{o.title}</h2>
-            <p className="flex-1 text-sm leading-relaxed text-ink-2">{o.body}</p>
-            <LinkButton href={o.href} variant={o.accent ? "accent" : "line"} size="sm" className="self-start">
-              {o.cta}
-            </LinkButton>
-          </li>
+    <div className="flex flex-col gap-6">
+      <LibraryTabs current="/library" />
+      <h1 className="display text-[2.4rem] sm:text-[3.25rem]">Add your first books</h1>
+      <div aria-hidden className="drawer flex h-64 items-end gap-1 overflow-hidden">
+        {Array.from({ length: 24 }, (_, i) => (
+          <span key={i} className="shrink-0 border-2 border-dashed border-ink-2" style={{ width: 30 + ((i * 37) % 30), height: `${74 + ((i * 53) % 24)}%` }} />
         ))}
-      </ol>
+      </div>
+      <p className="max-w-xl text-[17px]">Photograph a shelf, search for a book, or bring your history from Goodreads, StoryGraph or Kindle. You can mix all three.</p>
+      <AddTabs />
     </div>
   );
 }

@@ -2,132 +2,211 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { createPlaceAction, deletePlaceAction, movePlaceAction, renamePlaceAction } from "@/app/actions/places";
-import { Button, ErrorText, Input } from "@/components/ui";
+import { createPlaceAction, deletePlaceAction, movePlaceAction, renamePlaceAction, reorderPlaceAction } from "@/app/actions/places";
+import { Button, ErrorText, Input, Select } from "@/components/ui";
 import type { LocationNode } from "@/domain/locations";
-import { useAction } from "@/lib/use-action";
 import { plural } from "@/lib/labels";
+import { removalText } from "@/lib/removal-text";
+import { useAction } from "@/lib/use-action";
 
 const MAX_DEPTH = 4;
 
-const total = (n: LocationNode): number => n.copyCount + n.children.reduce((s, c) => s + total(c), 0);
+type Target = { id: string; label: string };
 
-function flatten(nodes: LocationNode[], depth = 0, prefix = ""): { id: string; label: string; depth: number }[] {
-  return nodes.flatMap((n) => [{ id: n.id, label: prefix + n.name, depth }, ...flatten(n.children, depth + 1, `${prefix}${n.name} / `)]);
-}
+const total = (n: LocationNode): number => n.copyCount + n.children.reduce((s, c) => s + total(c), 0);
+const idsIn = (n: LocationNode): string[] => [n.id, ...n.children.flatMap(idsIn)];
+const flatten = (nodes: LocationNode[], prefix = ""): Target[] => nodes.flatMap((n) => [{ id: n.id, label: prefix + n.name }, ...flatten(n.children, `${prefix}${n.name}, `)]);
 
 export function PlacesEditor({ tree }: { tree: LocationNode[] }) {
   const all = flatten(tree);
   return (
-    <div className="flex flex-col gap-10">
+    <div className="flex flex-col gap-3">
       {tree.length === 0 && (
-        <div className="flex flex-col gap-2">
-          <p className="font-serif text-xl">Start with a room.</p>
-          <p className="text-sm text-ink-2">For example “Living room”, then add “Tall bookcase” inside it, then “Shelf 1”, “Shelf 2”…</p>
+        <div className="drawer flex flex-col gap-2 p-5 sm:p-8">
+          <h2 className="display text-[1.6rem]">Start with a room</h2>
+          <p>Add the living room, then the bookcase in it, then its shelves from top to bottom.</p>
         </div>
       )}
       {tree.length > 0 && (
-      <div className="grid gap-x-10 gap-y-10 md:grid-cols-2">
-        {tree.map((room) => (
-          <section key={room.id} className="flex flex-col border-t-2 border-ink pt-4">
-            <Node node={room} depth={0} all={all} />
-          </section>
-        ))}
-      </div>
+        <div className="grid items-start gap-3 lg:grid-cols-2">
+          {tree.map((room, i) => (
+            <section key={room.id} aria-label={room.name} className="drawer flex flex-col gap-1 sm:p-5">
+              <Place node={room} depth={0} at={i} of={tree.length} parentName={null} all={all} />
+            </section>
+          ))}
+        </div>
       )}
       <AddPlace parentId={null} label="Add a room" placeholder="Living room" />
     </div>
   );
 }
 
-function Node({ node, depth, all }: { node: LocationNode; depth: number; all: { id: string; label: string; depth: number }[] }) {
-  const { pending, error, go } = useAction();
-  const [mode, setMode] = useState<"idle" | "rename" | "move" | "delete" | "add">("idle");
+function Place({ node, depth, at, of, parentName, all }: { node: LocationNode; depth: number; at: number; of: number; parentName: string | null; all: Target[] }) {
+  const { pending, error, go, setError } = useAction();
+  const [mode, setMode] = useState<"idle" | "open" | "rename" | "move" | "delete" | "add">("idle");
   const [name, setName] = useState(node.name);
+  const [into, setInto] = useState("");
   const count = total(node);
   const isRoom = depth === 0;
-  const moveTargets = all.filter((p) => p.id !== node.id && !p.label.startsWith(`${all.find((x) => x.id === node.id)?.label} /`));
+  const inside = new Set(idsIn(node));
+  const targets = all.filter((p) => !inside.has(p.id) && p.id !== node.parentId);
+  const close = () => {
+    setMode("idle");
+    setName(node.name);
+    setInto("");
+    setError(null);
+  };
   return (
-    <div className={depth > 0 ? "border-t border-rule" : ""}>
-      <div className={`group flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 ${isRoom ? "pb-2" : "py-2.5"}`} style={{ paddingLeft: depth > 1 ? (depth - 1) * 20 : 0 }}>
-        {mode === "rename" ? (
-          <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); go(() => renamePlaceAction(node.id, name), () => setMode("idle")); }}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} autoFocus maxLength={60} className="h-9 text-sm" />
-            <Button size="sm" disabled={pending}>Save</Button>
-            <Button size="sm" type="button" variant="quiet" onClick={() => { setName(node.name); setMode("idle"); }}>Cancel</Button>
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className={`flex min-w-0 flex-col gap-3 ${isRoom ? "pb-2" : "bg-paper px-3 py-1"}`} style={depth > 1 ? { marginLeft: (depth - 1) * 16 } : undefined}>
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          <div className="min-w-0">
+            {isRoom ? <h2 className="display text-[1.6rem]">{node.name}</h2> : <p className="font-semibold break-words">{node.name}</p>}
+            <p className="data">{count ? plural(count, "book") : "Empty"}</p>
+          </div>
+          <Button size="sm" variant="quiet" className="shrink-0" aria-expanded={mode !== "idle"} aria-label={`${mode === "idle" ? "Change" : "Close"} ${node.name}`} onClick={() => (mode === "idle" ? setMode("open") : close())}>
+            {mode === "idle" ? "Change" : "Close"}
+          </Button>
+        </div>
+        {mode === "open" && (
+          <div className="flex flex-wrap gap-2 pb-2">
+            <Button size="sm" variant="line" onClick={() => setMode("rename")}>
+              Rename
+            </Button>
+            {of > 1 && (
+              <>
+                <Button size="sm" variant="line" disabled={pending || at === 0} aria-label={`Move ${node.name} up`} onClick={() => go(() => reorderPlaceAction(node.id, -1))}>
+                  Up
+                </Button>
+                <Button size="sm" variant="line" disabled={pending || at === of - 1} aria-label={`Move ${node.name} down`} onClick={() => go(() => reorderPlaceAction(node.id, 1))}>
+                  Down
+                </Button>
+              </>
+            )}
+            {(targets.length > 0 || !isRoom) && (
+              <Button size="sm" variant="line" onClick={() => setMode("move")}>
+                Move elsewhere
+              </Button>
+            )}
+            {!isRoom && depth < MAX_DEPTH - 1 && (
+              <Button size="sm" variant="line" onClick={() => setMode("add")}>
+                Add a shelf inside
+              </Button>
+            )}
+            <Button size="sm" variant="line" onClick={() => setMode("delete")}>
+              Remove
+            </Button>
+            <Link href={`/snap?place=${node.id}`} className="link self-center px-1 py-2 text-[15px]">
+              Snap it
+            </Link>
+          </div>
+        )}
+        {mode === "rename" && (
+          <form
+            className="flex flex-wrap gap-2 pb-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (name.trim() && !pending) go(() => renamePlaceAction(node.id, name), () => setMode("idle"));
+            }}
+          >
+            <Input value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && close()} aria-label={`New name for ${node.name}`} autoFocus maxLength={60} className="min-w-0 flex-1 basis-40" />
+            <Button disabled={pending || !name.trim()}>Save</Button>
+            <Button type="button" variant="quiet" onClick={close}>
+              Cancel
+            </Button>
           </form>
-        ) : (
-          <span className="flex items-baseline gap-3">
-            <span className={isRoom ? "font-serif text-2xl" : "text-[15px]"}>{node.name}</span>
-            <span className="num text-xs text-ink-3">{count ? plural(count, "book") : "empty"}</span>
-          </span>
         )}
-        {mode === "idle" && (
-          <span className="flex gap-3 text-[13px] text-ink-3 sm:opacity-0 sm:transition-opacity sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-            <Link href={`/snap?place=${node.id}`} className="hover:text-ink">Snap</Link>
-            {!isRoom && depth < MAX_DEPTH - 1 && <button className="hover:text-ink" onClick={() => setMode("add")}>Add inside</button>}
-            <button className="hover:text-ink" onClick={() => setMode("rename")}>Rename</button>
-            <button className="hover:text-ink" onClick={() => setMode("move")}>Move</button>
-            <button className="hover:text-accent" onClick={() => setMode("delete")}>Remove</button>
-          </span>
+        {mode === "move" && (
+          <form
+            className="flex flex-wrap items-end gap-2 pb-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (into && !pending) go(() => movePlaceAction(node.id, into === "__top" ? null : into), close);
+            }}
+          >
+            <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1.5">
+              <span className="label">Move {node.name} into</span>
+              <Select value={into} onChange={(e) => setInto(e.target.value)} autoFocus>
+                <option value="" disabled>
+                  Choose where
+                </option>
+                {!isRoom && <option value="__top">No room, it stands alone</option>}
+                {targets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <Button disabled={pending || !into} className="min-h-12">
+              Move
+            </Button>
+            <Button type="button" variant="quiet" className="min-h-12" onClick={close}>
+              Cancel
+            </Button>
+          </form>
         )}
+        {mode === "delete" && (
+          <div className="flex flex-col gap-2 pb-2">
+            <p>
+              <b>Remove {node.name}?</b> {removalText(node, parentName)} {count > 0 && "No books are deleted."}
+            </p>
+            <div className="flex gap-3">
+              <Button size="sm" disabled={pending} onClick={() => go(() => deletePlaceAction(node.id))}>
+                Remove
+              </Button>
+              <Button size="sm" variant="quiet" onClick={close}>
+                Keep it
+              </Button>
+            </div>
+          </div>
+        )}
+        <ErrorText>{error}</ErrorText>
       </div>
-      {mode === "move" && (
-        <div className="flex flex-wrap items-center gap-2 pb-3 text-sm">
-          <span className="text-ink-2">Move into</span>
-          <select className="h-8 rounded-[3px] border border-rule-strong bg-paper-raised px-2" defaultValue="" onChange={(e) => go(() => movePlaceAction(node.id, e.target.value === "__top" ? null : e.target.value), () => setMode("idle"))} disabled={pending}>
-            <option value="" disabled>Choose…</option>
-            <option value="__top">Top level (a room)</option>
-            {moveTargets.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
-          <button className="text-ink-3" onClick={() => setMode("idle")}>Cancel</button>
-        </div>
-      )}
-      {mode === "delete" && (
-        <div className="flex flex-wrap items-center gap-3 pb-3 text-sm">
-          <span className="text-ink-2">Remove “{node.name}”?{count > 0 && ` Its ${plural(count, "book")} move up a level.`}</span>
-          <button className="font-medium text-accent" disabled={pending} onClick={() => go(() => deletePlaceAction(node.id))}>Remove</button>
-          <button className="text-ink-3" onClick={() => setMode("idle")}>Keep</button>
-        </div>
-      )}
-      <ErrorText>{error}</ErrorText>
-      {node.children.map((c) => <Node key={c.id} node={c} depth={depth + 1} all={all} />)}
+      {node.children.map((c, i) => (
+        <Place key={c.id} node={c} depth={depth + 1} at={i} of={node.children.length} parentName={node.name} all={all} />
+      ))}
       {mode === "add" && (
-        <div style={{ paddingLeft: depth * 20 }}>
-          <AddPlace parentId={node.id} label="" placeholder="Shelf 1" compact startOpen onClose={() => setMode("idle")} />
+        <div style={{ marginLeft: depth * 16 }}>
+          <AddPlace parentId={node.id} label="" placeholder="Shelf 1" startOpen onClose={close} />
         </div>
       )}
-      {isRoom && (
-        <div className="border-t border-rule pt-1">
-          <AddPlace parentId={node.id} label="Add a bookcase or shelf" placeholder={node.children.length ? `Shelf ${node.children.length + 1}` : "Tall bookcase"} compact />
-        </div>
-      )}
+      {isRoom && <AddPlace parentId={node.id} label="Add a bookcase or shelf" placeholder={node.children.length ? `Shelf ${node.children.length + 1}` : "Tall bookcase"} />}
     </div>
   );
 }
 
-function AddPlace({ parentId, label, placeholder, compact, startOpen, onClose }: { parentId: string | null; label: string; placeholder: string; compact?: boolean; startOpen?: boolean; onClose?: () => void }) {
+function AddPlace({ parentId, label, placeholder, startOpen = false, onClose }: { parentId: string | null; label: string; placeholder: string; startOpen?: boolean; onClose?: () => void }) {
   const { pending, error, go } = useAction();
-  const [open, setOpen] = useState(startOpen ?? false);
-  const close = () => (onClose ? onClose() : setOpen(false));
+  const [open, setOpen] = useState(startOpen);
   const [name, setName] = useState("");
   const field = useRef<HTMLInputElement>(null);
   if (!open) {
-    return compact ? (
-      <button className="py-1.5 text-[13px] text-ink-3 hover:text-ink" onClick={() => setOpen(true)}>+ {label}</button>
-    ) : (
-      <Button variant="line" className="self-start" onClick={() => setOpen(true)}>{label}</Button>
+    return (
+      <Button variant={parentId ? "quiet" : "ink"} className="self-start" onClick={() => setOpen(true)}>
+        {label}
+      </Button>
     );
   }
   return (
-    <form className="flex flex-col gap-2 py-2" onSubmit={(e) => { e.preventDefault(); if (pending || !name.trim()) return; go(() => createPlaceAction(name, parentId), () => {
-            setName("");
-            requestAnimationFrame(() => field.current?.focus());
-          }); }}>
-      <div className="flex max-w-md gap-2">
-        <Input ref={field} value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder} autoFocus maxLength={60} className={compact ? "h-9 text-sm" : ""} />
-        <Button size={compact ? "sm" : "md"} disabled={!name.trim()}>Add</Button>
-        <Button size={compact ? "sm" : "md"} type="button" variant="quiet" onClick={close}>Done</Button>
+    <form
+      className="flex max-w-xl flex-col gap-2 py-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (pending || !name.trim()) return;
+        // Stays open, ready for the next shelf.
+        go(() => createPlaceAction(name, parentId), () => {
+          setName("");
+          requestAnimationFrame(() => field.current?.focus());
+        });
+      }}
+    >
+      <div className="flex flex-wrap gap-2">
+        <Input ref={field} value={name} onChange={(e) => setName(e.target.value)} placeholder={placeholder} aria-label={parentId ? "Name of the bookcase or shelf" : "Name of the room"} autoFocus maxLength={60} className="min-w-0 flex-1 basis-40" />
+        <Button disabled={pending || !name.trim()}>Add</Button>
+        <Button type="button" variant="quiet" onClick={() => (onClose ? onClose() : setOpen(false))}>
+          Done
+        </Button>
       </div>
       <ErrorText>{error}</ErrorText>
     </form>

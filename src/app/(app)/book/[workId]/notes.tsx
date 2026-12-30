@@ -2,12 +2,10 @@
 
 import { useState } from "react";
 import { addNoteAction, deleteNoteAction, updateNoteAction } from "@/app/actions/notes";
-import { Button, ErrorText, Input } from "@/components/ui";
+import { Button, ErrorText, Input, Textarea } from "@/components/ui";
 import { useAction } from "@/lib/use-action";
 
 export type NoteView = { id: string; body: string; page: number | null; createdAt: string; edited: boolean };
-
-const textareaClass = "w-full rounded-[3px] border border-rule-strong bg-paper-raised p-3 font-serif text-[15px] leading-relaxed focus:border-ink focus:outline-none";
 
 /** "p." field: digits only; an empty field means no page. */
 const pageOf = (s: string) => (s.trim() ? Number(s) : null);
@@ -34,7 +32,7 @@ function NoteForm({ initial, submitLabel, onSubmit, onCancel, pending, autoFocus
         onSubmit({ body, page: pageOf(page) }, reset);
       }}
     >
-      <textarea
+      <Textarea
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
@@ -42,20 +40,19 @@ function NoteForm({ initial, submitLabel, onSubmit, onCancel, pending, autoFocus
         }}
         rows={initial ? 4 : 3}
         maxLength={5000}
-        placeholder="A thought, a line you loved, a page to come back to…"
+        placeholder="A thought, a line you loved"
         aria-label="Note"
         autoFocus={autoFocus}
-        className={textareaClass}
       />
       <div className="flex items-center gap-3">
-        <label className="flex items-center gap-1.5 text-[13px] text-ink-3">
-          p.
-          <span className="w-16">
-            <Input value={page} onChange={(e) => setPage(e.target.value.replace(/\D/g, "").slice(0, 5))} inputMode="numeric" placeholder="—" aria-label="Page (optional)" className="h-8 px-2 text-center text-sm" />
+        <label className="flex items-center gap-2 text-[15px]">
+          Page
+          <span className="w-20">
+            <Input value={page} onChange={(e) => setPage(e.target.value.replace(/\D/g, "").slice(0, 5))} inputMode="numeric" aria-label="Page (optional)" />
           </span>
         </label>
         {onCancel && (
-          <button type="button" onClick={onCancel} className="ml-auto text-[13px] text-ink-3 hover:text-ink">
+          <button type="button" onClick={onCancel} className="link ml-auto py-2 text-[15px]">
             Cancel
           </button>
         )}
@@ -74,7 +71,7 @@ export function BookNotes({ workId, notes }: { workId: string; notes: NoteView[]
       <NoteForm submitLabel="Add note" pending={pending} onSubmit={(v, reset) => go(() => addNoteAction(workId, v), reset)} />
       <ErrorText>{error}</ErrorText>
       {notes.length > 0 && (
-        <ol className="flex flex-col">
+        <ol className="flex flex-col gap-2">
           {notes.map((n) => (
             <NoteRow key={n.id} note={n} />
           ))}
@@ -89,7 +86,7 @@ function NoteRow({ note }: { note: NoteView }) {
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
   return (
-    <li className="flex flex-col gap-2 border-t border-rule py-4">
+    <li className="flex flex-col gap-2 bg-paper p-3.5">
       {editing ? (
         <NoteForm
           initial={note}
@@ -101,29 +98,29 @@ function NoteRow({ note }: { note: NoteView }) {
         />
       ) : (
         <>
-          <p className="font-serif text-[16px] leading-relaxed whitespace-pre-line">{note.body}</p>
-          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] text-ink-3">
-            {note.page && <span className="num">p. {note.page}</span>}
+          <p className="leading-relaxed break-words whitespace-pre-line">{note.body}</p>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[15px] text-ink-2">
+            {note.page && <span className="data">Page {note.page}</span>}
             <span>
               {note.createdAt}
-              {note.edited && " · edited"}
+              {note.edited && ", edited"}
             </span>
             <span className="ml-auto flex gap-3">
               {confirm ? (
                 <>
-                  <button className="font-medium text-accent" disabled={pending} onClick={() => go(() => deleteNoteAction(note.id))}>
+                  <button className="link py-1 text-ink" disabled={pending} onClick={() => go(() => deleteNoteAction(note.id))}>
                     Delete note
                   </button>
-                  <button className="hover:text-ink" onClick={() => setConfirm(false)}>
+                  <button className="link py-1 text-ink" onClick={() => setConfirm(false)}>
                     Keep
                   </button>
                 </>
               ) : (
                 <>
-                  <button className="hover:text-ink" onClick={() => setEditing(true)}>
+                  <button className="link py-1 text-ink" onClick={() => setEditing(true)}>
                     Edit
                   </button>
-                  <button className="hover:text-accent" onClick={() => setConfirm(true)}>
+                  <button className="link py-1 text-ink" onClick={() => setConfirm(true)}>
                     Delete
                   </button>
                 </>

@@ -5,64 +5,56 @@ import { countForThemeAction } from "@/app/actions/challenges";
 import type { ThemeBoard, ThemeBook } from "@/domain/challenges";
 import { Cover } from "@/components/cover";
 import { ErrorText } from "@/components/ui";
+import type { Fill } from "@/lib/genre";
 import { useAction } from "@/lib/use-action";
 
-function Row({ b, children }: { b: ThemeBook; children?: React.ReactNode }) {
+function Row({ b, fill, children }: { b: ThemeBook; fill: Fill; children?: React.ReactNode }) {
   return (
-    <li className="flex items-center gap-3 border-b border-rule py-2.5">
-      <Link href={`/book/${b.workId}`} className="w-9 shrink-0">
-        <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" />
-      </Link>
-      <Link href={`/book/${b.workId}`} className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-serif text-[16px] hover:underline">{b.title}</span>
-        <span className="truncate text-xs text-ink-3">{b.author}</span>
+    <li className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 bg-paper p-2.5">
+      <Link href={`/book/${b.workId}`} className="group flex min-h-11 min-w-0 flex-[1_1_12rem] items-center gap-3">
+        <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" genre={b.genre} fill={fill} className="w-10 shrink-0" />
+        <span className="flex min-w-0 flex-col">
+          <span className="line-clamp-2 leading-tight font-semibold group-hover:underline">{b.title}</span>
+          <span className="truncate text-[15px] text-ink-2">{b.author}</span>
+        </span>
       </Link>
       {children}
     </li>
   );
 }
 
-/** A monthly challenge's books: what counts, what was read but doesn't count yet, and what's on the shelf that would. */
+/** A monthly challenge's books: what counts, what was read but doesn't count yet, and what's in the library that would. */
 export function ThemeBooks({ challengeId, board, reads, member }: { challengeId: string; board: ThemeBoard; reads: string; member: boolean }) {
   const { pending, error, go } = useAction();
   const toggle = (workId: string, fits: boolean) => go(() => countForThemeAction(challengeId, workId, fits));
   return (
-    <section className="grid gap-10 lg:grid-cols-2">
-      <div className="flex flex-col gap-3">
-        <h2 className="border-b border-rule pb-2 font-serif text-2xl">Counting this month</h2>
+    <div className="grid items-start gap-3 lg:grid-cols-2">
+      <section className="drawer flex flex-col gap-3 sm:p-5">
+        <h2 className="display text-[1.4rem]">Books that count</h2>
         {board.counted.length === 0 ? (
-          <p className="text-[15px] text-ink-2">Nothing yet. Finish one of the {reads} this month and it counts by itself.</p>
+          <p>None yet. Finish one of the {reads} this month and it counts by itself.</p>
         ) : (
-          <ul className="flex flex-col">
+          <ul className="flex flex-col gap-1.5">
             {board.counted.map((b) => (
-              <Row key={b.workId} b={b}>
-                {b.byReader ? (
-                  <button disabled={pending || !member} onClick={() => toggle(b.workId, false)} className="shrink-0 text-[13px] text-ink-3 hover:text-accent">
+              <Row key={b.workId} b={b} fill="full">
+                {member && (
+                  <button type="button" disabled={pending} onClick={() => toggle(b.workId, false)} className="link min-h-11 px-1 text-[15px]" aria-label={`Don't count ${b.title}`}>
                     Don&apos;t count
                   </button>
-                ) : (
-                  <span className="flex shrink-0 items-baseline gap-3">
-                    <span className="text-[13px] text-moss">Counts</span>
-                    {member && (
-                      <button disabled={pending} onClick={() => toggle(b.workId, false)} className="text-[12px] text-ink-3 hover:text-accent">
-                        Doesn&apos;t fit
-                      </button>
-                    )}
-                  </span>
                 )}
               </Row>
             ))}
           </ul>
         )}
         {member && board.others.length > 0 && (
-          <div className="mt-4 flex flex-col gap-2">
-            <span className="label">Also finished this month</span>
-            <p className="text-sm text-ink-3">If one of these fits but its details don&apos;t say so, count it yourself. It counts toward the badge too.</p>
-            <ul className="flex flex-col">
+          <div className="mt-3 flex flex-col gap-2">
+            <h3 className="label">Also finished this month</h3>
+            <p className="text-[15px] text-ink-2">If one of these fits, count it yourself. It counts for the badge too.</p>
+            <ul className="flex flex-col gap-1.5">
               {board.others.map((b) => (
-                <Row key={b.workId} b={b}>
-                  <button disabled={pending} onClick={() => toggle(b.workId, true)} className="shrink-0 rounded-full border border-rule-strong px-3 py-1 text-[12px] text-ink-2 hover:border-moss hover:text-moss">
-                    It fits
+                <Row key={b.workId} b={b} fill="full">
+                  <button type="button" disabled={pending} onClick={() => toggle(b.workId, true)} className="choice shrink-0" aria-label={`Count ${b.title}`}>
+                    Count it
                   </button>
                 </Row>
               ))}
@@ -70,19 +62,19 @@ export function ThemeBooks({ challengeId, board, reads, member }: { challengeId:
           </div>
         )}
         <ErrorText>{error}</ErrorText>
-      </div>
-      <div className="flex flex-col gap-3">
-        <h2 className="border-b border-rule pb-2 font-serif text-2xl">From your shelves</h2>
+      </section>
+      <section className="drawer flex flex-col gap-3 sm:p-5">
+        <h2 className="display text-[1.4rem]">In your library, not read yet</h2>
         {board.suggestions.length === 0 ? (
-          <p className="text-[15px] text-ink-2">None of your unread books look like {reads}, as far as their details tell. Anything you finish this month that fits will do.</p>
+          <p>None of your unread books are listed as {reads}. Any other that fits will do.</p>
         ) : (
-          <ul className="flex flex-col">
+          <ul className="flex flex-col gap-1.5">
             {board.suggestions.map((b) => (
-              <Row key={b.workId} b={b} />
+              <Row key={b.workId} b={b} fill="blank" />
             ))}
           </ul>
         )}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
