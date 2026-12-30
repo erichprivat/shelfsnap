@@ -4,17 +4,20 @@ import { createSnapSession, getOwnedSession, PHOTO_GONE, processSnap, validateSn
 import { getOwnedLocation } from "@/domain/locations";
 import { claimRead } from "@/domain/snap-budget";
 import { assertCanSnap, assertDailyBudget, dailyBudgetFromEnv, snapLimitFromEnv } from "@/domain/usage";
-import { isAdmin } from "./auth";
+import { snapTally, type SnapTally } from "@/lib/snap-tally";
+import { claudeLimits } from "./limits";
 import { catalogueSource, discardUploads, readUpload, saveUpload, snapsAreMetered, spineReader } from "./services";
 import { prepareImage } from "@/sources/spine-reader";
 
 type Reader = { id: string; email: string };
 
-/** A first check before uploading; the read itself takes its place in the limits (claimRead). Every model read checks the reader's monthly snaps (admins have none) and the day's budget across all readers. */
+/** A first check before uploading; the read itself takes its place in the limits (claimRead). Every model read checks the reader's monthly snaps and the day's budget across all readers. Admins have neither. */
 export async function assertCanRead(user: Reader) {
   if (!snapsAreMetered) return;
-  if (!isAdmin(user.email)) await assertCanSnap(db, user.id, snapLimitFromEnv());
-  await assertDailyBudget(db, dailyBudgetFromEnv());
+  const { unlimited, except } = await claudeLimits(user);
+  if (unlimited) return;
+  await assertCanSnap(db, user.id, snapLimitFromEnv());
+  await assertDailyBudget(db, dailyBudgetFromEnv(), new Date(), except);
 }
 
 /**
@@ -40,7 +43,7 @@ export async function uploadSnap(user: Reader, file: File, locationId: string | 
   }
 }
 
-export type ReadOutcome = { status: "ready" | "failed"; spines: number; recognised: number; error: string | null };
+export type ReadOutcome = { status: "ready" | "failed"; tally: SnapTally; error: string | null };
 
 /** Reads a stored snap's photo, then deletes the photo if the read decided it isn't worth keeping. */
 export async function readSnapPhoto(user: Reader, sessionId: string): Promise<ReadOutcome> {
@@ -51,7 +54,9 @@ export async function readSnapPhoto(user: Reader, sessionId: string): Promise<Re
     if (e.code === "ENOENT") throw invalid(PHOTO_GONE);
     throw e;
   });
-  const claimId = snapsAreMetered ? await claimRead(db, user.id, sessionId, { monthly: isAdmin(user.email) ? null : snapLimitFromEnv(), dailyMicros: dailyBudgetFromEnv() }) : null;
+  const { unlimited, except } = await claudeLimits(user);
+  const limits = unlimited ? { monthly: null, dailyMicros: null } : { monthly: snapLimitFromEnv(), dailyMicros: dailyBudgetFromEnv(), except };
+  const claimId = snapsAreMetered ? await claimRead(db, user.id, sessionId, limits) : null;
   const done = await processSnap(db, spineReader, catalogueSource, user.id, sessionId, image, claimId);
   if (done.photoDeletedAt) await discardUploads([session.imagePath]);
   return outcomeOf(done);
@@ -61,8 +66,7 @@ async function outcomeOf(done: Awaited<ReturnType<typeof getOwnedSession>>): Pro
   const spines = await db.query.snapSpines.findMany({ where: (s, { eq }) => eq(s.sessionId, done.id), columns: { state: true } });
   return {
     status: done.status === "failed" ? "failed" : "ready",
-    spines: spines.length,
-    recognised: spines.filter((s) => s.state === "matched" || s.state === "duplicate").length,
+    tally: snapTally(spines.map((s) => s.state)),
     error: done.status === "failed" ? done.error : null,
   };
 }

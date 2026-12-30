@@ -134,6 +134,13 @@
       "when": 1798648159560,
       "tag": "0018_challenges_next",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1798660527873,
+      "tag": "0019_imported_lists",
+      "breakpoints": true
     }
   ]
 }

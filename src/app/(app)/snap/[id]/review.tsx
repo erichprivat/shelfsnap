@@ -14,9 +14,10 @@ import {
 import { NextStepButton, useGuideOpen } from "@/components/guide-link";
 import { BookLine, type BookSummary } from "@/components/book-line";
 import { BookPicker } from "@/components/book-picker";
-import { Button, ErrorText, LinkButton, PageHead, Select } from "@/components/ui";
+import { Button, ErrorText, LinkButton, PageHead, ProgressBar, Select } from "@/components/ui";
 import type { BoundingBox } from "@/db/schema";
 import { plural } from "@/lib/labels";
+import { snapTally, tallyText } from "@/lib/snap-tally";
 import { labelRows } from "@/lib/spine-labels";
 import { useAction } from "@/lib/use-action";
 
@@ -61,6 +62,7 @@ export function Review(props: Props) {
   const toCheck = spines.filter(isOpen);
   const ready = spines.filter(isReady);
   const out = spines.filter((s) => s.state === "rejected");
+  const tally = snapTally(spines.map((s) => s.state));
   const show = (ordinal: number) => {
     setActive(ordinal);
     document.getElementById(`spine-${ordinal}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -94,8 +96,9 @@ export function Review(props: Props) {
           </LinkButton>
         }
       >
-        {place ?? "No shelf chosen"}. {plural(spines.length, "spine")} found in your photo.
+        {place ?? "No shelf chosen"}. {tallyText(tally)}.
       </PageHead>
+      <ProgressBar done={tally.recognised} goal={tally.books} label="Books recognised" className="w-full max-w-md!" />
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
         {hasPhoto && spines.some((s) => s.box) && <Photo sessionId={sessionId} spines={spines} active={active} onPick={show} />}

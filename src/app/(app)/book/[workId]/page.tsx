@@ -22,7 +22,7 @@ import { getStatus, readThroughsFor } from "@/domain/reading";
 import { normalizeText } from "@/domain/text";
 import { fillOf, GENRES, genreOf } from "@/lib/genre";
 import { languageName } from "@/lib/language";
-import { formatDate, FORMAT_LABEL, plural } from "@/lib/labels";
+import { formatDate, FORMAT_LABEL, listLabel, plural } from "@/lib/labels";
 import { placeOrder, placePaths } from "@/lib/places";
 import { requireUser } from "@/server/auth";
 import { enrichBook } from "@/server/services";
@@ -86,7 +86,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
     getStatus(db, user.id, workId),
     readThroughsFor(db, user.id, workId),
     shelvesFor(db, user.id),
-    db.query.lists.findMany({ where: eq(lists.userId, user.id), columns: { id: true, name: true } }),
+    db.query.lists.findMany({ where: eq(lists.userId, user.id), columns: { id: true, name: true, importedFrom: true } }),
     db.select({ listId: listItems.listId }).from(listItems).innerJoin(lists, eq(listItems.listId, lists.id)).where(and(eq(listItems.workId, workId), eq(lists.userId, user.id))),
     bookInChallenges(db, user.id, workId),
     notesFor(db, user.id, workId),
@@ -282,7 +282,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
 
         {challengeNotes.length > 0 && <ChallengeNotes workId={work.id} notes={challengeNotes} />}
         <Panel title="Lists">
-          <ListPicker workId={work.id} lists={myLists} member={memberships.map((m) => m.listId)} />
+          <ListPicker workId={work.id} lists={myLists.map((l) => ({ id: l.id, name: listLabel(l) }))} member={memberships.map((m) => m.listId)} />
         </Panel>
         <p className="px-1 pt-2">
           <Link href="/library" className="link">

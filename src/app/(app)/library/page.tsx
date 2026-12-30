@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Cover } from "@/components/cover";
 import { SearchForm } from "@/components/search-form";
 import { AddTabs, LibraryTabs } from "@/components/section-tabs";
@@ -57,7 +58,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
   const today = todayUtc();
   const stats = libraryStats(items, today);
   const { filter } = FILTERS.find((f) => f.key === filterKey)!;
-  const shown = filterLibrary(items, { ...filter, q }).sort((a, b) => a.title.localeCompare(b.title));
+  const shown = filterLibrary(items, { ...filter, q }).sort((a, b) => Number(b.copies.length > 0) - Number(a.copies.length > 0) || a.title.localeCompare(b.title));
   const paths = placePaths(places);
 
   const href = (patch: Record<string, string | null>) => {
@@ -141,15 +142,37 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
           readEarlierHref={href({ show: "read", view: "list" })}
         />
       ) : view === "covers" ? (
-        <CoversView items={shown.slice(0, limit)} />
+        <OwnedApart items={shown} limit={limit} show={(some) => <CoversView items={some} />} />
       ) : (
-        <ListView items={shown.slice(0, limit)} paths={paths} today={today} />
+        <OwnedApart items={shown} limit={limit} show={(some) => <ListView items={some} paths={paths} today={today} />} />
       )}
       {more && (view === "covers" || view === "list") && (
         <LinkButton href={more.href} scroll={false} variant="line" className="self-start">
           Show {Math.min(PAGE, more.left)} more of {more.left.toLocaleString("en")}
         </LinkButton>
       )}
+    </div>
+  );
+}
+
+/** Books in the house first, then the ones only read or wanted, such as a reading history from Goodreads. */
+function OwnedApart({ items, limit, show }: { items: LibraryItem[]; limit: number; show: (items: LibraryItem[]) => ReactNode }) {
+  const owned = items.filter((i) => i.copies.length > 0);
+  const rest = items.slice(owned.length, limit);
+  if (owned.length === 0 || owned.length === items.length) return show(items.slice(0, limit));
+  const part = (title: string, count: number, some: LibraryItem[]) => (
+    <section className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="display text-[1.6rem]">{title}</h2>
+        <span className="data">{plural(count, "book")}</span>
+      </div>
+      {show(some)}
+    </section>
+  );
+  return (
+    <div className="flex flex-col gap-10">
+      {part("Owned", owned.length, owned.slice(0, limit))}
+      {rest.length > 0 && part("Not owned", items.length - owned.length, rest)}
     </div>
   );
 }

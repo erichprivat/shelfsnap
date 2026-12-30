@@ -13,6 +13,11 @@ export const STATUS_ORDER: ReadingStatus[] = ["want_to_read", "reading", "paused
 
 export const FORMAT_LABEL: Record<CopyFormat, string> = { physical: "Print", ebook: "Ebook", audio: "Audiobook" };
 
+export const SOURCE_NAME = { goodreads: "Goodreads", storygraph: "The StoryGraph", kindle: "Kindle" } as const;
+
+/** Tells a list that came from elsewhere from one the reader made here, wherever both are offered. */
+export const listLabel = (l: { name: string; importedFrom: keyof typeof SOURCE_NAME | null }) => (l.importedFrom ? `${l.name} (${SOURCE_NAME[l.importedFrom]})` : l.name);
+
 export function formatDate(iso: string | null | undefined, opts: { year?: boolean } = {}) {
   if (!iso) return null;
   const d = new Date(`${iso}T12:00:00Z`);

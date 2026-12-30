@@ -43,6 +43,14 @@ describe("limits on photo reads", () => {
     expect(fulfilled(tries)).toBe(2);
   });
 
+  it("lets an admin read past every limit, without using up the others' budget", async () => {
+    const admin = await makeUser(db, "Admin");
+    for (let i = 0; i < 12; i++) await claimRead(db, admin, await session(admin), { monthly: null, dailyMicros: null });
+    await expect(claimRead(db, me, await session(), { monthly: 1, dailyMicros: HELD_COST_MICROS })).rejects.toMatchObject({ code: "limit_reached" });
+    await claimRead(db, me, await session(), { monthly: 1, dailyMicros: HELD_COST_MICROS, except: [admin] });
+    await expect(claimRead(db, me, await session(), { monthly: 5, dailyMicros: HELD_COST_MICROS, except: [admin] })).rejects.toMatchObject({ code: "limit_reached" });
+  });
+
   it("reads one photo once at a time, and frees a place that was never settled", async () => {
     const id = await session();
     const start = new Date();

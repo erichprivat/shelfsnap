@@ -279,6 +279,11 @@ describe("asking Claude", () => {
     for (let i = 1; i < ASKS_A_DAY; i++) await understandTheme(db, fake(), me, "the sea");
     await expect(understandTheme(db, fake(), me, "the sea")).rejects.toThrow(/today/);
     await expect(understandTheme(db, fake(), friend, "the sea")).resolves.toEqual(tidyRule({ topics: ["sea"] }));
+    // An admin goes on, and what they use isn't taken from the others.
+    const admin = { unlimited: true, except: [me] };
+    await expect(understandTheme(db, fake(), me, "the sea", undefined, 0, admin)).resolves.toBeTruthy();
+    await expect(understandTheme(db, fake(), friend, "the sea", undefined, 48_000)).rejects.toThrow(/done for today/);
+    await expect(understandTheme(db, fake(), friend, "the sea", undefined, 48_000, { unlimited: false, except: [me] })).resolves.toBeTruthy();
     await deleteAccount(db, me);
     expect(await db.$count(librarianRuns, eq(librarianRuns.userId, me))).toBe(0);
   });

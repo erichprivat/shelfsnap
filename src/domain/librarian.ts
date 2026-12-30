@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import type { Db, DbLike } from "@/db";
 import { bookChecks, challengeMembers, challenges, copies, editions, librarianRuns, readingStatus, readThroughs, works } from "@/db/schema";
 import { LibrarianError, type Answer, type Draft, type Librarian, type Understood } from "@/sources/librarian";
@@ -8,7 +8,7 @@ import { fillCards, GRACE_DAYS } from "./challenges";
 import { MAX_THEME } from "./challenges-titles";
 import { todayUtc } from "./dates";
 import { DomainError, invalid } from "./errors";
-import { costMicros, startOfDayUtc } from "./usage";
+import { type ClaudeLimits, costMicros, startOfDayUtc } from "./usage";
 
 /** Books asked about in one go: enough to share the instructions' cost, few enough to answer quickly. */
 const BATCH = 12;
@@ -24,8 +24,11 @@ export function librarianBudgetFromEnv(raw = process.env.LIBRARIAN_DAILY_BUDGET_
   return Math.round((Number.isFinite(n) && n >= 0 ? n : 2) * 1_000_000);
 }
 
-async function spentOnBooks(db: DbLike, now: Date) {
-  const [row] = await db.select({ micros: sql<number | null>`sum(${librarianRuns.costMicros})` }).from(librarianRuns).where(gte(librarianRuns.createdAt, startOfDayUtc(now)));
+async function spentOnBooks(db: DbLike, now: Date, except: string[] = []) {
+  const [row] = await db.select({ micros: sql<number | null>`sum(${librarianRuns.costMicros})` }).from(librarianRuns).where(
+    // Book checks belong to nobody, and do count.
+    and(gte(librarianRuns.createdAt, startOfDayUtc(now)), except.length ? or(isNull(librarianRuns.userId), notInArray(librarianRuns.userId, except)) : undefined),
+  );
   return row?.micros ?? 0;
 }
 
@@ -83,12 +86,12 @@ export async function worksToCheck(db: DbLike, limit: number, today: string = to
 }
 
 /** Asks about every book worth asking about, until they're done or the day's share of the budget is. Returns how many got an answer. */
-export async function checkBooks(db: Db, librarian: Librarian, opts: { budget?: number | null; now?: Date; maxBatches?: number } = {}): Promise<number> {
-  const { budget = librarianBudgetFromEnv(), now = new Date(), maxBatches = 60 } = opts;
+export async function checkBooks(db: Db, librarian: Librarian, opts: { budget?: number | null; now?: Date; maxBatches?: number; except?: string[] } = {}): Promise<number> {
+  const { budget = librarianBudgetFromEnv(), now = new Date(), maxBatches = 60, except } = opts;
   const today = now.toISOString().slice(0, 10);
   let checked = 0;
   for (let i = 0; i < maxBatches; i++) {
-    if (budget !== null && (await spentOnBooks(db, now)) >= budget * CHECKS_SHARE) break;
+    if (budget !== null && (await spentOnBooks(db, now, except)) >= budget * CHECKS_SHARE) break;
     const ids = await worksToCheck(db, BATCH, today);
     if (ids.length === 0) break;
     const rows = await db.query.works.findMany({ where: inArray(works.id, ids) });
@@ -117,10 +120,11 @@ export async function checkBooks(db: Db, librarian: Librarian, opts: { budget?: 
   return checked;
 }
 
-async function assertCanAsk(db: DbLike, userId: string, budget: number | null, now: Date) {
+async function assertCanAsk(db: DbLike, userId: string, budget: number | null, now: Date, limits?: ClaudeLimits) {
+  if (limits?.unlimited) return;
   const used = await db.$count(librarianRuns, and(eq(librarianRuns.userId, userId), gte(librarianRuns.createdAt, startOfDayUtc(now))));
   if (used >= ASKS_A_DAY) throw new DomainError("limit_reached", "That's all Claude can work out for you today. Try again tomorrow, or go on without");
-  if (budget !== null && (await spentOnBooks(db, now)) >= budget) throw new DomainError("limit_reached", "Claude is done for today. Try again tomorrow, or go on without");
+  if (budget !== null && (await spentOnBooks(db, now, limits?.except)) >= budget) throw new DomainError("limit_reached", "Claude is done for today. Try again tomorrow, or go on without");
 }
 
 const oneLine = (raw: unknown) => String(raw ?? "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
@@ -138,10 +142,10 @@ const meaning = (u: Understood) => tidyRule(u.square ? { squares: [u.square] } :
 const toSquare = (label: string, u: Understood) => (u.square && category(u.square)?.label.toLowerCase() === label.toLowerCase() ? u.square : ownSquare(label, meaning(u)));
 
 /** Drafts squares for a theme: enough for the card, and a few to swap in. */
-export async function draftCard(db: DbLike, librarian: Librarian, userId: string, rawTheme: string, squares: number, now = new Date(), budget = librarianBudgetFromEnv()): Promise<{ name: string; squares: string[] }> {
+export async function draftCard(db: DbLike, librarian: Librarian, userId: string, rawTheme: string, squares: number, now = new Date(), budget = librarianBudgetFromEnv(), limits?: ClaudeLimits): Promise<{ name: string; squares: string[] }> {
   const theme = validTheme(rawTheme);
   const wanted = Math.max(8, Math.min(24, Math.floor(Number(squares)) || 24));
-  await assertCanAsk(db, userId, budget, now);
+  await assertCanAsk(db, userId, budget, now, limits);
   let draft: Draft;
   try {
     draft = await ask(db, "draft", userId, () => librarian.draftCard(theme, wanted + 6));
@@ -155,9 +159,9 @@ export async function draftCard(db: DbLike, librarian: Librarian, userId: string
 }
 
 /** What a described theme means. Null when only the reader can tell, or when Claude can't be asked: the challenge works either way. */
-export async function understandTheme(db: DbLike, librarian: Librarian, userId: string, rawTheme: string, now = new Date(), budget = librarianBudgetFromEnv()) {
+export async function understandTheme(db: DbLike, librarian: Librarian, userId: string, rawTheme: string, now = new Date(), budget = librarianBudgetFromEnv(), limits?: ClaudeLimits) {
   const theme = validTheme(rawTheme);
-  await assertCanAsk(db, userId, budget, now);
+  await assertCanAsk(db, userId, budget, now, limits);
   try {
     const [u] = await ask(db, "understand", userId, () => librarian.understand([theme]));
     return u ? meaning(u) : null;
@@ -168,11 +172,11 @@ export async function understandTheme(db: DbLike, librarian: Librarian, userId: 
 }
 
 /** Works out the squares a reader typed, so books can land on them by themselves. If that fails they stay theirs to judge. */
-export async function understandCard(db: DbLike, librarian: Librarian, userId: string, card: string[], now = new Date(), budget = librarianBudgetFromEnv()): Promise<string[]> {
+export async function understandCard(db: DbLike, librarian: Librarian, userId: string, card: string[], now = new Date(), budget = librarianBudgetFromEnv(), limits?: ClaudeLimits): Promise<string[]> {
   const typed = card.flatMap((id, i) => (id !== FREE && notLookedAt(id) ? [{ i, label: category(id)?.label ?? "" }] : [])).filter((t) => t.label);
   if (typed.length === 0) return card;
   try {
-    await assertCanAsk(db, userId, budget, now);
+    await assertCanAsk(db, userId, budget, now, limits);
     const answers = await ask(db, "understand", userId, () => librarian.understand(typed.map((t) => t.label)));
     const next = [...card];
     for (const [n, t] of typed.entries()) {

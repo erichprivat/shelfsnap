@@ -9,7 +9,9 @@ import { LinkButton, PageHead, Section } from "@/components/ui";
 import { formatDate, plural } from "@/lib/labels";
 import { placeOrder, placePaths } from "@/lib/places";
 import { dailyBudgetFromEnv, snapAllowance, snapLimitFromEnv, spentToday } from "@/domain/usage";
-import { isAdmin, requireUser } from "@/server/auth";
+import { snapTally, tallyText } from "@/lib/snap-tally";
+import { requireUser } from "@/server/auth";
+import { claudeLimits } from "@/server/limits";
 import { snapsAreMetered, spineReader } from "@/server/services";
 import { SnapForm } from "./snap-form";
 
@@ -25,10 +27,11 @@ export default async function SnapPage({ searchParams }: PageProps<"/snap">) {
     db.query.snapSessions.findMany({ where: and(eq(snapSessions.userId, user.id), ne(snapSessions.status, "committed")), orderBy: [desc(snapSessions.createdAt)], with: withStates }),
     db.query.snapSessions.findMany({ where: and(eq(snapSessions.userId, user.id), eq(snapSessions.status, "committed")), orderBy: [desc(snapSessions.createdAt)], limit: 5, with: withStates }),
   ]);
-  const allowance = snapsAreMetered && !isAdmin(user.email) ? await snapAllowance(db, user.id, snapLimitFromEnv()) : null;
+  const { unlimited, except } = await claudeLimits(user);
+  const allowance = snapsAreMetered && !unlimited ? await snapAllowance(db, user.id, snapLimitFromEnv()) : null;
   const outOfSnaps = allowance?.remaining === 0;
   const budget = dailyBudgetFromEnv();
-  const paused = snapsAreMetered && budget !== null && (await spentToday(db)) >= budget;
+  const paused = snapsAreMetered && !unlimited && budget !== null && (await spentToday(db, new Date(), except)) >= budget;
   const paths = placePaths(places);
   const options = placeOrder(places).map((p) => ({ id: p.id, label: (paths.get(p.id) ?? []).join(", ") }));
   const placeName = (id: string | null) => (id && paths.get(id)?.join(", ")) || "No shelf chosen";
@@ -91,12 +94,11 @@ export default async function SnapPage({ searchParams }: PageProps<"/snap">) {
   );
 }
 
-function summary(status: string, states: string[]) {
+function summary(status: string, states: Parameters<typeof snapTally>[0]) {
   if (status === "failed") return "Couldn't be read";
   if (status === "processing") return "Not read yet";
   if (status === "committed") return `${plural(states.filter((s) => s === "confirmed").length, "book")} shelved`;
-  const open = states.filter((s) => s === "ambiguous" || s === "unmatched" || s === "duplicate").length;
-  return open ? `${plural(open, "spine")} to check` : `${plural(states.filter((s) => s !== "rejected").length, "book")} ready to shelve`;
+  return tallyText(snapTally(states));
 }
 
 const formatReset = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });

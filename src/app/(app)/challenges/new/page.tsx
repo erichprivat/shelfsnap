@@ -8,6 +8,7 @@ import { listsSharedWith } from "@/domain/list-shares";
 import { listsFor } from "@/domain/lists";
 import { listForChallenge } from "@/server/list-for-challenge";
 import { PageHead } from "@/components/ui";
+import { SOURCE_NAME } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 import { Builder, type Kind, type Start } from "./builder";
 import { draftOf } from "./list-draft";
@@ -30,7 +31,7 @@ export default async function NewChallengePage({ searchParams }: PageProps<"/cha
     listsFor(db, user.id),
     listsSharedWith(db, user.id),
   ]);
-  const lists = [...mine.map((l) => ({ id: l.id, name: l.name, count: l.items.length, from: null })), ...shared.map((l) => ({ id: l.id, name: l.name, count: l.items.length, from: l.from }))].filter((l) => l.count > 0);
+  const lists = [...mine.map((l) => ({ id: l.id, name: l.name, count: l.items.length, from: l.importedFrom && SOURCE_NAME[l.importedFrom] })), ...shared.map((l) => ({ id: l.id, name: l.name, count: l.items.length, from: l.from }))].filter((l) => l.count > 0);
 
   const start: Start = {
     kind: KINDS.find((k) => k === one(query.kind)) ?? "books",

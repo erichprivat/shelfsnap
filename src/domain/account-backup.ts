@@ -143,6 +143,7 @@ export async function exportBackup(db: DbLike, userId: string, now = new Date())
     lists: myLists.map((l) => ({
       name: l.name,
       description: l.description,
+      importedFrom: l.importedFrom,
       goal: l.hasGoal ? { books: l.goalTarget ?? "all", by: l.dueOn } : null,
       createdAt: day(l.createdAt),
       books: l.items.map((i) => ({ ...book(i.workId), note: i.note, addedAt: day(i.addedAt) })),

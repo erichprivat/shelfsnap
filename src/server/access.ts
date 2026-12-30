@@ -1,8 +1,10 @@
 const emailList = (raw: string | undefined) => (raw ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 
-/** Readers listed in ADMIN_EMAILS (comma-separated) can open /admin. */
+export const adminEmails = () => emailList(process.env.ADMIN_EMAILS);
+
+/** Readers listed in ADMIN_EMAILS (comma-separated) can open /admin, invite anyone, and have no limits on what Claude does for them. */
 export function isAdmin(email: string) {
-  return emailList(process.env.ADMIN_EMAILS).includes(email.toLowerCase());
+  return adminEmails().includes(email.toLowerCase());
 }
 
 export const signupsAreInviteOnly = () => process.env.SIGNUPS?.trim().toLowerCase() === "invite";

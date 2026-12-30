@@ -13,7 +13,7 @@ import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
 import { listsSharedWith } from "@/domain/list-shares";
 import { listsFor } from "@/domain/lists";
-import { plural } from "@/lib/labels";
+import { listLabel, plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
 import { JoinFeatured } from "../join-button";
 import { KIND_LABEL, paceText, progressText } from "../parts";
@@ -51,7 +51,7 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
     c.kind === "list" ? listBoard(db, user.id, c) : Promise.resolve(null),
     // To plan a card from.
     member && c.kind === "bingo" && c.endsOn >= today
-      ? Promise.all([listsFor(db, user.id), listsSharedWith(db, user.id)]).then(([own, shared]) => [...own, ...shared].filter((l) => l.items.length > 0).map((l) => ({ id: l.id, name: l.name })))
+      ? Promise.all([listsFor(db, user.id), listsSharedWith(db, user.id)]).then(([own, shared]) => [...own.map((l) => ({ ...l, name: listLabel(l) })), ...shared].filter((l) => l.items.length > 0).map((l) => ({ id: l.id, name: l.name })))
       : Promise.resolve([]),
   ]);
   const me = members.find((m) => m.userId === user.id) ?? null;

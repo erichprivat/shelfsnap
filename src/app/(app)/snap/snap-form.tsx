@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPlaceAction } from "@/app/actions/places";
 import { readSnapAction } from "@/app/actions/snap";
-import { Button, ErrorText, Input, LinkButton, Select } from "@/components/ui";
+import { Button, ErrorText, Input, LinkButton, ProgressBar, Select } from "@/components/ui";
 import { plural } from "@/lib/labels";
+import { addTallies, tallyText } from "@/lib/snap-tally";
 import { useAction } from "@/lib/use-action";
 import { shrinkForUpload, uploadWithProgress } from "@/lib/shrink-image";
 import type { ReadOutcome } from "@/server/snaps";
@@ -162,7 +163,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
   const ready = items.filter((i) => i.phase === "ready");
   const done = items.filter((i) => i.phase === "done");
   const willRead = remaining === null ? ready.length : Math.min(ready.length, remaining);
-  const spinesFound = done.reduce((n, i) => n + (i.outcome?.spines ?? 0), 0);
+  const total = addTallies(done.flatMap((i) => (i.outcome ? [i.outcome.tally] : [])));
 
   return (
     <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -321,7 +322,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
         {done.length > 0 && !running && (
           <div className="flex flex-col gap-3" role="status">
             <p>
-              {plural(done.length, "shelf", "shelves")} read, {plural(spinesFound, "spine")} found.
+              {plural(done.length, "shelf", "shelves")} read. {tallyText(total)}.
             </p>
             <LinkButton href={`/snap/${done[0]!.sessionId}`} variant="line" className="self-start">
               Check {done.length > 1 ? "the first shelf" : "it"}
@@ -468,7 +469,7 @@ function Row({
               : item.phase === "reading"
                 ? `Reading spines, ${seconds} s. It usually takes about half a minute.`
                 : item.phase === "done" && item.outcome
-                  ? `${plural(item.outcome.spines, "spine")} found, ${item.outcome.recognised} matched`
+                  ? `${tallyText(item.outcome.tally)}.`
                   : STATUS[item.phase]}
           </p>
         )}
@@ -480,6 +481,7 @@ function Row({
             />
           </div>
         )}
+        {item.phase === "done" && item.outcome && <ProgressBar done={item.outcome.tally.recognised} goal={item.outcome.tally.books} label="Books recognised" className="max-w-64! py-1" />}
         {item.phase === "done" && item.sessionId && (
           <Link href={`/snap/${item.sessionId}`} className="link self-start py-1">
             Check this shelf
