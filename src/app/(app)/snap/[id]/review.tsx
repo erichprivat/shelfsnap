@@ -11,6 +11,7 @@ import {
   shelveSnapAction,
   undoSpineAction,
 } from "@/app/actions/snap";
+import { NextStepButton, useGuideOpen } from "@/components/guide-link";
 import { BookLine, type BookSummary } from "@/components/book-line";
 import { BookPicker } from "@/components/book-picker";
 import { Button, ErrorText, LinkButton, PageHead, Select } from "@/components/ui";
@@ -389,6 +390,7 @@ const WHY_NOT: Partial<Record<State, string>> = { duplicate: "You already have i
 
 /** The shelf once its books are in the library: what went in, and what didn't and why. */
 function Shelved({ spines, place }: { spines: ReviewSpine[]; place: string | null }) {
+  const guided = useGuideOpen();
   const added = spines.filter((s) => s.state === "confirmed");
   const rest = spines.filter((s) => s.state !== "confirmed");
   const row = (s: ReviewSpine, note?: string) => (
@@ -406,7 +408,10 @@ function Shelved({ spines, place }: { spines: ReviewSpine[]; place: string | nul
         title={added.length ? `${plural(added.length, "book")} shelved` : "No books shelved"}
         actions={
           <>
-            <LinkButton href="/snap">Snap the next shelf</LinkButton>
+            {guided && <NextStepButton />}
+            <LinkButton href="/snap" variant={guided ? "line" : "ink"}>
+              Snap the next shelf
+            </LinkButton>
             <LinkButton href="/library" variant="line">
               See your shelves
             </LinkButton>

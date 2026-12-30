@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { importAction } from "@/app/actions/account";
+import { NextStepButton, useGuideOpen } from "@/components/guide-link";
 import { Button, ErrorText, LinkButton } from "@/components/ui";
 import { plural } from "@/lib/labels";
 
@@ -70,6 +71,7 @@ export function ImportForm() {
 
 function Done({ report }: { report: Report }) {
   const kindle = report.source === "kindle";
+  const guided = useGuideOpen();
   const problems = [
     ...report.failed.map((f) => ({ line: f.line, text: `${f.title}: ${f.reason}` })),
     ...report.skipped.map((s) => ({ line: s.line, text: s.reason })),
@@ -126,7 +128,10 @@ function Done({ report }: { report: Report }) {
         </details>
       )}
       <div className="flex flex-wrap gap-2">
-        <LinkButton href="/library">See your library</LinkButton>
+        {guided && <NextStepButton />}
+        <LinkButton href="/library" variant={guided ? "line" : "ink"}>
+          See your library
+        </LinkButton>
         {report.copiesAdded > 0 && !kindle && (
           <LinkButton href="/library/shelve" variant="line">
             Put them on shelves

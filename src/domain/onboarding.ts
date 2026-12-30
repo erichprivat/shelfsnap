@@ -25,6 +25,11 @@ export function showsGuide(u: { createdAt: Date; onboardedAt: Date | null }, now
   return u.onboardedAt === null && now.getTime() - u.createdAt.getTime() < GUIDE_DAYS * 86_400_000;
 }
 
+export async function guideIsOpen(db: DbLike, userId: string, now = new Date()) {
+  const me = await db.query.user.findFirst({ where: eq(user.id, userId), columns: { createdAt: true, onboardedAt: true } });
+  return me !== undefined && showsGuide(me, now);
+}
+
 export async function guideFor(db: DbLike, userId: string, today: string): Promise<Guide> {
   const [me, owned, places, statuses, finished, memberships] = await Promise.all([
     db.query.user.findFirst({ where: eq(user.id, userId), columns: { handle: true } }),

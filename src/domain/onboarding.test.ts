@@ -5,7 +5,7 @@ import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { ensureFeaturedChallenges, joinFeatured } from "./challenges";
 import { addCopy } from "./copies";
 import { createLocation } from "./locations";
-import { finishGuide, guideFor, showsGuide } from "./onboarding";
+import { finishGuide, guideFor, guideIsOpen, showsGuide } from "./onboarding";
 import { updateProfile } from "./profile";
 import { setStatus } from "./reading";
 
@@ -44,6 +44,14 @@ describe("getting-started guide", () => {
     await updateProfile(db, me, { name: "Ada Quill", handle: "ada_q" });
     expect(await done()).toMatchObject({ profile: true });
     expect((await guideFor(db, me, today)).goals.map((g) => g.kind)).not.toContain("theme");
+  });
+
+  it("is open for a new account until it's finished or a month has passed", async () => {
+    expect(await guideIsOpen(db, me)).toBe(true);
+    expect(await guideIsOpen(db, me, new Date(Date.now() + 31 * 86_400_000))).toBe(false);
+    await finishGuide(db, me);
+    expect(await guideIsOpen(db, me)).toBe(false);
+    expect(await guideIsOpen(db, "nobody")).toBe(false);
   });
 
   it("offers next year's challenges when this year's are nearly over", async () => {

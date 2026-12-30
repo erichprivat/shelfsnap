@@ -53,7 +53,8 @@ export async function finishGuideAction() {
   const user = await requireUser();
   return run(async () => {
     await finishGuide(db, user.id);
-    revalidatePath("/home");
+    // Every page has a link back to the guide, so all of them change.
+    revalidatePath("/", "layout");
   });
 }
 

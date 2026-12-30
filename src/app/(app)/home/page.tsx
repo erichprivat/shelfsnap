@@ -41,9 +41,9 @@ export default async function HomePage() {
       <h1 className="sr-only">Home</h1>
       <div className="grid gap-3 lg:grid-cols-[1.15fr_1fr]">
         <MothDrawer moth={moth} home={home} />
-        {fresh ? guide ? <GettingStarted guide={guide} /> : <BringBooks /> : <CurrentBook home={home} />}
+        {guide ? <GettingStarted guide={guide} /> : fresh ? <BringBooks /> : <CurrentBook home={home} />}
       </div>
-      {!fresh && guide && <GettingStarted guide={guide} />}
+      {!fresh && guide && <CurrentBook home={home} />}
       {(home.needs.length > 0 || home.challenges.length > 0) && (
         <div className="grid items-start gap-3 lg:grid-cols-2">
           {home.needs.length > 0 && (
