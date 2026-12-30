@@ -2,8 +2,8 @@ import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { listItems, lists, listShares, user } from "@/db/schema";
 import { invalid, notFound } from "./errors";
-import { addToList, createList, getOwnedList, listWithItems } from "./lists";
-import { areFriends, friendsOverview, type Reader } from "./friends";
+import { createList, getOwnedList, listWithItems } from "./lists";
+import { areFriends, blockedAround, friendsOverview, isBlocked, type Reader } from "./friends";
 import { mothOf } from "./moths";
 import { shortName } from "./profile";
 
@@ -33,10 +33,12 @@ export async function shareListWith(db: DbLike, ownerId: string, listId: string,
   const email = normalEmail(rawEmail);
   if (!EMAIL.test(email) || email.length > 254) throw invalid("That doesn't look like an email address");
   if (email === (await emailOf(db, ownerId))) throw invalid("That's your own address");
-  const existing = await db.select({ email: listShares.email }).from(listShares).where(eq(listShares.listId, listId));
-  if (existing.some((s) => s.email === email)) return email;
-  if (existing.length >= MAX_SHARES_PER_LIST) throw invalid(`A list can be shared with up to ${MAX_SHARES_PER_LIST} people`);
-  await db.insert(listShares).values({ listId, email }).onConflictDoNothing();
+  await db.transaction(async (tx) => {
+    const existing = await tx.select({ email: listShares.email }).from(listShares).where(eq(listShares.listId, listId));
+    if (existing.some((s) => s.email === email)) return;
+    if (existing.length >= MAX_SHARES_PER_LIST) throw invalid(`A list can be shared with up to ${MAX_SHARES_PER_LIST} people`);
+    await tx.insert(listShares).values({ listId, email });
+  });
   return email;
 }
 
@@ -78,7 +80,7 @@ export async function shareListWithFriend(db: DbLike, ownerId: string, listId: s
   return shareListWith(db, ownerId, listId, friend.email);
 }
 
-/** Lists friends shared with this reader, with who shared them. */
+/** Lists others shared with this reader, with who shared them. Nothing shows between readers where one blocked the other. */
 export async function listsSharedWith(db: DbLike, userId: string) {
   const email = await emailOf(db, userId);
   const rows = await db
@@ -87,7 +89,8 @@ export async function listsSharedWith(db: DbLike, userId: string) {
     .innerJoin(lists, eq(listShares.listId, lists.id))
     .innerJoin(user, eq(lists.userId, user.id))
     .where(eq(listShares.email, email));
-  const mine = rows.filter((r) => r.ownerId !== userId);
+  const blocked = await blockedAround(db, userId);
+  const mine = rows.filter((r) => r.ownerId !== userId && !blocked.has(r.ownerId));
   if (mine.length === 0) return [];
   const full = await db.query.lists.findMany({
     where: inArray(lists.id, mine.map((r) => r.listId)),
@@ -112,7 +115,7 @@ export async function visibleList(db: DbLike, userId: string, listId: string) {
     where: eq(lists.id, listId),
     with: { items: { orderBy: [asc(listItems.position)], with: { work: { with: { editions: true } } } } },
   });
-  if (!list) throw notFound("List");
+  if (!list || (await isBlocked(db, userId, list.userId))) throw notFound("List");
   const owner = await db.query.user.findFirst({
     where: eq(user.id, list.userId),
     columns: { id: true, name: true, handle: true },
@@ -139,7 +142,12 @@ export async function leaveSharedList(db: DbLike, userId: string, listId: string
 export async function copySharedList(db: DbLike, userId: string, listId: string) {
   const { list, from } = await visibleList(db, userId, listId);
   if (!from) throw invalid("That's already your list");
-  const copy = await createList(db, userId, { name: list.name, description: list.description ? `${list.description.slice(0, 960)}\n\nFrom ${from}.` : `From ${from}.` });
-  for (const item of list.items) await addToList(db, userId, copy.id, item.workId, item.note);
-  return copy;
+  return db.transaction(async (tx) => {
+    const copy = await createList(tx, userId, { name: list.name, description: list.description ? `${list.description.slice(0, 960)}\n\nFrom ${from}.` : `From ${from}.` });
+    // In blocks, as one statement can only carry so many values.
+    for (let i = 0; i < list.items.length; i += 200) {
+      await tx.insert(listItems).values(list.items.slice(i, i + 200).map((item, n) => ({ listId: copy.id, workId: item.workId, note: item.note, position: i + n + 1 })));
+    }
+    return copy;
+  });
 }

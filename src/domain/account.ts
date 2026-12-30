@@ -1,8 +1,13 @@
-import { asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import Papa from "papaparse";
 import type { DbLike } from "@/db";
 import {
+  bingoSquares,
+  blocks,
   bookNotes,
+  challengeMembers,
+  challenges,
+  editions,
   genreTags,
   friendships,
   listShares,
@@ -14,15 +19,20 @@ import {
   lists,
   locations,
   modelUsage,
+  pastHandles,
   readingStatus,
   readThroughs,
+  sameBooks,
   session,
   snapSessions,
   snapSpines,
   user,
   verification,
+  works,
   type ReadingStatus,
 } from "@/db/schema";
+import { placePaths } from "@/lib/places";
+import { handOverChallenges } from "./challenges";
 import { libraryItems } from "./library";
 
 const EXCLUSIVE_SHELF: Record<ReadingStatus, string> = {
@@ -57,12 +67,8 @@ export async function exportLibraryCsv(db: DbLike, userId: string): Promise<stri
   });
   const places = await db.query.locations.findMany({ where: eq(locations.userId, userId) });
   const notes = await db.query.bookNotes.findMany({ where: eq(bookNotes.userId, userId), orderBy: [asc(bookNotes.createdAt)] });
-  const byId = new Map(places.map((p) => [p.id, p]));
-  const placePath = (id: string | null) => {
-    const names: string[] = [];
-    for (let p = id ? byId.get(id) : undefined; p; p = p.parentId ? byId.get(p.parentId) : undefined) names.unshift(p.name);
-    return names.join(" › ");
-  };
+  const paths = placePaths(places);
+  const placePath = (id: string | null) => (id ? (paths.get(id) ?? []) : []).join(" › ");
 
   const rows = items.map((item): Record<(typeof EXPORT_COLUMNS)[number], string | number> => {
     const own = reads.filter((r) => r.workId === item.workId);
@@ -98,16 +104,54 @@ export async function exportLibraryCsv(db: DbLike, userId: string): Promise<stri
       "Due Back": item.copies.map((c) => c.dueBackAt).filter(Boolean).join("; "),
     };
   });
-  return Papa.unparse({ fields: [...EXPORT_COLUMNS], data: rows.map((r) => EXPORT_COLUMNS.map((c) => r[c])) }, { newline: "\n" });
+  // A title or note starting with "=", "+", "-" or "@" would run as a formula in a spreadsheet; it gets an apostrophe in front.
+  return Papa.unparse({ fields: [...EXPORT_COLUMNS], data: rows.map((r) => EXPORT_COLUMNS.map((c) => r[c])) }, { newline: "\n", escapeFormulae: true });
 }
 
 /**
- * Removes everything the user owns. Works and editions stay: they are the shared catalogue.
+ * Books a reader typed in are private to them, so they go with the account. One that somebody else has too, say
+ * from a shared list, passes to that reader instead: clearing who added it would show it to everyone.
+ */
+async function removeTypedBooks(db: DbLike, userId: string) {
+  for (const e of await db.query.editions.findMany({ where: eq(editions.addedBy, userId) })) {
+    const copy = await db.query.copies.findFirst({ where: eq(copies.editionId, e.id) });
+    if (copy) await db.update(editions).set({ addedBy: copy.userId }).where(eq(editions.id, e.id));
+    // A catalogue edition stays; so does the only edition of a book, until the book itself is looked at below.
+    else if (e.openLibraryKey) await db.update(editions).set({ addedBy: null }).where(eq(editions.id, e.id));
+    else if ((await db.$count(editions, eq(editions.workId, e.workId))) > 1) await db.delete(editions).where(eq(editions.id, e.id));
+  }
+  for (const w of await db.query.works.findMany({ where: eq(works.addedBy, userId) })) {
+    const holders = [
+      await db.select({ id: copies.userId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(editions.workId, w.id)).limit(1),
+      await db.select({ id: readingStatus.userId }).from(readingStatus).where(eq(readingStatus.workId, w.id)).limit(1),
+      await db.select({ id: readThroughs.userId }).from(readThroughs).where(eq(readThroughs.workId, w.id)).limit(1),
+      await db.select({ id: lists.userId }).from(listItems).innerJoin(lists, eq(listItems.listId, lists.id)).where(eq(listItems.workId, w.id)).limit(1),
+      await db.select({ id: bingoSquares.userId }).from(bingoSquares).where(eq(bingoSquares.workId, w.id)).limit(1),
+      await db.select({ id: bookNotes.userId }).from(bookNotes).where(eq(bookNotes.workId, w.id)).limit(1),
+    ].flat();
+    const next = holders[0]?.id;
+    if (next) {
+      await db.update(works).set({ addedBy: next }).where(eq(works.id, w.id));
+      await db.update(editions).set({ addedBy: next }).where(and(eq(editions.workId, w.id), eq(editions.addedBy, userId)));
+    } else if (w.openLibraryKey) await db.update(works).set({ addedBy: null }).where(eq(works.id, w.id));
+    else {
+      await db.delete(editions).where(eq(editions.workId, w.id));
+      await db.delete(works).where(eq(works.id, w.id));
+    }
+  }
+  // What is left is the only edition of a catalogue book. The book stays; what they typed about it doesn't.
+  await db.delete(editions).where(eq(editions.addedBy, userId));
+}
+
+/**
+ * Removes everything the user owns. Catalogue works and editions stay: they are shared.
  * Deletes table by table rather than trusting cascades, which need a per-connection foreign_keys pragma.
  */
 export async function deleteAccount(db: DbLike, userId: string) {
   const me = await db.query.user.findFirst({ where: eq(user.id, userId) });
   if (!me) return;
+  // Challenges others are in outlive the account that started them.
+  await handOverChallenges(db, userId);
   const sessionIds = db.select({ id: snapSessions.id }).from(snapSessions).where(eq(snapSessions.userId, userId));
   const listIds = db.select({ id: lists.id }).from(lists).where(eq(lists.userId, userId));
   await db.delete(snapSpines).where(inArray(snapSpines.sessionId, sessionIds));
@@ -126,6 +170,16 @@ export async function deleteAccount(db: DbLike, userId: string) {
   await db.delete(copies).where(eq(copies.userId, userId));
   await db.update(locations).set({ parentId: null }).where(eq(locations.userId, userId));
   await db.delete(locations).where(eq(locations.userId, userId));
+  await db.delete(bingoSquares).where(eq(bingoSquares.userId, userId));
+  await db.delete(challengeMembers).where(eq(challengeMembers.userId, userId));
+  // What handOverChallenges left: challenges nobody else is in.
+  await db.delete(challenges).where(eq(challenges.ownerId, userId));
+  await db.delete(sameBooks).where(eq(sameBooks.userId, userId));
+  await db.delete(blocks).where(or(eq(blocks.userId, userId), eq(blocks.blockedId, userId)));
+  // Handles stay reserved, tied to nobody, so an old link never leads to a different person.
+  await db.update(pastHandles).set({ userId: null }).where(eq(pastHandles.userId, userId));
+  if (me.handle) await db.insert(pastHandles).values({ handle: me.handle, userId: null }).onConflictDoNothing();
+  await removeTypedBooks(db, userId);
   await db.delete(friendships).where(or(eq(friendships.requesterId, userId), eq(friendships.addresseeId, userId)));
   // Friends' books lent to this reader stay lent, just no longer linked to the account.
   await db.update(copies).set({ lentToUser: null }).where(eq(copies.lentToUser, userId));

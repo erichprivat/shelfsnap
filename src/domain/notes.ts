@@ -34,11 +34,13 @@ export async function notesFor(db: DbLike, userId: string, workId: string) {
 
 export async function addNote(db: DbLike, userId: string, workId: string, input: NoteInput) {
   const values = valid(input);
-  const work = await db.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
-  if (!work) throw notFound("Book");
-  if ((await notesFor(db, userId, workId)).length >= MAX_NOTES_PER_BOOK) throw invalid(`A book holds up to ${MAX_NOTES_PER_BOOK} notes`);
-  const [row] = await db.insert(bookNotes).values({ userId, workId, ...values }).returning();
-  return row!;
+  return db.transaction(async (tx) => {
+    const work = await tx.query.works.findFirst({ where: eq(works.id, workId), columns: { id: true } });
+    if (!work) throw notFound("Book");
+    if ((await notesFor(tx, userId, workId)).length >= MAX_NOTES_PER_BOOK) throw invalid(`A book holds up to ${MAX_NOTES_PER_BOOK} notes`);
+    const [row] = await tx.insert(bookNotes).values({ userId, workId, ...values }).returning();
+    return row!;
+  });
 }
 
 export async function updateNote(db: DbLike, userId: string, id: string, input: NoteInput) {

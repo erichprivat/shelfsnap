@@ -26,7 +26,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
     <div className="flex flex-col gap-8">
       <PageHead title={joining ? "Tell the others who you are" : "Your profile"}>
         {joining
-          ? "The people in this challenge see your name, handle and moth next to your progress. Skip it and you show up as “Reader”."
+          ? "The people in this challenge see your name, handle and moth next to your progress. Skip it and you show up as “A reader”."
           : "Any reader who has your handle can see your name, moth, badges and what you write here. Friends also see what you're reading. Your library stays private."}
       </PageHead>
       <div className="grid items-start gap-8 lg:grid-cols-[1fr_20rem]">

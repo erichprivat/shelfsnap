@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { db } from "@/db";
 import { ACTIVATION_BOOKS, readerStats, recentFeedback } from "@/domain/stats";
-import { PageHead } from "@/components/ui";
+import { PageHead, Section } from "@/components/ui";
 import { isAdmin, requireUser } from "@/server/auth";
 
 export const metadata: Metadata = { title: "Readers" };
@@ -21,36 +21,36 @@ export default async function AdminPage() {
   return (
     <div className="flex flex-col gap-10">
       <PageHead title="Readers" />
-      <dl className="grid grid-cols-3 gap-px border border-sunk bg-sunk">
+      <dl className="grid gap-3 sm:grid-cols-3">
         {[
           ["Readers", readers.length],
-          [`Activated (${ACTIVATION_BOOKS}+ books on day one)`, readers.length ? `${activated} · ${Math.round((activated / readers.length) * 100)}%` : "—"],
+          [`Activated (${ACTIVATION_BOOKS}+ books on day one)`, readers.length ? `${activated} (${Math.round((activated / readers.length) * 100)}%)` : "—"],
           ["Median books on day one", median],
         ].map(([k, v]) => (
-          <div key={k} className="flex flex-col gap-1 bg-paper p-4">
+          <div key={k} className="drawer flex flex-col-reverse justify-end gap-1">
             <dd className="display num text-3xl">{v}</dd>
             <dt className="label">{k}</dt>
           </div>
         ))}
       </dl>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[40rem] text-left text-sm">
-          <thead className="label">
-            <tr className="">
+      <div className="drawer overflow-x-auto">
+        <table className="w-full min-w-[40rem] text-left text-[15px]">
+          <thead>
+            <tr>
               {["Reader", "Joined", "Last seen", "Day one", "Books", "Snaps", "Imported", "Feedback"].map((h) => (
-                <th key={h} className="py-2 pr-4 font-normal">
+                <th key={h} className="py-2 pr-4 font-semibold">
                   {h}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="num">
+          <tbody className="data">
             {readers.map((r) => (
-              <tr key={r.email} className="">
+              <tr key={r.email}>
                 <td className="max-w-56 truncate py-2 pr-4 text-ink">{r.email}</td>
-                <td className="py-2 pr-4 text-ink-2">{day(r.joinedAt)}</td>
-                <td className="py-2 pr-4 text-ink-2">{day(r.lastSeenAt)}</td>
-                <td className={`py-2 pr-4 ${r.activated ? "text-ink" : "text-ink-2"}`}>{r.booksFirstDay}</td>
+                <td className="py-2 pr-4">{day(r.joinedAt)}</td>
+                <td className="py-2 pr-4">{day(r.lastSeenAt)}</td>
+                <td className={`py-2 pr-4 ${r.activated ? "font-semibold" : ""}`}>{r.booksFirstDay}</td>
                 <td className="py-2 pr-4">{r.books}</td>
                 <td className="py-2 pr-4">{r.snaps}</td>
                 <td className="py-2 pr-4">{r.imported}</td>
@@ -60,21 +60,19 @@ export default async function AdminPage() {
           </tbody>
         </table>
       </div>
-      <section className="flex flex-col gap-4">
-        <h2 className="display text-2xl">Latest feedback</h2>
-        {notes.length === 0 && <p className="text-ink-2">Nothing yet.</p>}
-        <ul className="flex flex-col">
+      <Section title="Latest feedback">
+        {notes.length === 0 && <p>Nothing yet.</p>}
+        <ul className="drawer flex flex-col gap-1.5 empty:hidden">
           {notes.map((n, i) => (
-            <li key={i} className="flex flex-col gap-1 border-t border-sunk py-4">
-              <span className="text-sm text-ink-2">
-                {n.email} · {day(n.createdAt)}
-                {n.page ? ` · ${n.page}` : ""}
+            <li key={i} className="flex flex-col gap-1 bg-paper p-3.5">
+              <span className="data break-all">
+                {[n.email, day(n.createdAt), n.page].filter(Boolean).join(", ")}
               </span>
-              <p className="whitespace-pre-line text-[15px]">{n.message}</p>
+              <p className="break-words whitespace-pre-line">{n.message}</p>
             </li>
           ))}
         </ul>
-      </section>
+      </Section>
     </div>
   );
 }

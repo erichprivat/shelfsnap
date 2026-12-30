@@ -48,15 +48,15 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
   return (
     <div className="flex flex-col gap-3">
       <section className="grid items-center gap-6 pb-5 sm:grid-cols-[18rem_1fr]">
-        <div className="drawer grid place-items-center p-5">
+        <div className="drawer flex flex-col items-center gap-3 p-5">
           <ReaderMoth moth={moth} className="max-w-60" />
-        </div>
-        <div className="flex flex-col items-start gap-3">
-          <h1 className="display text-[2.4rem] sm:text-[3.25rem]">{prefs?.handle ? readerName(prefs) : "You"}</h1>
           <p className="tag">
             <b>Your moth</b>
             {mothCaption(moth)}
           </p>
+        </div>
+        <div className="flex flex-col items-start gap-3">
+          <h1 className="display text-[2.4rem] sm:text-[3.25rem]">{prefs?.handle ? readerName(prefs) : "You"}</h1>
           <div className="flex flex-wrap gap-2 pt-1">
             <LinkButton href="/profile">{prefs?.handle ? "Edit profile" : "Add your name"}</LinkButton>
             {prefs?.handle && (
@@ -126,12 +126,18 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       <Row
         title="Export"
         aside={
-          <a href="/api/export" download className={buttonClass({ variant: "line" })}>
-            Download CSV
-          </a>
+          <>
+            <a href="/api/export" download className={buttonClass({ variant: "line" })}>
+              Download CSV
+            </a>
+            <a href="/api/export?format=json" download className={buttonClass({ variant: "line" })}>
+              Download backup
+            </a>
+          </>
         }
       >
-        <p>{items.length ? plural(items.length, "book") : "Your books"} as a file that Goodreads, The StoryGraph and Hardcover can read.</p>
+        <p>The CSV has {items.length ? plural(items.length, "book") : "your books"} in the format Goodreads, The StoryGraph and Hardcover read. Stars are rounded to whole ones there.</p>
+        <p>The backup is a JSON file with everything: rooms and shelves, loans, every read with half stars, notes, lists, genre tags and challenges.</p>
       </Row>
       <Row
         title="Feedback"

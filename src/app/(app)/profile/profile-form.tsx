@@ -22,11 +22,16 @@ export function ProfileForm({ start, genres, next, submitLabel = "Save", short =
   useEffect(() => {
     const h = handle.trim().replace(/^@/, "").toLowerCase();
     if (h.length < 3) return;
+    let live = true;
     const t = setTimeout(async () => {
-      const res = await checkHandleAction(h);
-      setFree(res.ok ? res.data : null);
+      const res = await checkHandleAction(h).catch(() => null);
+      // An answer about what was typed before says nothing about what's there now.
+      if (live) setFree(res?.ok ? res.data : null);
     }, 400);
-    return () => clearTimeout(t);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
   }, [handle]);
 
   // "@profile" means: go to the profile page under the handle just saved.
@@ -49,7 +54,7 @@ export function ProfileForm({ start, genres, next, submitLabel = "Save", short =
         <Field label="Your name">
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder="As friends know you" autoComplete="name" required />
         </Field>
-        <Field label="Handle" hint={<span className={free === false ? "font-semibold text-pin-text" : ""}>{free === false ? "Taken, or not allowed. Try another." : free ? "Free. Friends can find you by it." : "3 to 20 letters, numbers or underscores."}</span>}>
+        <Field label="Handle" hint={<span className={free === false ? "font-semibold text-pin-text" : ""}>{free === false ? "Taken, or not allowed. Try another." : free ? "Free. Friends can find you by it." : "3 to 20 letters, numbers or underscores. If you change it later, links to the old one still find you."}</span>}>
           <span className="relative">
             <span className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-ink-2">@</span>
             <Input

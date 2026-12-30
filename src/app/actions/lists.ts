@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { addToList, clearListGoal, createList, deleteList, moveInList, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
+import { addToList, clearListGoal, createList, deleteList, moveInList, moveToEnd, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
 import { copySharedList, leaveSharedList, shareListWith, shareListWithFriend, unshareListWith, unshareListWithFriend } from "@/domain/list-shares";
 import { redirect } from "next/navigation";
 import { run } from "@/server/action";
@@ -17,7 +17,7 @@ const touched = (id?: string) => {
 export async function createListAction(name: string, description?: string | null) {
   const user = await requireUser();
   return run(async () => {
-    const l = await createList(db, user.id, { name, description });
+    const l = await createList(db, user.id, { name: String(name ?? ""), description: description ? String(description) : null });
     touched();
     return l.id;
   });
@@ -26,7 +26,10 @@ export async function createListAction(name: string, description?: string | null
 export async function updateListAction(id: string, patch: { name?: string; description?: string | null }) {
   const user = await requireUser();
   return run(async () => {
-    await updateList(db, user.id, id, patch);
+    await updateList(db, user.id, String(id), {
+      ...(patch?.name === undefined ? {} : { name: String(patch.name) }),
+      ...(patch?.description === undefined ? {} : { description: patch.description ? String(patch.description) : null }),
+    });
     touched(id);
   });
 }
@@ -39,10 +42,10 @@ export async function deleteListAction(id: string) {
   });
 }
 
-export async function addToListAction(listId: string, workId: string) {
+export async function addToListAction(listId: string, workId: string, at: "top" | "end" = "end") {
   const user = await requireUser();
   return run(async () => {
-    await addToList(db, user.id, listId, workId);
+    await addToList(db, user.id, String(listId), String(workId), null, at === "top" ? "top" : "end");
     touched(listId);
     revalidatePath(`/book/${workId}`);
   });
@@ -61,6 +64,14 @@ export async function moveInListAction(listId: string, workId: string, afterWork
   const user = await requireUser();
   return run(async () => {
     await moveInList(db, user.id, listId, workId, afterWorkId);
+    touched(listId);
+  });
+}
+
+export async function moveToEndAction(listId: string, workId: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await moveToEnd(db, user.id, String(listId), String(workId));
     touched(listId);
   });
 }

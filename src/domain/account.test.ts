@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { bookNotes, copies, editions, feedback, locations, modelUsage, readThroughs, session, snapSessions, snapSpines, user, verification, works } from "@/db/schema";
 import { addBook, book, makeUser, testDb, type TestDb } from "@/test/db";
 import { deleteAccount, exportLibraryCsv } from "./account";
+import { exportBackup } from "./account-backup";
+import { createChallenge, joinByCode } from "./challenges";
+import { befriend, blockReader } from "./friends";
+import { handleIsFree, updateProfile } from "./profile";
 import { upsertBook } from "./catalogue";
 import { addCopy, lendCopy } from "./copies";
 import { applyImport } from "./import/apply";
@@ -102,7 +106,75 @@ describe("exportLibraryCsv", () => {
   });
 });
 
+describe("exportLibraryCsv in a spreadsheet", () => {
+  it("doesn't let a title, note or shelf run as a formula", async () => {
+    const b = await addBook(db, '=HYPERLINK("https://evil.example")', "@author");
+    await setStatus(db, me, b.workId, "want_to_read");
+    await addNote(db, me, b.workId, { body: "+1 for the ending" });
+    const [row] = rows(await exportLibraryCsv(db, me));
+    expect(row).toMatchObject({ Title: `'=HYPERLINK("https://evil.example")`, Author: "'@author", "Private Notes": "'+1 for the ending" });
+  });
+
+  it("finishes when rooms point at each other", async () => {
+    await shelvedLibrary();
+    const [a, b] = await db.query.locations.findMany();
+    await db.update(locations).set({ parentId: b!.id }).where(eq(locations.id, a!.id));
+    await db.update(locations).set({ parentId: a!.id }).where(eq(locations.id, b!.id));
+    expect(rows(await exportLibraryCsv(db, me))).toHaveLength(3);
+    expect((await exportBackup(db, me)).places).toHaveLength(2);
+  });
+});
+
+describe("exportBackup", () => {
+  it("holds what the CSV can't: half stars, shelves, loans, every read, notes, lists and challenges", async () => {
+    const { dune, wish } = await shelvedLibrary();
+    const list = await createList(db, me, { name: "Winter", description: "Short days" });
+    await addToList(db, me, list.id, wish.workId, "A gift");
+    await createChallenge(db, me, { kind: "books", title: "Ten books", startsOn: "2027-01-01", endsOn: "2027-12-31", target: 10 });
+    const backup = JSON.parse(JSON.stringify(await exportBackup(db, me)));
+    expect(backup.books.find((b: { id: string }) => b.id === dune.workId)).toMatchObject({
+      title: "Dune",
+      status: "read",
+      copies: [{ format: "physical", place: ["Home", "Shelf 3"], edition: { isbn13: "9780441172719" }, loan: { to: "Ada", dueBack: "2099-01-01" } }],
+      reads: [{ outcome: "finished", finishedOn: "2024-03-02", stars: 3.5, review: 'Spice, "worms" & politics,\nall at once.' }],
+      notes: [{ text: "Fear is the mind-killer.", page: 8 }, { text: "Lend to Ada next." }],
+    });
+    expect(backup.lists).toMatchObject([{ name: "Winter", description: "Short days", books: [{ title: "Piranesi", note: "A gift" }] }]);
+    expect(backup.challenges).toMatchObject([{ title: "Ten books", target: 10 }]);
+    // On a list only, so it isn't one of their books; "Piranesi" is tracked, so it is.
+    expect(backup.books).toHaveLength(3);
+  });
+
+  it("names friends without their address, and leaves out everyone else's books", async () => {
+    const other = await makeUser(db, "Bo Ferren");
+    await befriend(db, me, other);
+    const theirs = await addBook(db, "Not mine", "X");
+    await addCopy(db, other, { editionId: theirs.editionId });
+    const text = JSON.stringify(await exportBackup(db, me));
+    const email = (await db.query.user.findFirst({ where: eq(user.id, other) }))!.email;
+    expect(text).toContain("Bo Ferren");
+    expect(text).not.toContain(email);
+    expect(text).not.toContain("Not mine");
+  });
+});
+
 describe("deleteAccount", () => {
+  it("hands shared challenges on, drops blocks and keeps the handle from anyone else", async () => {
+    const other = await makeUser(db, "Bo Ferren");
+    await updateProfile(db, me, { name: "Ada Quill", handle: "ada_old" });
+    await updateProfile(db, me, { name: "Ada Quill", handle: "ada_new" });
+    const dates = { startsOn: "2027-01-01", endsOn: "2027-12-31", target: 10, kind: "books" as const };
+    const shared = await createChallenge(db, me, { ...dates, title: "Together" });
+    await joinByCode(db, other, shared.joinCode);
+    await blockReader(db, other, me);
+    await db.transaction((tx) => deleteAccount(tx, me));
+    expect((await db.query.challenges.findMany()).map((c) => [c.title, c.ownerId])).toEqual([["Together", other]]);
+    expect(await db.query.blocks.findMany()).toEqual([]);
+    expect(await handleIsFree(db, "ada_old", other)).toBe(false);
+    expect(await handleIsFree(db, "ada_new", other)).toBe(false);
+    expect((await db.query.pastHandles.findMany()).every((h) => h.userId === null)).toBe(true);
+  });
+
   it("removes everything the user owns and nothing anyone else does", async () => {
     const { dune } = await shelvedLibrary();
     const list = await createList(db, me, { name: "Favourites" });
@@ -154,4 +226,18 @@ describe("deleteAccount", () => {
   it("does nothing for an unknown user", async () => {
     await expect(deleteAccount(db, "nobody")).resolves.toBeUndefined();
   });
+});
+
+it("takes the books a reader typed in along with the account, unless someone else has them", async () => {
+  const other = await makeUser(db, "Friend");
+  const typed = { id: me, typed: true };
+  const secret = await upsertBook(db, book("My family history", "Somebody"), typed);
+  const shared = await upsertBook(db, book("Village cookbook", "Somebody"), typed);
+  await setStatus(db, me, secret.workId, "read");
+  await setStatus(db, other, shared.workId, "want_to_read");
+  await deleteAccount(db, me);
+  expect(await db.query.works.findFirst({ where: eq(works.id, secret.workId) })).toBeUndefined();
+  expect(await db.query.editions.findFirst({ where: eq(editions.workId, secret.workId) })).toBeUndefined();
+  expect((await db.query.works.findFirst({ where: eq(works.id, shared.workId) }))!.addedBy).toBe(other);
+  expect((await db.query.editions.findFirst({ where: eq(editions.workId, shared.workId) }))!.addedBy).toBe(other);
 });

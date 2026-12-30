@@ -1,12 +1,14 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { copies, friendships } from "@/db/schema";
+import { copies, friendships, user } from "@/db/schema";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { deleteAccount } from "./account";
 import { addCopy, lendCopy } from "./copies";
-import { friendsActivity, friendsOverview, readingOf, relationTo, removeFriendship, respondToRequest, sendFriendRequest, sendFriendRequestByHandle } from "./friends";
+import { befriend, blockedBy, blockReader, friendsActivity, friendsOverview, readingOf, relationTo, removeFriendship, respondToRequest, sendFriendRequest, sendFriendRequestByHandle, unblockReader } from "./friends";
 import { acceptInvite, inviteCodeOf, personalInvite } from "./personal-invites";
-import { updateProfile } from "./profile";
+import { addToList, createList } from "./lists";
+import { listsSharedWith, shareListWith, shareListWithFriend, sharesOf, visibleList } from "./list-shares";
+import { profileByHandle, updateProfile } from "./profile";
 import { setStatus } from "./reading";
 
 let db: TestDb;
@@ -118,5 +120,111 @@ describe("friends' activity", () => {
     expect(await friendsActivity(db, ada, today)).toEqual([]);
     await sendFriendRequest(db, ada, bo);
     expect(await friendsActivity(db, ada, today)).toEqual([]);
+  });
+});
+
+describe("requests that cross", () => {
+  it("make one friendship, not two rows", async () => {
+    await Promise.all([sendFriendRequest(db, ada, bo), sendFriendRequest(db, bo, ada)]);
+    expect(await db.select().from(friendships)).toHaveLength(1);
+    expect(await relationTo(db, ada, bo)).toBe("friends");
+  });
+
+  it("need a name, so nobody gets a request from no one", async () => {
+    await db.update(user).set({ name: "" }).where(eq(user.id, ada));
+    await expect(sendFriendRequest(db, ada, bo)).rejects.toThrow(/Add your name/);
+  });
+
+  it("reach a reader by a handle they've since changed", async () => {
+    await updateProfile(db, bo, { name: "Bo Ferren", handle: "bo_old" });
+    await updateProfile(db, bo, { name: "Bo Ferren", handle: "bo_new" });
+    expect(await sendFriendRequestByHandle(db, ada, "bo_old")).toEqual({ id: bo, relation: "sent" });
+  });
+});
+
+describe("ending a friendship", () => {
+  const share = async (from: string, to: string) => {
+    const l = await createList(db, from, { name: "Winter" });
+    await addToList(db, from, l.id, (await addBook(db, "Mothwing", "X")).workId);
+    await shareListWithFriend(db, from, l.id, to);
+    return l.id;
+  };
+
+  it("stops shared lists both ways, and never turns a friend into their address", async () => {
+    await befriend(db, ada, bo);
+    const [hers, his] = [await share(ada, bo), await share(bo, ada)];
+    await removeFriendship(db, bo, ada);
+    expect(await sharesOf(db, ada, hers)).toEqual([]);
+    expect(await sharesOf(db, bo, his)).toEqual([]);
+    expect(await listsSharedWith(db, bo)).toEqual([]);
+    await expect(visibleList(db, ada, his)).rejects.toThrow(/not found/i);
+  });
+
+  it("leaves lists shared with other people alone", async () => {
+    const cy = await makeUser(db, "Cy");
+    await befriend(db, ada, bo);
+    await befriend(db, ada, cy);
+    const l = await share(ada, bo);
+    await shareListWithFriend(db, ada, l, cy);
+    await removeFriendship(db, ada, bo);
+    expect((await sharesOf(db, ada, l)).map((s) => s.friend?.name)).toEqual(["Cy"]);
+  });
+});
+
+describe("blocking", () => {
+  const emailOf = async (id: string) => (await db.query.user.findFirst({ where: eq(user.id, id) }))!.email;
+  beforeEach(async () => {
+    await updateProfile(db, ada, { name: "Ada Quill", handle: "ada_q" });
+    await updateProfile(db, bo, { name: "Bo Ferren", handle: "bo_f" });
+  });
+
+  it("ends the friendship and hides each from the other, without saying so", async () => {
+    await befriend(db, ada, bo);
+    await blockReader(db, ada, bo);
+    await blockReader(db, ada, bo);
+    expect(await relationTo(db, ada, bo)).toBe("blocked");
+    expect(await relationTo(db, bo, ada)).toBe("none");
+    expect((await friendsOverview(db, bo)).friends).toEqual([]);
+    expect((await blockedBy(db, ada)).map((r) => r.name)).toEqual(["Bo Ferren"]);
+    expect(await blockedBy(db, bo)).toEqual([]);
+    await expect(profileByHandle(db, "ada_q", bo)).rejects.toThrow(/not found/i);
+    // The one who blocked still finds them, to lift it.
+    expect((await profileByHandle(db, "bo_f", ada)).name).toBe("Bo Ferren");
+  });
+
+  it("stops requests either way, with the same answer as for a handle nobody has", async () => {
+    await blockReader(db, ada, bo);
+    await expect(sendFriendRequestByHandle(db, bo, "ada_q")).rejects.toThrow("@ada_q not found");
+    await expect(sendFriendRequest(db, bo, ada)).rejects.toThrow(/not found/i);
+    await expect(sendFriendRequest(db, ada, bo)).rejects.toThrow(/Unblock them first/);
+    await befriend(db, ada, bo);
+    expect(await db.select().from(friendships)).toEqual([]);
+  });
+
+  it("hides lists shared by address, before or after", async () => {
+    const l = await createList(db, bo, { name: "Winter" });
+    await shareListWith(db, bo, l.id, await emailOf(ada));
+    expect(await listsSharedWith(db, ada)).toHaveLength(1);
+    await blockReader(db, ada, bo);
+    await shareListWith(db, bo, l.id, await emailOf(ada));
+    expect(await listsSharedWith(db, ada)).toEqual([]);
+    await expect(visibleList(db, ada, l.id)).rejects.toThrow(/not found/i);
+  });
+
+  it("keeps a loan on the books but unlinks the account", async () => {
+    await befriend(db, ada, bo);
+    const c = await addCopy(db, ada, { editionId: (await addBook(db, "Mothwing", "X")).editionId });
+    await lendCopy(db, ada, c.id, { to: "", friendId: bo });
+    await blockReader(db, bo, ada);
+    expect(await db.query.copies.findFirst({ where: eq(copies.id, c.id) })).toMatchObject({ lentTo: "Bo Ferren", lentToUser: null });
+  });
+
+  it("can be lifted, which makes them strangers again", async () => {
+    await blockReader(db, ada, bo);
+    await unblockReader(db, bo, ada);
+    expect(await relationTo(db, ada, bo)).toBe("blocked");
+    await unblockReader(db, ada, bo);
+    expect(await relationTo(db, ada, bo)).toBe("none");
+    expect(await sendFriendRequest(db, bo, ada)).toBe("sent");
   });
 });

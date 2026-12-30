@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { sendFeedbackAction } from "@/app/actions/account";
-import { Button, ErrorText, inputClass } from "@/components/ui";
+import { Button, ErrorText, Field, LinkButton, Textarea } from "@/components/ui";
 import { MAX_FEEDBACK_LENGTH } from "@/lib/feedback";
 import { useAction } from "@/lib/use-action";
 
@@ -14,16 +13,14 @@ export function FeedbackForm({ page }: { page: string | null }) {
 
   if (sent) {
     return (
-      <div className="flex flex-col gap-4">
-        <h2 className="display text-2xl">Thank you — it&apos;s on its way.</h2>
-        <p className="text-ink-2">If it needs an answer, you&apos;ll get one by email.</p>
-        <div className="flex gap-4 text-sm">
-          <Link href={page ?? "/home"} className="underline underline-offset-4 hover:text-pin-text">
-            Back to where you were
-          </Link>
-          <button className="text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => (setMessage(""), setSent(false))}>
+      <div role="status" className="drawer flex flex-col items-start gap-3 sm:p-5">
+        <h2 className="display text-[1.4rem]">Thank you, it&apos;s sent</h2>
+        <p>If it needs an answer, you&apos;ll get one by email.</p>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          <LinkButton href={page ?? "/home"}>{page ? "Back to where you were" : "Back to Home"}</LinkButton>
+          <Button variant="quiet" onClick={() => (setMessage(""), setSent(false))}>
             Send another
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -31,29 +28,20 @@ export function FeedbackForm({ page }: { page: string | null }) {
 
   return (
     <form
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         go(() => sendFeedbackAction(message, page), () => setSent(true));
       }}
     >
-      <label className="flex flex-col gap-1.5">
-        <span className="label">Your message</span>
-        <textarea
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          maxLength={MAX_FEEDBACK_LENGTH}
-          rows={8}
-          autoFocus
-          placeholder="The snap of my hallway shelf missed the three Penguin classics on the left…"
-          className={`${inputClass} h-auto resize-y py-2.5 leading-relaxed`}
-        />
-      </label>
-      {page && <span className="text-sm text-ink-2">Sent along with the page you came from: {page}</span>}
+      <Field label="Your message" hint={message.length > MAX_FEEDBACK_LENGTH - 500 ? `${(MAX_FEEDBACK_LENGTH - message.length).toLocaleString("en")} characters left` : undefined}>
+        <Textarea value={message} onChange={(e) => setMessage(e.target.value)} maxLength={MAX_FEEDBACK_LENGTH} rows={8} autoFocus placeholder="The snap of my hallway shelf missed the three Penguin classics on the left" />
+      </Field>
+      {page && <p className="text-[15px] break-all text-ink-2">Sent along: the page you came from, {page}</p>}
       <ErrorText>{error}</ErrorText>
-      <div>
-        <Button disabled={pending || message.trim().length < 2}>{pending ? "Sending…" : "Send feedback"}</Button>
-      </div>
+      <Button className="self-start" disabled={pending || message.trim().length < 2}>
+        {pending ? "Sending…" : "Send feedback"}
+      </Button>
     </form>
   );
 }

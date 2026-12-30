@@ -1,9 +1,7 @@
-import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { user } from "@/db/schema";
 import { book, makeUser, testDb, type TestDb } from "@/test/db";
 import { upsertBook } from "./catalogue";
-import { handleIsFree, profileByHandle, readerName, suggestHandle, updateProfile } from "./profile";
+import { handleIsFree, MAX_PAST_HANDLES, profileByHandle, readerName, suggestHandle, updateProfile } from "./profile";
 import { setStatus } from "./reading";
 
 let db: TestDb;
@@ -13,7 +11,6 @@ beforeEach(async () => {
   me = await makeUser(db, "");
 });
 
-const row = async (id = me) => (await db.query.user.findFirst({ where: eq(user.id, id) }))!;
 const profile = { name: "Ada Quill", handle: "@Ada_Q", bio: "  Reads   in the bath. ", genres: ["noir", "nouveau", "nope"] };
 
 describe("profiles", () => {
@@ -28,7 +25,7 @@ describe("profiles", () => {
       handle: "ada_q",
       moth: expect.objectContaining({ read: 1, lead: "cri" }),
       genres: [{ id: "noir", genre: "Crime & mystery" }, { id: "nouveau", genre: "Fantasy" }],
-      badges: [{ id: "noir", tier: 1, tierName: "Sketch", art: "Noir", genre: "Crime & mystery" }],
+      badges: [{ id: "noir", tier: 1, genre: "Crime & mystery" }],
     });
   });
 
@@ -43,13 +40,31 @@ describe("profiles", () => {
     expect(await handleIsFree(db, "bo_f", other)).toBe(true);
   });
 
-  it("suggests a free handle from the name or the email", async () => {
-    const u = await row();
-    await db.update(user).set({ email: "jo.ann-lie@example.com" }).where(eq(user.id, me));
-    expect(await suggestHandle(db, { ...u, email: "jo.ann-lie@example.com" })).toBe("jo_ann_lie");
+  it("suggests a free handle from the name, and never from the email", async () => {
     const other = await makeUser(db, "Bo Ferren");
-    await updateProfile(db, other, { ...profile, handle: "jose_luis" });
-    expect(await suggestHandle(db, { id: me, name: "José Luis", email: "x@example.com" })).toBe("jose_luis2");
+    await updateProfile(db, other, { ...profile, handle: "lena_moor" });
+    expect(await suggestHandle(db, { id: me, name: "Lena Moor" })).toBe("lena_moor2");
+    const nameless = await suggestHandle(db, { id: "abcd-1234", name: "lena.moor@readmoth.test" });
+    expect(nameless).toBe("reader_1234");
+  });
+
+  it("keeps a handle someone gave up for them, and sends old links to their new one", async () => {
+    const other = await makeUser(db, "Bo Ferren");
+    await updateProfile(db, me, { ...profile, handle: "first_one" });
+    await updateProfile(db, me, { ...profile, handle: "second_one" });
+    expect((await profileByHandle(db, "@First_One")).handle).toBe("second_one");
+    expect(await handleIsFree(db, "first_one", other)).toBe(false);
+    await expect(updateProfile(db, other, { ...profile, handle: "first_one" })).rejects.toThrow(/taken/);
+    // Its owner can go back to it, and then the other one is kept instead.
+    expect(await handleIsFree(db, "first_one", me)).toBe(true);
+    await updateProfile(db, me, { ...profile, handle: "first_one" });
+    expect((await profileByHandle(db, "second_one")).handle).toBe("first_one");
+  });
+
+  it("stops one reader from reserving handle after handle", async () => {
+    for (let i = 0; i <= MAX_PAST_HANDLES; i++) await updateProfile(db, me, { ...profile, handle: `name_${i}` });
+    await expect(updateProfile(db, me, { ...profile, handle: "one_more" })).rejects.toThrow(/Go back to one/);
+    await expect(updateProfile(db, me, { ...profile, handle: "name_3" })).resolves.toMatchObject({ handle: "name_3" });
   });
 
   it("names readers who haven't set a profile, without their email", async () => {

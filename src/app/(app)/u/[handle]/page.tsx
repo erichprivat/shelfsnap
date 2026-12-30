@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { user as userTable } from "@/db/schema";
 import { DomainError } from "@/domain/errors";
-import { profileByHandle } from "@/domain/profile";
+import { normaliseHandle, profileByHandle } from "@/domain/profile";
 import { readingOf, relationTo } from "@/domain/friends";
 import { FriendButton } from "@/components/friend-button";
 import { formatDate } from "@/lib/labels";
@@ -19,17 +19,29 @@ export const metadata: Metadata = { title: "Reader" };
 
 const since = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
-/** A reader as others see them: their bookplate, a line about them, the genres they love and the badges they've earned. */
+/** A reader as others see them: their moth, a line about them, the genres they love and the badges they've earned. */
 export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
   const session = await requireUser();
   const { handle } = await params;
-  const p = await profileByHandle(db, decodeURIComponent(handle)).catch((e) => {
+  const asked = decodeURIComponent(handle);
+  const p = await profileByHandle(db, asked, session.id).catch((e) => {
     if (e instanceof DomainError) notFound();
     throw e;
   });
+  // A handle they've since changed leads to the one they have now.
+  if (p.handle !== normaliseHandle(asked)) redirect(`/u/${p.handle}`);
   const me = await db.query.user.findFirst({ where: eq(userTable.id, session.id), columns: { handle: true } });
   const mine = me?.handle === p.handle;
   const relation = await relationTo(db, session.id, p.userId);
+  if (relation === "blocked") {
+    return (
+      <div className="flex flex-col items-start gap-4">
+        <h1 className="display max-w-full text-[2.1rem] sm:text-[2.75rem]">You blocked {p.name}</h1>
+        <p className="max-w-xl">Neither of you sees the other&apos;s profile, reading or lists. Unblocking doesn&apos;t make you friends again.</p>
+        <FriendButton otherId={p.userId} relation={relation} name={p.name} />
+      </div>
+    );
+  }
   // What they're reading is for their friends (and themselves) only.
   const reading = relation === "friends" || mine ? await readingOf(db, p.userId) : null;
   const books = (list: { workId: string; title: string; author: string | null; finishedAt?: string }[]) => (
@@ -55,11 +67,11 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
           </p>
         </div>
         <div className="flex min-w-0 flex-col items-start gap-3">
-          <h1 className="display max-w-full text-[2.6rem] sm:text-[3.5rem]">{p.name}</h1>
-          <p className="data">
+          <h1 className="display max-w-full text-[2.4rem] sm:text-[3.25rem]">{p.name}</h1>
+          <p className="data break-all">
             @{p.handle}, here since {since(p.since)}
           </p>
-          {p.bio && <p className="max-w-md text-[19px] leading-snug">{p.bio}</p>}
+          {p.bio && <p className="max-w-md text-[19px] leading-snug break-words">{p.bio}</p>}
           {p.genres.length > 0 && <p className="text-ink-2">Loves {new Intl.ListFormat("en").format(p.genres.map((g) => g.genre.toLowerCase()))}.</p>}
           <div className="pt-2">
             {mine ? (
