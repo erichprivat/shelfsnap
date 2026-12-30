@@ -80,7 +80,7 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
       aria-labelledby="finish-title"
       onClose={closeFinishSheet}
       onClick={(e) => e.target === dialog.current && dialog.current?.close()}
-      className="finish-sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto rounded-t-[10px] border border-rule-strong bg-paper p-0 text-ink shadow-2xl backdrop:bg-ink/40 sm:m-auto sm:max-w-lg sm:rounded-[6px]"
+      className="finish-sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none overflow-y-auto border border-ink-2 bg-paper p-0 text-ink backdrop:bg-lining sm:m-auto sm:max-w-lg"
     >
       <form
         method="dialog"
@@ -90,23 +90,23 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
           done();
         }}
       >
-        <div className="mx-auto -mt-2 h-1 w-10 rounded-full bg-rule-strong sm:hidden" aria-hidden />
+        <div className="mx-auto -mt-2 h-1 w-10 rounded-full bg-ink-2 sm:hidden" aria-hidden />
         <header className="flex items-center gap-4">
           <div className="relative w-16 shrink-0">
             <Cover seed={s.workId} title={s.title} authors={s.author ? [s.author] : []} url={s.coverUrl} size="sm" />
-            <span className="bingo-stamp absolute -right-3 -bottom-2 -rotate-12 rounded-[3px] border-2 border-moss bg-paper px-1.5 py-0.5 text-[11px] font-bold tracking-[0.12em] text-moss">READ</span>
+            <span className="bingo-stamp absolute -right-3 -bottom-2 -rotate-12 border-2 border-ink bg-paper px-1.5 py-0.5 text-sm font-bold text-ink">READ</span>
           </div>
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="label">Finished</span>
-            <h2 id="finish-title" className="font-serif text-2xl leading-tight">
+            <h2 id="finish-title" className="display text-2xl">
               {s.title}
             </h2>
             <p className="text-sm text-ink-2">{headline(s)}</p>
           </div>
         </header>
 
-        <section className="flex flex-col items-center gap-1.5 border-y border-rule py-5">
-          <span className="font-serif text-lg">How was it?</span>
+        <section className="flex flex-col items-center gap-1.5 border-y border-sunk py-5">
+          <span className="text-lg font-semibold">How was it?</span>
           <Rating value={rating} onChange={rate} large />
         </section>
 
@@ -119,7 +119,7 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
                   <Link href="/badges" onClick={closeFinishSheet} className="group flex items-center gap-4">
                     <BadgeArt id={b.id} tier={b.tier} size={64} className="finish-badge-in" />
                     <span className="flex flex-col">
-                      <span className="font-serif text-lg leading-tight group-hover:underline">
+                      <span className="text-lg leading-tight group-hover:underline font-semibold">
                         {b.art} · {b.tierName}
                       </span>
                       <span className="text-sm text-ink-2">{b.tier === 1 ? `Your first ${b.genre.toLowerCase()} book.` : `${b.genre}: ${b.tier === 2 ? "five" : "fifteen"} books read.`}</span>
@@ -144,7 +144,7 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
 
         <div className="grid gap-4 sm:grid-cols-[10rem_1fr]">
           <Field label="Finished on">
-            <Input type="date" value={finishedAt} onChange={(e) => setFinishedAt(e.target.value)} className="h-10 text-sm" />
+            <Input type="date" value={finishedAt} onChange={(e) => setFinishedAt(e.target.value)}  />
           </Field>
           <Field label="A line to remember it by">
             <textarea
@@ -152,14 +152,14 @@ function FinishSheet({ summary: s }: { summary: FinishSummary }) {
               onChange={(e) => setReview(e.target.value)}
               rows={2}
               placeholder="Optional"
-              className="w-full rounded-[3px] border border-rule-strong bg-paper-raised p-2.5 font-serif text-[15px] focus:border-ink focus:outline-none"
+              className="w-full bg-lining p-2.5 text-[15px] focus:border-ink focus:outline-none"
             />
           </Field>
         </div>
 
         <ErrorText>{error}</ErrorText>
         <div className="flex items-center justify-between gap-3">
-          <Link href={`/book/${s.workId}`} onClick={closeFinishSheet} className="text-sm text-ink-3 underline-offset-4 hover:text-ink hover:underline">
+          <Link href={`/book/${s.workId}`} onClick={closeFinishSheet} className="text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
             Open the book
           </Link>
           <Button disabled={pending}>{changed ? "Save" : "Done"}</Button>
@@ -173,7 +173,7 @@ function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
   const [placed, setPlaced] = useState<string | null>(null);
   const { pending, error, go } = useAction();
   const title = (
-    <Link href={`/challenges/${c.id}`} className="font-serif text-[17px] hover:underline">
+    <Link href={`/challenges/${c.id}`} className="text-[17px] hover:underline font-semibold">
       {c.title}
     </Link>
   );
@@ -188,7 +188,7 @@ function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
           </span>
         </div>
         <ProgressBar done={c.progress.done} goal={c.progress.goal} />
-        {c.justCompleted && <span className="text-sm font-medium text-moss">Goal reached. Well read!</span>}
+        {c.justCompleted && <span className="text-sm font-medium text-ink">Goal reached. Well read!</span>}
       </li>
     );
   }
@@ -204,7 +204,7 @@ function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
         </span>
       </div>
       {stamped ? (
-        <span className="text-sm text-moss">Stamped “{stamped}”</span>
+        <span className="text-sm text-ink">Stamped “{stamped}”</span>
       ) : c.squares.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <span className="text-sm text-ink-2">It fits {c.squares.length === 1 ? "a square" : "these squares"}. Stamp one:</span>
@@ -215,7 +215,7 @@ function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
                 type="button"
                 disabled={pending}
                 onClick={() => go(() => placeBookAction(c.id, q.square, workId), () => setPlaced(q.label))}
-                className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 hover:border-moss hover:text-moss disabled:opacity-60"
+                className="choice disabled:opacity-60"
               >
                 {q.label}
               </button>
@@ -223,7 +223,7 @@ function ChallengeLine({ workId, c }: { workId: string; c: FinishChallenge }) {
           </div>
         </div>
       ) : (
-        <Link href={`/challenges/${c.id}`} className="text-sm text-ink-3 hover:text-ink">
+        <Link href={`/challenges/${c.id}`} className="text-sm text-ink-2 hover:text-ink">
           Put it on a square yourself →
         </Link>
       )}

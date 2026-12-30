@@ -67,9 +67,9 @@ export function Builder({ years, initialCard }: { years: number[]; initialCard: 
             role="radio"
             aria-checked={kind === k.kind}
             onClick={() => pickKind(k.kind)}
-            className="flex flex-col gap-1.5 border border-rule bg-paper-raised p-4 text-left transition-colors hover:border-rule-strong aria-checked:border-ink aria-checked:shadow-[inset_0_0_0_1px_var(--color-ink)]"
+            className="flex flex-col gap-1.5 bg-lining p-4 text-left transition-colors aria-checked:border-ink"
           >
-            <span className="font-serif text-xl">{k.title}</span>
+            <span className="display text-xl">{k.title}</span>
             <span className="text-sm text-ink-2">{k.body}</span>
           </button>
         ))}
@@ -78,7 +78,7 @@ export function Builder({ years, initialCard }: { years: number[]; initialCard: 
       {kind === "bingo" && (
         <section className="flex flex-col gap-5">
           <div className="flex flex-col gap-2">
-            <h2 className="font-serif text-2xl">Pick a theme</h2>
+            <h2 className="display text-2xl">Pick a theme</h2>
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
               {THEMES.map((t) => (
                 <button
@@ -86,16 +86,16 @@ export function Builder({ years, initialCard }: { years: number[]; initialCard: 
                   type="button"
                   aria-pressed={t.id === themeId}
                   onClick={() => pickTheme(t.id)}
-                  className="w-52 shrink-0 border border-rule p-3 text-left transition-colors hover:border-rule-strong aria-pressed:border-accent aria-pressed:bg-accent/[0.06] sm:w-auto sm:max-w-56"
+                  className="w-52 shrink-0 border border-sunk p-3 text-left transition-colors hover:border-ink-2 aria-pressed:border-pin aria-pressed:bg-accent/[0.06] sm:w-auto sm:max-w-56"
                 >
-                  <span className="block font-serif text-lg">{t.name}</span>
-                  <span className="block text-xs text-ink-3">{t.blurb}</span>
+                  <span className="block text-lg font-semibold">{t.name}</span>
+                  <span className="block text-sm text-ink-2">{t.blurb}</span>
                 </button>
               ))}
             </div>
           </div>
           <div className="flex flex-col gap-2">
-            <h2 className="font-serif text-2xl">How big?</h2>
+            <h2 className="display text-2xl">How big?</h2>
             <div role="radiogroup" aria-label="Card size" className="flex flex-wrap gap-2">
               {CARD_SIZES.map((n) => (
                 <button
@@ -107,21 +107,21 @@ export function Builder({ years, initialCard }: { years: number[]; initialCard: 
                     setSize(n);
                     setCard(randomCard(themeId, n));
                   }}
-                  className="flex items-center gap-3 border border-rule px-3 py-2 text-left transition-colors hover:border-rule-strong aria-checked:border-accent aria-checked:bg-accent/[0.06]"
+                  className="flex items-center gap-3 border border-sunk px-3 py-2 text-left transition-colors hover:border-ink-2 aria-checked:border-pin aria-checked:bg-accent/[0.06]"
                 >
                   <MiniGrid size={n} />
                   <span className="flex flex-col">
-                    <span className="font-serif text-lg leading-tight">
+                    <span className="text-lg leading-tight font-semibold">
                       {n}×{n}
                     </span>
-                    <span className="text-xs text-ink-3">{SIZE_NOTE[n]}</span>
+                    <span className="text-sm text-ink-2">{SIZE_NOTE[n]}</span>
                   </span>
                 </button>
               ))}
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-ink-3">Tap a square to swap it for another. Squares marked “you decide” are on your honour.</p>
+            <p className="text-sm text-ink-2">Tap a square to swap it for another. Squares marked “you decide” are on your honour.</p>
             <Button variant="line" size="sm" onClick={() => setCard(randomCard(themeId, size))}>
               Shuffle card
             </Button>
@@ -145,7 +145,7 @@ export function Builder({ years, initialCard }: { years: number[]; initialCard: 
         </Field>
         {kind !== "bingo" && (
           <Field label="Books">
-            <div className="flex h-10 items-center rounded-[3px] border border-rule-strong">
+            <div className="flex h-10 items-center border border-ink-2">
               <button type="button" aria-label="Fewer" className="h-full px-3 text-ink-2 hover:text-ink" onClick={() => setTarget(Math.max(1, target - 1))}>
                 −
               </button>
@@ -167,7 +167,7 @@ export function Builder({ years, initialCard }: { years: number[]; initialCard: 
       </section>
 
       <div className="flex flex-col items-start gap-2">
-        <Button variant="accent" size="lg" disabled={pending} onClick={create}>
+        <Button size="lg" disabled={pending} onClick={create}>
           {pending ? "Creating…" : "Create challenge"}
         </Button>
         <ErrorText>{error}</ErrorText>
@@ -183,7 +183,7 @@ function MiniGrid({ size }: { size: number }) {
   return (
     <span className="grid h-8 w-8 gap-[2px]" style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }} aria-hidden>
       {Array.from({ length: size * size }, (_, i) => (
-        <span key={i} className={`rounded-[1px] ${i === free ? "bg-accent" : "bg-ink/25"}`} />
+        <span key={i} className={` ${i === free ? "bg-pin" : "bg-lining"}`} />
       ))}
     </span>
   );
@@ -192,11 +192,11 @@ function MiniGrid({ size }: { size: number }) {
 function BingoPreview({ card, onReroll }: { card: string[]; onReroll: (square: number) => void }) {
   const size = Math.round(Math.sqrt(card.length));
   return (
-    <ol className={`grid ${CARD_WIDTH[size]} gap-1.5 rounded-[6px] border border-rule-strong bg-paper-sunk p-1.5 sm:gap-2 sm:p-2.5`} style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
+    <ol className={`grid ${CARD_WIDTH[size]} gap-1.5 border border-ink-2 bg-sunk p-1.5 sm:gap-2 sm:p-2.5`} style={{ gridTemplateColumns: `repeat(${size}, minmax(0, 1fr))` }}>
       {card.map((id, i) => {
         if (id === FREE)
           return (
-            <li key={i} className="flex aspect-square items-center justify-center rounded-[4px] bg-accent p-1 text-center font-serif text-sm text-accent-ink italic sm:text-lg">
+            <li key={i} className="flex aspect-square items-center justify-center bg-pin p-1 text-center text-sm text-on-pin sm:text-lg font-semibold">
               Free
             </li>
           );
@@ -208,11 +208,11 @@ function BingoPreview({ card, onReroll }: { card: string[]; onReroll: (square: n
               onClick={() => onReroll(i)}
               title="Swap this square"
               style={squareTint(id)}
-              className="group relative flex aspect-square w-full flex-col items-center justify-center rounded-[4px] border p-1 text-center transition-all hover:-translate-y-0.5 hover:shadow-md"
+              className="group relative flex aspect-square w-full flex-col items-center justify-center border p-1 text-center transition-all hover:-translate-y-0.5"
             >
-              <span className="line-clamp-4 text-[9px] leading-tight text-ink sm:text-[12px]">{c?.label}</span>
-              {!c?.rule && <span className="mt-0.5 hidden text-[9px] text-ink-3 sm:block">you decide</span>}
-              <span className="absolute top-0.5 right-1 text-[10px] text-ink-3 opacity-0 group-hover:opacity-100" aria-hidden>
+              <span className="line-clamp-4 text-[9px] leading-tight text-ink sm:text-sm">{c?.label}</span>
+              {!c?.rule && <span className="mt-0.5 hidden text-[9px] text-ink-2 sm:block">you decide</span>}
+              <span className="absolute top-0.5 right-1 text-[10px] text-ink-2 opacity-0 group-hover:opacity-100" aria-hidden>
                 ↻
               </span>
             </button>

@@ -11,7 +11,7 @@ export default async function FeedbackPage({ searchParams }: PageProps<"/feedbac
   const page = typeof from === "string" && from.startsWith("/") && !from.startsWith("/feedback") ? from : null;
   return (
     <div className="flex max-w-2xl flex-col gap-8">
-      <PageHead eyebrow="Feedback" title="What should be better?">
+      <PageHead title="What should be better?">
         Readmoth is early, and what you notice now shapes what it becomes. Bugs, misread spines, confusing screens, missing features — all
         welcome. Replies come to your email.
       </PageHead>

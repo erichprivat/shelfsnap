@@ -6,8 +6,8 @@ import { useState, useTransition } from "react";
 import { searchBooksAction, type FoundBook } from "@/app/actions/books";
 import { addToListAction, clearListGoalAction, shareWithFriendByIdAction, unshareFriendAction, copySharedListAction, deleteListAction, leaveSharedListAction, shareWithFriendAction, unshareWithFriendAction, setListGoalAction, moveInListAction, removeFromListAction, shareListAction, unshareListAction, updateListAction } from "@/app/actions/lists";
 import { Cover } from "@/components/cover";
-import { ReaderPlate } from "@/components/reader-plate";
-import type { Plate } from "@/lib/plates";
+import { ReaderMoth } from "@/components/reader-moth";
+import type { MothSpec } from "@/lib/moth";
 import { Button, ErrorText, Input, ProgressBar } from "@/components/ui";
 import { StatusMenu } from "@/components/status-menu";
 import type { ListBook, ListGoal, ListProgress } from "@/domain/lists";
@@ -51,11 +51,11 @@ export function ListEditor({
 
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-col gap-5 border-b border-rule pb-6">
+      <header className="flex flex-col gap-5">
         {editing ? (
           <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); go(() => updateListAction(list.id, { name, description }), () => setEditing(false)); }}>
-            <Input value={name} onChange={(e) => setName(e.target.value)} className="h-12 font-serif text-2xl" maxLength={80} />
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="What's this list for?" maxLength={1000} className="w-full rounded-[3px] border border-rule-strong bg-paper-raised p-3 text-[15px] focus:border-ink focus:outline-none" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} className="display text-2xl" maxLength={80} />
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} placeholder="What's this list for?" maxLength={1000} className="w-full bg-lining p-3 text-[15px] focus:border-ink focus:outline-none" />
             <div className="flex gap-2">
               <Button size="sm" disabled={pending}>Save</Button>
               <Button size="sm" type="button" variant="quiet" onClick={() => setEditing(false)}>Cancel</Button>
@@ -64,13 +64,13 @@ export function ListEditor({
         ) : (
           <div className="flex flex-col gap-2">
             <span className="label">List · {plural(items.length, "book")}</span>
-            <h1 className="font-serif text-[2.4rem] leading-tight">{list.name}</h1>
+            <h1 className="display text-[2.4rem]">{list.name}</h1>
             {list.description && <p className="max-w-xl text-[15px] text-ink-2">{list.description}</p>}
           </div>
         )}
         {progress.total > 0 && <ProgressLine progress={progress} goal={goal} />}
         {progress.total > 0 && <GoalControl listId={list.id} goal={goal} input={goalInput} total={progress.total} today={today} />}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           {!editing && <button className="text-ink-2 hover:text-ink" onClick={() => setEditing(true)}>Rename</button>}
           {list.shareSlug ? (
             <>
@@ -83,7 +83,7 @@ export function ListEditor({
               >
                 {copied ? "Link copied" : "Copy public link"}
               </button>
-              <button className="text-ink-3 hover:text-ink" disabled={pending} onClick={() => go(() => unshareListAction(list.id))}>Turn off link</button>
+              <button className="text-ink-2 hover:text-ink" disabled={pending} onClick={() => go(() => unshareListAction(list.id))}>Turn off link</button>
             </>
           ) : (
             <button className="text-ink-2 hover:text-ink" disabled={pending} onClick={() => go(() => shareListAction(list.id))}>Share with a link</button>
@@ -92,44 +92,44 @@ export function ListEditor({
           {confirmDelete ? (
             <span className="flex gap-3">
               <span className="text-ink-2">Delete this list? The books stay in your library.</span>
-              <button className="font-medium text-accent" onClick={() => go(() => deleteListAction(list.id), () => router.push("/lists"))}>Delete</button>
-              <button className="text-ink-3" onClick={() => setConfirmDelete(false)}>Keep</button>
+              <button className="font-medium text-pin-text" onClick={() => go(() => deleteListAction(list.id), () => router.push("/lists"))}>Delete</button>
+              <button className="text-ink-2" onClick={() => setConfirmDelete(false)}>Keep</button>
             </span>
           ) : (
-            <button className="text-ink-3 hover:text-accent" onClick={() => setConfirmDelete(true)}>Delete list</button>
+            <button className="text-ink-2 hover:text-pin-text" onClick={() => setConfirmDelete(true)}>Delete list</button>
           )}
         </div>
         <ErrorText>{error}</ErrorText>
       </header>
 
       {items.length > 0 && (
-        <ol className="flex flex-col border-t border-rule">
+        <ol className="flex flex-col border-t border-sunk">
           {items.map((it, i) => (
-            <li key={it.workId} className="flex items-center gap-4 border-b border-rule py-3">
-              <span className="num w-6 text-right font-mono text-xs text-ink-3">{i + 1}</span>
+            <li key={it.workId} className="flex items-center gap-4 py-3">
+              <span className="num w-6 text-right data text-ink-2">{i + 1}</span>
               <Link href={`/book/${it.workId}`} className={`relative w-10 shrink-0 ${it.read ? "" : "opacity-95"}`}>
                 <Cover seed={it.workId} title={it.title} authors={it.authors} url={it.coverUrl} size="sm" />
                 {it.read && (
-                  <span className="absolute -right-2 -bottom-1.5 -rotate-12 rounded-[2px] border border-moss bg-paper px-1 text-[9px] font-bold tracking-[0.1em] text-moss" aria-hidden>
+                  <span className="absolute -right-2 -bottom-1.5 -rotate-12 border border-ink bg-paper px-1 text-[9px] font-bold text-ink" aria-hidden>
                     READ
                   </span>
                 )}
               </Link>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Link href={`/book/${it.workId}`} className="flex min-w-0 flex-col">
-                  <span className={`truncate font-serif text-[17px] hover:underline ${it.read ? "text-ink-2" : ""}`}>{it.title}</span>
-                  <span className="truncate text-sm text-ink-3">{it.authors[0]}{it.year ? ` · ${it.year}` : ""}</span>
+                  <span className={`truncate text-[17px] hover:underline font-semibold ${it.read ? "text-ink-2" : ""}`}>{it.title}</span>
+                  <span className="truncate text-sm text-ink-2">{it.authors[0]}{it.year ? ` · ${it.year}` : ""}</span>
                 </Link>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusMenu key={it.status} workId={it.workId} status={it.status} />
-                  {progress.next === it.workId && <span className="text-[11px] font-semibold tracking-[0.08em] text-accent uppercase">Up next</span>}
-                  {!it.owned && !it.read && <span className="text-[11px] text-ink-3">Not on your shelves</span>}
+                  {progress.next === it.workId && <span className="text-sm font-semibold text-pin-text">Up next</span>}
+                  {!it.owned && !it.read && <span className="text-sm text-ink-2">Not on your shelves</span>}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-1 text-ink-3">
-                <button aria-label="Move up" disabled={pending || i === 0} onClick={() => go(() => moveInListAction(list.id, it.workId, i >= 2 ? items[i - 2]!.workId : null))} className="h-8 w-8 rounded-[3px] hover:bg-ink/5 hover:text-ink disabled:opacity-30">↑</button>
-                <button aria-label="Move down" disabled={pending || i === items.length - 1} onClick={() => go(() => moveInListAction(list.id, it.workId, items[i + 1]!.workId))} className="h-8 w-8 rounded-[3px] hover:bg-ink/5 hover:text-ink disabled:opacity-30">↓</button>
-                <button aria-label={`Remove ${it.title}`} disabled={pending} onClick={() => go(() => removeFromListAction(list.id, it.workId))} className="h-8 rounded-[3px] px-2 text-[13px] hover:bg-ink/5 hover:text-accent">Remove</button>
+              <div className="flex shrink-0 items-center gap-1 text-ink-2">
+                <button aria-label="Move up" disabled={pending || i === 0} onClick={() => go(() => moveInListAction(list.id, it.workId, i >= 2 ? items[i - 2]!.workId : null))} className="h-8 w-8 hover:bg-sunk hover:text-ink disabled:opacity-30">↑</button>
+                <button aria-label="Move down" disabled={pending || i === items.length - 1} onClick={() => go(() => moveInListAction(list.id, it.workId, items[i + 1]!.workId))} className="h-8 w-8 hover:bg-sunk hover:text-ink disabled:opacity-30">↓</button>
+                <button aria-label={`Remove ${it.title}`} disabled={pending} onClick={() => go(() => removeFromListAction(list.id, it.workId))} className="h-8 px-2 text-sm hover:bg-sunk hover:text-pin-text">Remove</button>
               </div>
             </li>
           ))}
@@ -151,9 +151,9 @@ function ProgressLine({ progress: p, goal }: { progress: ListProgress; goal: Lis
       <div className="flex items-baseline justify-between gap-3">
         <span className="num text-[15px]">
           <span className="font-medium">{done}</span> of {plural(of, "book")} read
-          {goal && goal.target < p.total && <span className="text-ink-3"> (of {p.total} on the list)</span>}
+          {goal && goal.target < p.total && <span className="text-ink-2"> (of {p.total} on the list)</span>}
         </span>
-        <span className="text-sm text-ink-3">{(goal ? goal.left === 0 : left === 0) ? "All read. Well read!" : extras.join(" · ")}</span>
+        <span className="text-sm text-ink-2">{(goal ? goal.left === 0 : left === 0) ? "All read. Well read!" : extras.join(" · ")}</span>
       </div>
       <ProgressBar done={done} goal={of} label="Books read on this list" />
     </div>
@@ -184,7 +184,7 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
   if (!editing) {
     if (!goal) {
       return (
-        <button type="button" onClick={() => setEditing(true)} className="self-start text-[13px] text-ink-2 underline-offset-4 hover:text-ink hover:underline">
+        <button type="button" onClick={() => setEditing(true)} className="self-start text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           Set a goal or deadline
         </button>
       );
@@ -202,13 +202,13 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
               .filter(Boolean)
               .join(" · ");
     return (
-      <div className="flex max-w-md flex-wrap items-baseline gap-x-3 gap-y-1 text-[13px]">
+      <div className="flex max-w-md flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
         <span className="font-medium text-ink">
           Goal: {goal.target === total ? `all ${total}` : goal.target}
           {goal.dueOn && ` by ${formatDate(goal.dueOn, { year: goal.dueOn.slice(0, 4) !== year })}`}
         </span>
-        <span className={goal.status === "overdue" ? "text-accent" : goal.status === "done" ? "text-moss" : "text-ink-2"}>{status}</span>
-        <button type="button" onClick={() => setEditing(true)} className="text-ink-3 hover:text-ink">
+        <span className={goal.status === "overdue" ? "text-pin-text" : goal.status === "done" ? "text-ink" : "text-ink-2"}>{status}</span>
+        <button type="button" onClick={() => setEditing(true)} className="text-ink-2 hover:text-ink">
           Change
         </button>
       </div>
@@ -218,7 +218,7 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
   const save = () => go(() => setListGoalAction(listId, { target: all ? null : Number(count), dueOn: dueOn || null }), () => setEditing(false));
   return (
     <form
-      className="flex max-w-md flex-col gap-3 rounded-[3px] border border-rule bg-paper-raised p-4"
+      className="flex max-w-md flex-col gap-3 bg-lining p-4"
       onSubmit={(e) => {
         e.preventDefault();
         save();
@@ -227,10 +227,10 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
       <span className="label">Goal</span>
       <div className="flex flex-wrap items-center gap-2 text-[15px]">
         <span>Read</span>
-        <button type="button" aria-pressed={all} onClick={() => setAll(true)} className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper">
+        <button type="button" aria-pressed={all} onClick={() => setAll(true)} className="choice">
           all {total}
         </button>
-        <button type="button" aria-pressed={!all} onClick={() => setAll(false)} className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper">
+        <button type="button" aria-pressed={!all} onClick={() => setAll(false)} className="choice">
           some
         </button>
         {!all && (
@@ -239,13 +239,13 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
             onChange={(e) => setCount(e.target.value.replace(/\D/g, "").slice(0, 4))}
             inputMode="numeric"
             aria-label="How many books"
-            className="h-8 w-16 px-2 text-center text-sm"
+            className="w-16 px-2 text-center"
           />
         )}
         <span>of these</span>
       </div>
       <div className="flex flex-col gap-2">
-        <Input type="date" value={dueOn} min={today} onChange={(e) => setDueOn(e.target.value)} aria-label="Deadline" className="h-9 max-w-[12rem] text-sm" />
+        <Input type="date" value={dueOn} min={today} onChange={(e) => setDueOn(e.target.value)} aria-label="Deadline" className="max-w-[12rem]" />
         <div className="flex flex-wrap gap-1.5">
           {DUE.map(([label, v]) => (
             <button
@@ -253,7 +253,7 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
               type="button"
               aria-pressed={dueOn === v}
               onClick={() => setDueOn(v)}
-              className="rounded-full border border-rule-strong px-3 py-1 text-[12px] text-ink-2 hover:border-ink hover:text-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-paper"
+              className="choice"
             >
               {label}
             </button>
@@ -268,7 +268,7 @@ function GoalControl({ listId, goal, input, total, today }: { listId: string; go
           Cancel
         </Button>
         {input.hasGoal && (
-          <button type="button" disabled={pending} onClick={() => go(() => clearListGoalAction(listId), () => setEditing(false))} className="ml-auto text-[13px] text-ink-3 hover:text-accent">
+          <button type="button" disabled={pending} onClick={() => go(() => clearListGoalAction(listId), () => setEditing(false))} className="ml-auto text-sm text-ink-2 hover:text-pin-text">
             Remove goal
           </button>
         )}
@@ -297,11 +297,11 @@ function AddToThisList({ listId, existing }: { listId: string; existing: string[
             const on = existing.includes(b.workId);
             return (
               <li key={b.workId}>
-                <button disabled={on || pending} onClick={() => start(async () => { const r = await addToListAction(listId, b.workId); if (!r.ok) setError(r.error); })} className="flex w-full items-center gap-3 rounded-[3px] border border-rule p-2 text-left hover:border-ink disabled:opacity-50">
+                <button disabled={on || pending} onClick={() => start(async () => { const r = await addToListAction(listId, b.workId); if (!r.ok) setError(r.error); })} className="flex w-full items-center gap-3 border border-sunk p-2 text-left hover:border-ink disabled:opacity-50">
                   <Cover seed={b.workId} title={b.title} authors={b.authors} url={b.coverUrl} size="sm" className="w-9" />
                   <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-serif">{b.title}</span>
-                    <span className="truncate text-xs text-ink-3">{on ? "On this list" : b.authors[0]}</span>
+                    <span className="truncate font-semibold">{b.title}</span>
+                    <span className="truncate text-sm text-ink-2">{on ? "On this list" : b.authors[0]}</span>
                   </span>
                 </button>
               </li>
@@ -326,10 +326,10 @@ function FriendShares({ listId, shares, friends }: { listId: string; shares: Sha
     );
   }
   return (
-    <div className="flex basis-full flex-col gap-3 rounded-[3px] border border-rule bg-paper-raised p-4 text-sm">
+    <div className="flex basis-full flex-col gap-3 bg-lining p-4 text-sm">
       <div className="flex items-baseline justify-between gap-3">
         <span className="label">Share with a friend</span>
-        <button className="text-[13px] text-ink-3 hover:text-ink" onClick={() => setOpen(false)}>
+        <button className="text-sm text-ink-2 hover:text-ink" onClick={() => setOpen(false)}>
           Close
         </button>
       </div>
@@ -343,9 +343,9 @@ function FriendShares({ listId, shares, friends }: { listId: string; shares: Sha
                 type="button"
                 disabled={pending}
                 onClick={() => go(() => shareWithFriendByIdAction(listId, f.id))}
-                className="flex items-center gap-1.5 rounded-full border border-rule-strong py-0.5 pr-3 pl-0.5 text-[13px] text-ink-2 hover:border-ink hover:text-ink disabled:opacity-60"
+                className="choice gap-1.5 disabled:opacity-60"
               >
-                <ReaderPlate plate={f.plate} size={20} />
+                <ReaderMoth moth={f.moth} size={20} />
                 {f.name}
               </button>
             ))}
@@ -358,21 +358,21 @@ function FriendShares({ listId, shares, friends }: { listId: string; shares: Sha
           go(() => shareWithFriendAction(listId, email), () => setEmail(""));
         }}
       >
-        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={friends.length ? "Or anyone else's email address" : "Their email address"} aria-label="Email address to share with" className="h-9 text-sm" autoComplete="off" />
+        <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder={friends.length ? "Or anyone else's email address" : "Their email address"} aria-label="Email address to share with"  autoComplete="off" />
         <Button size="sm" variant="line" disabled={pending || !email.trim()} className="h-9">
           Share
         </Button>
       </form>
-      <p className="text-xs text-ink-3">
+      <p className="text-sm text-ink-2">
         It shows under Lists for whoever signs in to Readmoth with that address, now or once they join. They see which books they&apos;ve read and can copy it. Nothing is emailed.
       </p>
       {shares.length > 0 && (
-        <ul className="flex flex-col border-t border-rule">
+        <ul className="flex flex-col border-t border-sunk">
           {shares.map((s) => (
-            <li key={s.friend?.id ?? s.email} className="flex items-center justify-between gap-3 border-b border-rule py-2">
+            <li key={s.friend?.id ?? s.email} className="flex items-center justify-between gap-3 py-2">
               {s.friend ? (
                 <span className="flex min-w-0 items-center gap-2 text-ink-2">
-                  <ReaderPlate plate={s.friend.plate} size={20} />
+                  <ReaderMoth moth={s.friend.moth} size={20} />
                   <span className="truncate">{s.friend.name}</span>
                 </span>
               ) : (
@@ -381,7 +381,7 @@ function FriendShares({ listId, shares, friends }: { listId: string; shares: Sha
               <button
                 disabled={pending}
                 onClick={() => go(() => (s.friend ? unshareFriendAction(listId, s.friend.id) : unshareWithFriendAction(listId, s.email!)))}
-                className="shrink-0 text-[13px] text-ink-3 hover:text-accent"
+                className="shrink-0 text-sm text-ink-2 hover:text-pin-text"
               >
                 Stop sharing
               </button>
@@ -395,15 +395,15 @@ function FriendShares({ listId, shares, friends }: { listId: string; shares: Sha
 }
 
 /** A list a friend shared: their books, the reader's own progress, and copy or remove. */
-export function FriendView({ list, items, progress, from, fromHandle, fromPlate }: { list: { id: string; name: string; description: string | null }; items: Item[]; progress: ListProgress; from: string; fromHandle: string | null; fromPlate: Plate | null }) {
+export function FriendView({ list, items, progress, from, fromHandle, fromMoth }: { list: { id: string; name: string; description: string | null }; items: Item[]; progress: ListProgress; from: string; fromHandle: string | null; fromMoth: MothSpec | null }) {
   const { pending, error, go } = useAction();
   const [confirm, setConfirm] = useState(false);
   return (
     <div className="flex flex-col gap-10">
-      <header className="flex flex-col gap-5 border-b border-rule pb-6">
+      <header className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <span className="label flex items-center gap-2">
-            {fromPlate && <ReaderPlate plate={fromPlate} size={22} />}
+            {fromMoth && <ReaderMoth moth={fromMoth} size={22} />}
             <span>
               From{" "}
               {fromHandle ? (
@@ -416,26 +416,26 @@ export function FriendView({ list, items, progress, from, fromHandle, fromPlate 
               · {plural(items.length, "book")}
             </span>
           </span>
-          <h1 className="font-serif text-[2.4rem] leading-tight">{list.name}</h1>
+          <h1 className="display text-[2.4rem]">{list.name}</h1>
           {list.description && <p className="max-w-xl text-[15px] whitespace-pre-line text-ink-2">{list.description}</p>}
         </div>
         {progress.total > 0 && <ProgressLine progress={progress} goal={null} />}
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <Button size="sm" variant="line" disabled={pending} onClick={() => go(() => copySharedListAction(list.id))}>
             Copy to my lists
           </Button>
           {confirm ? (
             <span className="flex gap-3">
               <span className="text-ink-2">Remove it from your Lists? {from}&apos;s list stays as it is.</span>
-              <button className="font-medium text-accent" disabled={pending} onClick={() => go(() => leaveSharedListAction(list.id))}>
+              <button className="font-medium text-pin-text" disabled={pending} onClick={() => go(() => leaveSharedListAction(list.id))}>
                 Remove
               </button>
-              <button className="text-ink-3" onClick={() => setConfirm(false)}>
+              <button className="text-ink-2" onClick={() => setConfirm(false)}>
                 Keep
               </button>
             </span>
           ) : (
-            <button className="text-ink-3 hover:text-accent" onClick={() => setConfirm(true)}>
+            <button className="text-ink-2 hover:text-pin-text" onClick={() => setConfirm(true)}>
               Remove from my lists
             </button>
           )}
@@ -443,30 +443,30 @@ export function FriendView({ list, items, progress, from, fromHandle, fromPlate 
         <ErrorText>{error}</ErrorText>
       </header>
       {items.length > 0 && (
-        <ol className="flex flex-col border-t border-rule">
+        <ol className="flex flex-col border-t border-sunk">
           {items.map((it, i) => (
-            <li key={it.workId} className="flex items-center gap-4 border-b border-rule py-3">
-              <span className="num w-6 text-right font-mono text-xs text-ink-3">{i + 1}</span>
+            <li key={it.workId} className="flex items-center gap-4 py-3">
+              <span className="num w-6 text-right data text-ink-2">{i + 1}</span>
               <Link href={`/book/${it.workId}`} className="relative w-10 shrink-0">
                 <Cover seed={it.workId} title={it.title} authors={it.authors} url={it.coverUrl} size="sm" />
                 {it.read && (
-                  <span className="absolute -right-2 -bottom-1.5 -rotate-12 rounded-[2px] border border-moss bg-paper px-1 text-[9px] font-bold tracking-[0.1em] text-moss" aria-hidden>
+                  <span className="absolute -right-2 -bottom-1.5 -rotate-12 border border-ink bg-paper px-1 text-[9px] font-bold text-ink" aria-hidden>
                     READ
                   </span>
                 )}
               </Link>
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <Link href={`/book/${it.workId}`} className="flex min-w-0 flex-col">
-                  <span className={`truncate font-serif text-[17px] hover:underline ${it.read ? "text-ink-2" : ""}`}>{it.title}</span>
-                  <span className="truncate text-sm text-ink-3">
+                  <span className={`truncate text-[17px] hover:underline font-semibold ${it.read ? "text-ink-2" : ""}`}>{it.title}</span>
+                  <span className="truncate text-sm text-ink-2">
                     {it.authors[0]}
                     {it.year ? ` · ${it.year}` : ""}
                   </span>
                 </Link>
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusMenu key={it.status} workId={it.workId} status={it.status} />
-                  {progress.next === it.workId && <span className="text-[11px] font-semibold tracking-[0.08em] text-accent uppercase">Up next</span>}
-                  {!it.owned && !it.read && <span className="text-[11px] text-ink-3">Not on your shelves</span>}
+                  {progress.next === it.workId && <span className="text-sm font-semibold text-pin-text">Up next</span>}
+                  {!it.owned && !it.read && <span className="text-sm text-ink-2">Not on your shelves</span>}
                 </div>
               </div>
             </li>

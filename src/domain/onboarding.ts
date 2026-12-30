@@ -7,7 +7,7 @@ import { featuredFor } from "./challenges";
  * The getting-started guide: five small steps that make the app useful straight away. Each one
  * ticks itself off from what the reader has actually done, so there's nothing to keep in sync.
  */
-export type GuideStepId = "plate" | "books" | "shelf" | "reading" | "goal";
+export type GuideStepId = "profile" | "books" | "shelf" | "reading" | "goal";
 export type GuideStep = { id: GuideStepId; done: boolean };
 
 export type Guide = {
@@ -36,7 +36,7 @@ export async function guideFor(db: DbLike, userId: string, today: string): Promi
   ]);
   const started = new Set(statuses.filter((s) => s.status !== "want_to_read").map((s) => s.workId));
   const steps: GuideStep[] = [
-    { id: "plate", done: Boolean(me?.handle) },
+    { id: "profile", done: Boolean(me?.handle) },
     { id: "books", done: owned.length > 0 || statuses.length > 0 },
     { id: "shelf", done: places > 0 },
     // Reading something now, or a book already finished: either way the reading side has started.

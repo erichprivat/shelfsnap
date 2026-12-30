@@ -48,7 +48,7 @@ describe("friends", () => {
   });
 
   it("finds a reader by handle", async () => {
-    await updateProfile(db, bo, { name: "Bo Ferren", handle: "bo_f", emblem: "key", colour: "navy" });
+    await updateProfile(db, bo, { name: "Bo Ferren", handle: "bo_f" });
     expect(await sendFriendRequestByHandle(db, ada, "@BO_F")).toEqual({ id: bo, relation: "sent" });
     await expect(sendFriendRequestByHandle(db, ada, "@nobody")).rejects.toThrow(/not found/i);
   });

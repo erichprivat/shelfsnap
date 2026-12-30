@@ -12,7 +12,7 @@ export default async function PlacesPage() {
   const tree = await locationTree(db, user.id);
   return (
     <div className="flex flex-col gap-10">
-      <PageHead eyebrow="Library" title="Rooms & shelves">
+      <PageHead title="Rooms & shelves">
         Mirror your home: rooms, bookcases, shelves — up to four levels. Removing a place never removes books; they move up a level.
       </PageHead>
       <PlacesEditor tree={tree} />

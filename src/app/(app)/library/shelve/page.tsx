@@ -42,7 +42,7 @@ export default async function ShelvePage({ searchParams }: PageProps<"/library/s
 
   return (
     <div className="flex flex-col gap-8 pb-40 lg:pb-28">
-      <PageHead eyebrow="Library" title="Shelve books">
+      <PageHead title="Shelve books">
         Pick the books that stand together, then choose their shelf. They line up in the order you pick them.
       </PageHead>
 
@@ -53,10 +53,10 @@ export default async function ShelvePage({ searchParams }: PageProps<"/library/s
               key={s.id ?? "unplaced"}
               href={s.id ? `/library/shelve?from=${s.id}` : "/library/shelve"}
               aria-current={s.id === from ? "true" : undefined}
-              className="flex shrink-0 items-baseline gap-1.5 rounded-full border border-transparent px-3 py-1 text-[13px] text-ink-2 hover:text-ink aria-[current=true]:border-ink aria-[current=true]:text-ink"
+              className="choice shrink-0 gap-1.5"
             >
-              <span className={s.id ? "" : "text-ochre"}>{s.label}</span>
-              <span className="num text-ink-3">{s.count}</span>
+              <span className={s.id ? "" : "text-pin-text"}>{s.label}</span>
+              <span className="num text-ink-2">{s.count}</span>
             </Link>
           ))}
         </nav>
@@ -64,7 +64,7 @@ export default async function ShelvePage({ searchParams }: PageProps<"/library/s
 
       {books.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <p className="font-serif text-2xl">{from ? "This shelf is empty." : "Every book has a place."}</p>
+          <p className="display text-2xl">{from ? "This shelf is empty." : "Every book has a place."}</p>
           <p className="text-ink-2">
             {places.length === 0 ? (
               <>
@@ -83,7 +83,7 @@ export default async function ShelvePage({ searchParams }: PageProps<"/library/s
         </div>
       ) : (
         <>
-          <p className="-mt-4 text-sm text-ink-3">{plural(books.length, "book")} {from ? "on this shelf" : "without a shelf"}</p>
+          <p className="-mt-4 text-sm text-ink-2">{plural(books.length, "book")} {from ? "on this shelf" : "without a shelf"}</p>
           <ShelveForm from={from} books={books.map((b) => ({ copyId: b.copyId, workId: b.workId, title: b.title, author: b.author, coverUrl: b.coverUrl, lentTo: b.lentTo }))} places={ordered.map((p) => ({ id: p.id, parentId: p.parentId, label: paths.get(p.id)!.join(" / ") }))} />
         </>
       )}

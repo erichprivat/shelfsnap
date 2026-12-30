@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { editDistance, normalizeText, stripSeries, tokenCoverage, workMatchKey } from "./text";
+import { editDistance, normalizeText, stripSeries, tokenCoverage, workMatchKey, matchesSearch } from "./text";
 
 describe("normalizeText", () => {
   it("folds case, diacritics and punctuation", () => {
@@ -57,4 +57,14 @@ describe("tokenCoverage", () => {
 it("editDistance", () => {
   expect(editDistance("kitten", "sitting")).toBe(3);
   expect(editDistance("eliot", "elliot")).toBe(1);
+});
+
+describe("matchesSearch", () => {
+  it("finds a title however its letters are typed", () => {
+    for (const q of ["Unendlicher Spass", "unendlicher spaß"]) expect(matchesSearch("Unendlicher Spaß", q)).toBe(true);
+    for (const q of ["Bücher", "Buecher", "bucher"]) expect(matchesSearch("Alte Bücher", q)).toBe(true);
+    for (const q of ["finnegans", "Finnegan's", "finnegan’s"]) expect(matchesSearch("Finnegan’s Wake", q)).toBe(true);
+    expect(matchesSearch("Sult Knut Hamsun", "knut su")).toBe(true);
+    expect(matchesSearch("Unread", "read")).toBe(false);
+  });
 });

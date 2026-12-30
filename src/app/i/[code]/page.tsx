@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Bookplate } from "@/components/bookplate";
-import { ReaderPlate } from "@/components/reader-plate";
+import { Card } from "@/components/card";
+import { ReaderMoth } from "@/components/reader-moth";
 import { LinkButton } from "@/components/ui";
 import { db } from "@/db";
 import { acceptInvite, invitesLeft, personalInvite } from "@/domain/personal-invites";
@@ -28,27 +28,27 @@ export default async function PersonalInvitePage({ params }: PageProps<"/i/[code
 
   if (!invite) {
     return (
-      <Bookplate>
-        <p className="text-center font-serif text-sm italic text-ink-3">Ex libris</p>
-        <h1 className="mt-2 text-center font-serif text-3xl leading-tight">This invite link doesn&apos;t work</h1>
+      <Card>
+        <p className="text-center text-sm text-ink-2">Ex libris</p>
+        <h1 className="display mt-2 text-center text-3xl">This invite link doesn&apos;t work</h1>
         <p className="mt-3 text-center text-sm text-ink-2">Check the link with whoever sent it. Already on Readmoth? Sign in as usual.</p>
         <div className="mt-8 flex justify-center">
           <LinkButton href="/sign-in" variant="line">
             Sign in
           </LinkButton>
         </div>
-      </Bookplate>
+      </Card>
     );
   }
 
   const full = signupsAreInviteOnly() && invitesLeft(invite, isAdmin(invite.inviterEmail)) === 0;
   const path = `/i/${code.toLowerCase()}`;
   return (
-    <Bookplate>
+    <Card>
       <div className="flex flex-col items-center gap-4 text-center">
-        <ReaderPlate plate={invite.plate} size={72} />
-        <p className="font-serif text-sm text-ink-3 italic">{invite.name} invited you</p>
-        <h1 className="font-serif text-3xl leading-tight text-balance">Your library, catalogued in a snap</h1>
+        <ReaderMoth moth={invite.moth} size={72} />
+        <p className="text-sm text-ink-2">{invite.name} invited you</p>
+        <h1 className="display text-3xl">Your library, catalogued in a snap</h1>
         <p className="text-sm text-ink-2">
           {session
             ? `You're already on Readmoth, so there's nothing to accept.${invite.handle ? ` Say hello on ${invite.name}'s profile.` : ""}`
@@ -59,18 +59,18 @@ export default async function PersonalInvitePage({ params }: PageProps<"/i/[code
       </div>
       <div className="mt-8 flex flex-col items-stretch gap-3">
         {session ? (
-          <LinkButton href={invite.handle ? `/u/${invite.handle}` : "/home"} variant="accent" size="lg">
+          <LinkButton href={invite.handle ? `/u/${invite.handle}` : "/home"} size="lg">
             {invite.handle ? `See ${invite.name}'s profile` : "Go to Readmoth"}
           </LinkButton>
         ) : (
-          <LinkButton href={`/sign-in?next=${encodeURIComponent(path)}`} variant="accent" size="lg">
+          <LinkButton href={`/sign-in?next=${encodeURIComponent(path)}`} size="lg">
             {full ? "Sign in" : "Accept the invitation"}
           </LinkButton>
         )}
-        <Link href="/" className="text-center text-sm text-ink-3 hover:text-ink">
+        <Link href="/" className="text-center text-sm text-ink-2 hover:text-ink">
           What is Readmoth?
         </Link>
       </div>
-    </Bookplate>
+    </Card>
   );
 }

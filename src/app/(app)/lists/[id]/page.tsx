@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "List" };
 export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   const user = await requireUser();
   const { id } = await params;
-  const { list, from, fromHandle, fromPlate } = await visibleList(db, user.id, id).catch((e) => {
+  const { list, from, fromHandle, fromMoth } = await visibleList(db, user.id, id).catch((e) => {
     if (e instanceof DomainError) notFound();
     throw e;
   });
@@ -36,11 +36,11 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
   const today = todayUtc();
   return (
     <div className="flex flex-col gap-8">
-      <Link href="/lists" className="text-sm text-ink-3 hover:text-ink">
+      <Link href="/lists" className="text-sm text-ink-2 hover:text-ink">
         ← Lists
       </Link>
       {from ? (
-        <FriendView list={{ id: list.id, name: list.name, description: list.description }} items={items} progress={progress} from={from} fromHandle={fromHandle} fromPlate={fromPlate} />
+        <FriendView list={{ id: list.id, name: list.name, description: list.description }} items={items} progress={progress} from={from} fromHandle={fromHandle} fromMoth={fromMoth} />
       ) : (
         <ListEditor
           list={{ id: list.id, name: list.name, description: list.description, shareSlug: list.shareSlug }}

@@ -21,13 +21,13 @@ export function ShareInvite({ url, disabled }: { url: string; disabled: boolean 
   };
   return (
     <div className="flex flex-col gap-3">
-      <div className={`flex items-center gap-2 rounded-[3px] border border-rule-strong bg-paper-raised px-3 py-2.5 ${disabled ? "opacity-50" : ""}`}>
-        <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink" aria-label="Your invite link">
+      <div className={`flex items-center gap-2 bg-lining px-3 py-2.5 ${disabled ? "opacity-50" : ""}`}>
+        <span className="min-w-0 flex-1 truncate data text-ink" aria-label="Your invite link">
           {url}
         </span>
       </div>
       <div className="flex gap-2">
-        <Button variant="accent" size="sm" disabled={disabled} onClick={share}>
+        <Button size="sm" disabled={disabled} onClick={share}>
           Share link
         </Button>
         <Button variant="line" size="sm" disabled={disabled} onClick={copy}>

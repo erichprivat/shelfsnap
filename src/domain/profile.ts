@@ -4,13 +4,8 @@ import { user } from "@/db/schema";
 import { BADGE_BY_ID, badgesFor, TIERS } from "./badges";
 import { conflict, invalid, notFound } from "./errors";
 
-/**
- * A reader's profile is a bookplate: the ex-libris stamp pasted inside a book's cover. It carries an
- * emblem, a colour and their initials, so friends recognise each other without photos.
- */
-import { EMBLEMS, PLATE_COLOURS, type Emblem, type PlateColour } from "@/lib/plates";
-
-export { EMBLEMS, PLATE_COLOURS, type Emblem, type PlateColour };
+import { mothOf } from "./moths";
+import type { MothSpec } from "@/lib/moth";
 
 export const MAX_NAME = 40;
 export const MAX_BIO = 160;
@@ -19,9 +14,7 @@ const HANDLE = /^[a-z0-9_]{3,20}$/;
 // Paths and words that would read as Readmoth speaking.
 const RESERVED = new Set(["admin", "readmoth", "support", "help", "me", "you", "settings", "account", "profile", "official", "moderator", "staff", "null", "undefined"]);
 
-export type { Plate } from "@/lib/plates";
-import type { Plate } from "@/lib/plates";
-export type ProfileInput = { name: string; handle: string; emblem: string; colour: string; bio?: string | null; genres?: string[] };
+export type ProfileInput = { name: string; handle: string; bio?: string | null; genres?: string[] };
 
 type UserRow = typeof user.$inferSelect;
 
@@ -36,24 +29,6 @@ export function readerName(u: Pick<UserRow, "name" | "handle">) {
 export function shortName(u: Pick<UserRow, "name" | "handle">) {
   const full = readerName(u);
   return full.startsWith("@") || full === "A reader" ? full : full.split(/\s+/)[0]!;
-}
-
-export function initialsOf(name: string) {
-  const words = name.replace(/^@/, "").split(/[\s_.-]+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0]![0]! + words.at(-1)![0]! : (words[0] ?? "?").slice(0, 2);
-  return letters.toUpperCase();
-}
-
-/** Every reader has a plate, even before they choose one: picked from their id, so it never changes on its own. */
-export function plateOf(u: Pick<UserRow, "id" | "name" | "handle" | "plateEmblem" | "plateColour">): Plate {
-  let h = 0;
-  for (const ch of u.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const colours = Object.keys(PLATE_COLOURS) as PlateColour[];
-  const emblem = (EMBLEMS as readonly string[]).includes(u.plateEmblem ?? "") ? (u.plateEmblem as Emblem) : EMBLEMS[h % EMBLEMS.length]!;
-  const colour = u.plateColour && u.plateColour in PLATE_COLOURS ? (u.plateColour as PlateColour) : colours[(h >>> 3) % colours.length]!;
-  const name = readerName(u);
-  // No name or handle yet: the emblem alone.
-  return { initials: name === "A reader" ? "" : initialsOf(name), emblem, colour };
 }
 
 export const profileIsSet = (u: Pick<UserRow, "handle">) => Boolean(u.handle);
@@ -104,14 +79,12 @@ export async function updateProfile(db: DbLike, userId: string, input: ProfileIn
   if (name.includes("@")) throw invalid("Use a name rather than an email address");
   const handle = validHandle(input.handle);
   if (!(await handleIsFree(db, handle, userId))) throw conflict(`@${handle} is taken. Try another`);
-  if (!(EMBLEMS as readonly string[]).includes(input.emblem)) throw invalid("Pick an emblem");
-  if (!(input.colour in PLATE_COLOURS)) throw invalid("Pick a colour");
   const bio = input.bio?.replace(/\s+/g, " ").trim() || null;
   if (bio && bio.length > MAX_BIO) throw invalid(`Keep the line under ${MAX_BIO} characters`);
   const genres = [...new Set((input.genres ?? []).filter((g) => BADGE_BY_ID.has(g)))].slice(0, MAX_GENRES);
   const [row] = await db
     .update(user)
-    .set({ name, handle, plateEmblem: input.emblem, plateColour: input.colour, bio, favoriteGenres: genres })
+    .set({ name, handle, bio, favoriteGenres: genres })
     .where(eq(user.id, userId))
     .returning();
   if (!row) throw notFound("Account");
@@ -122,7 +95,7 @@ export type PublicProfile = {
   userId: string;
   name: string;
   handle: string;
-  plate: Plate;
+  moth: MothSpec;
   bio: string | null;
   genres: { id: string; genre: string }[];
   badges: { id: string; tier: number; tierName: string; art: string; genre: string }[];
@@ -130,8 +103,8 @@ export type PublicProfile = {
 };
 
 /**
- * What any signed-in reader may see of someone: what they chose to put on their bookplate and the
- * badges they've earned. Their library, reading and lists stay private.
+ * What any signed-in reader may see of someone: what they wrote about themselves, their moth
+ * (drawn from how many books of each genre they've read) and the badges they've earned. Their library, reading and lists stay private.
  */
 export async function profileByHandle(db: DbLike, raw: string): Promise<PublicProfile> {
   const u = await db.query.user.findFirst({ where: eq(user.handle, normaliseHandle(raw)) });
@@ -147,7 +120,7 @@ export async function profileByHandle(db: DbLike, raw: string): Promise<PublicPr
     userId: u.id,
     name: readerName(u),
     handle: u.handle,
-    plate: plateOf(u),
+    moth: await mothOf(db, u.id),
     bio: u.bio,
     genres: u.favoriteGenres.filter((g) => BADGE_BY_ID.has(g)).map((g) => ({ id: g, genre: BADGE_BY_ID.get(g)!.genre })),
     badges,

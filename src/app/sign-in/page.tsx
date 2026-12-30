@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Bookplate } from "@/components/bookplate";
+import { Card } from "@/components/card";
 import { db } from "@/db";
 import { inviteFor } from "@/domain/challenges";
 import { inviteCodeFromPath, personalInviteFromPath, safeNext } from "@/lib/next-path";
 import { invitesLeft, personalInvite } from "@/domain/personal-invites";
-import { ReaderPlate } from "@/components/reader-plate";
+import { ReaderMoth } from "@/components/reader-moth";
 import { isAdmin } from "@/server/access";
 import { KIND_LABEL } from "@/app/(app)/challenges/parts";
 import { signupsAreInviteOnly } from "@/server/access";
@@ -29,12 +29,12 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
   const personal = invite ? null : await personalInvite(db, personalInviteFromPath(next));
   const personalOpen = personal && (!signupsAreInviteOnly() || invitesLeft(personal, isAdmin(personal.inviterEmail)) > 0);
   return (
-    <Bookplate>
+    <Card>
       {personal ? (
         <div className="flex flex-col items-center gap-3 text-center">
-          <ReaderPlate plate={personal.plate} size={56} />
-          <p className="font-serif text-sm text-ink-3 italic">{personal.name} invited you</p>
-          <h1 className="font-serif text-3xl leading-tight">Join Readmoth</h1>
+          <ReaderMoth moth={personal.moth} size={56} />
+          <p className="text-sm text-ink-2">{personal.name} invited you</p>
+          <h1 className="display text-3xl">Join Readmoth</h1>
           <p className="text-sm text-ink-2">
             {personalOpen
               ? "Enter your email and we'll send a link. It makes your account, and you'll start with a short guide."
@@ -43,9 +43,9 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
         </div>
       ) : invite ? (
         <>
-          <p className="text-center font-serif text-sm italic text-ink-3">{invite.inviter ? `${invite.inviter} invited you` : "You're invited"}</p>
+          <p className="text-center text-sm text-ink-2">{invite.inviter ? `${invite.inviter} invited you` : "You're invited"}</p>
           <p className="label mt-4 text-center">{KIND_LABEL[invite.kind]}</p>
-          <h1 className="mt-1 text-center font-serif text-3xl leading-tight text-balance">{invite.title}</h1>
+          <h1 className="display mt-1 text-center text-3xl">{invite.title}</h1>
           <p className="mt-3 text-center text-sm text-ink-2">
             {welcomesNewcomers
               ? "Enter your email and we'll send a link. New to Readmoth? The same link makes your account, and you'll land right in the challenge."
@@ -54,15 +54,15 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
         </>
       ) : (
         <>
-          <p className="text-center font-serif text-sm italic text-ink-3">Ex libris</p>
-          <h1 className="mt-2 text-center font-serif text-3xl leading-tight">Sign in to your library</h1>
+          <p className="text-center text-sm text-ink-2">Ex libris</p>
+          <h1 className="display mt-2 text-center text-3xl">Sign in to your library</h1>
           <p className="mt-3 text-center text-sm text-ink-2">
             {signupsAreInviteOnly() ? "Readmoth is invite-only during the beta. Invited? The same link creates your account." : "New here? The same link creates your account."}
           </p>
         </>
       )}
       {failed && (
-        <p className="mt-6 border-l-2 border-accent pl-3 text-sm text-accent">
+        <p className="mt-6 border-l-2 border-pin pl-3 text-sm text-pin-text">
           {notConnected
             ? "That Google account isn't connected to a Readmoth account yet. Sign in with the email link, then connect Google on your account page. New to Readmoth? It's invite-only during the beta."
             : "That sign-in didn't work. Try again, or use the email link."}
@@ -72,15 +72,15 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
         <MagicLinkForm next={next} />
         {enabledSocialProviders.length > 0 && (
           <>
-            <div className="flex items-center gap-3 text-xs text-ink-3">
-              <span className="h-px flex-1 bg-rule" />
+            <div className="flex items-center gap-3 text-sm text-ink-2">
+              <span className="h-px flex-1 bg-sunk" />
               or
-              <span className="h-px flex-1 bg-rule" />
+              <span className="h-px flex-1 bg-sunk" />
             </div>
             <SocialButtons providers={enabledSocialProviders} next={next} />
           </>
         )}
       </div>
-    </Bookplate>
+    </Card>
   );
 }

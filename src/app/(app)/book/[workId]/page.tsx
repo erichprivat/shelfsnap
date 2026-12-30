@@ -1,36 +1,79 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
-import { cache } from "react";
+import { cache, type ReactNode } from "react";
 import { db } from "@/db";
-import { copies, editions, listItems, lists, user as userTable, works } from "@/db/schema";
+import { copies, editions, listItems, lists, readingStatus, user as userTable, works } from "@/db/schema";
+import { Cover } from "@/components/cover";
+import { ReaderMoth } from "@/components/reader-moth";
+import { Spine } from "@/components/spine";
+import { genresOfBook, genreTagsOf } from "@/domain/badges";
 import { bookInChallenges } from "@/domain/challenges";
 import { isOverdue } from "@/domain/copies";
 import { todayUtc } from "@/domain/dates";
-import { shelvesFor } from "@/domain/library";
-import { notesFor } from "@/domain/notes";
-import { genresOfBook } from "@/domain/badges";
-import { BookGenres } from "./genres";
 import { friendsOverview } from "@/domain/friends";
+import { shelvesFor } from "@/domain/library";
+import { mothOf } from "@/domain/moths";
+import { notesFor } from "@/domain/notes";
 import { getStatus, readThroughsFor } from "@/domain/reading";
-import { Cover } from "@/components/cover";
-import { formatDate, FORMAT_LABEL } from "@/lib/labels";
-import { placeOrder, placePaths } from "@/lib/places";
 import { normalizeText } from "@/domain/text";
+import { fillOf, GENRES, genreOf } from "@/lib/genre";
+import { formatDate, FORMAT_LABEL, plural } from "@/lib/labels";
+import { placeOrder, placePaths } from "@/lib/places";
 import { requireUser } from "@/server/auth";
 import { enrichBook } from "@/server/services";
-import { AddCopy, CopyCard, ListPicker, ReadHistory, StatusControl, TopRating } from "./controls";
-import { BookNotes } from "./notes";
 import { ChallengeNotes } from "./challenge-notes";
+import { AddCopy, CopyCard, ListPicker, ReadHistory, StatusControl, TopRating } from "./controls";
 import { Description } from "./description";
+import { BookGenres } from "./genres";
+import { BookNotes } from "./notes";
 
 const getWork = cache(async (id: string) => db.query.works.findFirst({ where: eq(works.id, id), with: { editions: true } }));
 
 export async function generateMetadata({ params }: PageProps<"/book/[workId]">): Promise<Metadata> {
   const work = await getWork((await params).workId);
   return { title: work?.editions[0]?.title || work?.title || "Book" };
+}
+
+const LANGUAGE = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+const languageName = (code: string | null | undefined) => {
+  if (!code) return null;
+  try {
+    return LANGUAGE.of(code) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+function Panel({ title, id, aside, children }: { title: string; id?: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} className="drawer flex scroll-mt-24 flex-col gap-3 sm:p-5">
+      <h2 className="flex items-baseline justify-between gap-3">
+        <span className="display text-[1.4rem]">{title}</span>
+        {aside && <span className="data shrink-0">{aside}</span>}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/** The books either side of a copy where it stands, with its number on the shelf. */
+async function neighbours(userId: string, copyId: string, locationId: string) {
+  const shelf = await db
+    .select({ copyId: copies.id, workId: works.id, title: works.title, editionTitle: editions.title, authors: works.authors, year: works.firstPublishYear, subjects: works.subjects, pages: editions.pageCount, status: readingStatus.status })
+    .from(copies)
+    .innerJoin(editions, eq(copies.editionId, editions.id))
+    .innerJoin(works, eq(editions.workId, works.id))
+    .leftJoin(readingStatus, and(eq(readingStatus.workId, works.id), eq(readingStatus.userId, userId)))
+    .where(and(eq(copies.userId, userId), locationId ? eq(copies.locationId, locationId) : isNull(copies.locationId)))
+    .orderBy(asc(copies.position));
+  const at = shelf.findIndex((s) => s.copyId === copyId);
+  const from = Math.max(0, at - 2);
+  const near = shelf.slice(from, at + 3);
+  const tags = await genreTagsOf(db, userId, near.map((n) => n.workId));
+  return { no: at + 1, of: shelf.length, near: near.map((n, i) => ({ ...n, title: n.editionTitle || n.title, no: from + i + 1, genre: genreOf(n, tags.get(n.workId)), here: n.copyId === copyId })) };
 }
 
 export default async function BookPage({ params }: PageProps<"/book/[workId]">) {
@@ -41,7 +84,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
   // Never looked up (a snap candidate, or added while the catalogues were down): fetch details for next time.
   if (!work.enrichedAt) after(() => enrichBook(work.id));
 
-  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes, overview] = await Promise.all([
+  const [myCopies, status, reads, places, myLists, memberships, challengeNotes, notes, overview, genres, tags, moth] = await Promise.all([
     db
       .select({ copy: copies, edition: editions })
       .from(copies)
@@ -55,140 +98,193 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
     bookInChallenges(db, user.id, workId),
     notesFor(db, user.id, workId),
     friendsOverview(db, user.id),
+    genresOfBook(db, user.id, workId),
+    genreTagsOf(db, user.id, [workId]),
+    mothOf(db, user.id),
   ]);
-  const genres = await genresOfBook(db, user.id, workId);
   // Loans to friends link to their profile.
   const borrowerIds = myCopies.map(({ copy }) => copy.lentToUser).filter((id): id is string => Boolean(id));
   const borrowers = borrowerIds.length ? await db.query.user.findMany({ where: inArray(userTable.id, borrowerIds), columns: { id: true, handle: true } }) : [];
   const handleOf = new Map(borrowers.map((b) => [b.id, b.handle]));
-  const lastRead = reads.filter((r) => r.outcome === "finished").sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0];
+  const finished = reads.filter((r) => r.outcome === "finished");
+  const lastRead = [...finished].sort((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0];
 
   const paths = placePaths(places);
   const placeOptions = placeOrder(places).map((p) => ({ id: p.id, label: (paths.get(p.id) ?? []).join(" / ") }));
   const lead = myCopies[0]?.edition ?? work.editions.find((e) => e.coverUrl) ?? work.editions[0];
   const coverUrl = lead?.coverUrl ?? work.editions.find((e) => e.coverUrl)?.coverUrl ?? null;
+  const title = lead?.title || work.title;
+  const genre = genreOf({ title: work.title, year: work.firstPublishYear, subjects: work.subjects }, tags.get(workId));
+  const language = languageName(lead?.language);
+  const shelved = myCopies.find(({ copy }) => copy.locationId);
+  const shelf = shelved ? await neighbours(user.id, shelved.copy.id, shelved.copy.locationId!) : null;
   const meta = [
     lead?.title && normalizeText(lead.title) !== normalizeText(work.title) && ["Original title", work.title],
-    work.firstPublishYear && ["First published", String(work.firstPublishYear)],
     lead?.publisher && ["Publisher", lead.publisher],
-    lead?.pageCount && ["Pages", String(lead.pageCount)],
     lead?.isbn13 && ["ISBN", lead.isbn13],
   ].filter(Boolean) as [string, string][];
 
+  const inGenre = moth.genres[genre] ?? 0;
+  const counted = finished.length > 0;
+  const withIt = counted ? moth : { ...moth, genres: { ...moth.genres, [genre]: inGenre + 1 }, lead: moth.lead ?? genre, read: moth.read + 1 };
+
   return (
-    <article className="flex flex-col gap-12">
-      <Link href="/library" className="text-sm text-ink-3 hover:text-ink">
-        ← Library
-      </Link>
+    <article className="grid items-start gap-3 lg:grid-cols-[19rem_minmax(0,1.3fr)_minmax(0,1fr)]">
+      <div className="drawer flex items-end gap-4 sm:p-5 lg:sticky lg:top-20 lg:flex-col lg:items-start">
+        <Cover seed={work.id} title={title} authors={work.authors} url={coverUrl} size="lg" genre={genre} fill={fillOf(status)} className="w-36 shrink-0 sm:w-48 lg:w-full" />
+        <p className="tag">
+          {shelf && <b>No. {shelf.no}</b>}
+          {shelved ? (
+            (paths.get(shelved.copy.locationId!) ?? []).map((p, i) => (
+              <span key={i} className="block">
+                {p}
+              </span>
+            ))
+          ) : (
+            <b>{myCopies.length ? "Without a shelf" : status === "want_to_read" ? "To buy" : "Not owned"}</b>
+          )}
+          {[myCopies[0] && FORMAT_LABEL[myCopies[0].copy.format], language].filter(Boolean).join(", ")}
+          {lead?.pageCount && <span className="block">{lead.pageCount} pages</span>}
+        </p>
+      </div>
 
-      <header className="grid gap-8 sm:grid-cols-[12rem_1fr] sm:gap-10 lg:grid-cols-[15rem_1fr]">
-        <Cover seed={work.id} title={work.title} authors={work.authors} url={coverUrl} size="lg" className="w-40 sm:w-full" />
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-2">
-            <h1 className="font-serif text-[2.4rem] leading-[1.02] tracking-[-0.01em] text-balance sm:text-[3.2rem]">{lead?.title || work.title}</h1>
-            {work.subtitle && <p className="font-serif text-xl text-ink-2 italic">{work.subtitle}</p>}
-            <p className="text-lg text-ink-2">{work.authors.join(", ") || "Unknown author"}</p>
-          </div>
-          <StatusControl workId={work.id} status={status} hasReads={reads.length > 0} />
-          {myCopies
-            .filter(({ copy }) => copy.lentTo)
-            .map(({ copy }) => (
-              <a
-                key={copy.id}
-                href="#copies"
-                className={`-mt-2 self-start rounded-full border px-3 py-1 text-[13px] hover:border-ink ${isOverdue(copy) ? "border-accent text-accent" : "border-ochre/60 text-ochre"}`}
-              >
-                With {copy.lentTo}
-                {copy.dueBackAt && ` · ${isOverdue(copy) ? "was due" : "due"} ${formatDate(copy.dueBackAt, { year: false })}`} ↓
-              </a>
-            ))}
-          <TopRating workId={work.id} readId={lastRead?.id ?? null} rating={lastRead?.rating ?? null} notes={notes.length} />
-          {meta.length > 0 && (
-            <dl className="flex flex-wrap gap-x-10 gap-y-4 border-t border-rule pt-5">
-              {meta.map(([k, v]) => (
-                <div key={k} className="flex flex-col gap-0.5">
-                  <dt className="label whitespace-nowrap">{k}</dt>
-                  <dd className={k === "ISBN" ? "font-mono text-[13px]" : "text-[15px]"}>{v}</dd>
-                </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        <header className="flex flex-col gap-2 px-1 pb-3">
+          <h1 lang={lead?.language ?? undefined} className="display text-[2.6rem] hyphens-auto sm:text-[3.4rem] xl:text-[4rem]">
+            {title}
+          </h1>
+          {work.subtitle && <p className="text-[19px] leading-snug text-ink-2">{work.subtitle}</p>}
+          <p className="text-[19px]">{[work.authors.join(", ") || "Unknown author", work.firstPublishYear].filter(Boolean).join(", ")}</p>
+        </header>
+        <StatusControl workId={work.id} status={status} hasReads={reads.length > 0} />
+        <TopRating workId={work.id} readId={lastRead?.id ?? null} rating={lastRead?.rating ?? null} />
+        {reads.length > 0 && (
+          <Panel title="Your reads" id="history">
+            <ReadHistory workId={work.id} reads={reads.map((r) => ({ id: r.id, outcome: r.outcome, startedAt: r.startedAt, finishedAt: r.finishedAt, rating: r.rating, review: r.review }))} />
+          </Panel>
+        )}
+        <Panel title="Notes" id="notes" aside={notes.length > 0 && notes.length}>
+          <BookNotes
+            workId={work.id}
+            notes={notes.map((n) => ({
+              id: n.id,
+              body: n.body,
+              page: n.page,
+              createdAt: formatDate(n.createdAt.toISOString().slice(0, 10))!,
+              edited: n.updatedAt.getTime() - n.createdAt.getTime() > 60_000,
+            }))}
+          />
+        </Panel>
+        {work.description && (
+          <Panel title="About the book">
+            <Description text={work.description} source={work.descriptionSource} />
+          </Panel>
+        )}
+        {(meta.length > 0 || work.subjects.length > 0) && (
+          <Panel title="Details">
+            {meta.length > 0 && (
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1">
+                {meta.map(([k, v]) => (
+                  <div key={k} className="contents">
+                    <dt className="text-ink-2">{k}</dt>
+                    <dd className="break-words">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            {work.subjects.length > 0 && <p className="text-[15px] text-ink-2">{work.subjects.slice(0, 6).join(", ")}</p>}
+          </Panel>
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-3">
+        <Panel title={myCopies.length > 1 ? "Your copies" : "Your copy"} id="copies" aside={myCopies.length > 1 && myCopies.length}>
+          {myCopies.length === 0 && <p>{status === "want_to_read" ? "You don't own this one. It's on your To buy list." : "You don't own this one."}</p>}
+          {myCopies.length > 0 && (
+            <ul className="flex flex-col gap-3">
+              {myCopies.map(({ copy, edition }) => (
+                <CopyCard
+                  key={copy.id}
+                  workId={work.id}
+                  title={title}
+                  today={todayUtc()}
+                  copy={{
+                    id: copy.id,
+                    format: copy.format,
+                    formatLabel: FORMAT_LABEL[copy.format],
+                    locationId: copy.locationId,
+                    lentTo: copy.lentTo,
+                    lentToHandle: copy.lentToUser ? (handleOf.get(copy.lentToUser) ?? null) : null,
+                    lentAt: copy.lentAt,
+                    dueBackAt: copy.dueBackAt,
+                    overdue: isOverdue(copy),
+                    condition: copy.condition,
+                    acquiredAt: copy.acquiredAt,
+                    notes: copy.notes,
+                    edition: [edition.publisher, edition.publishYear, edition.binding !== "unknown" ? edition.binding : null].filter(Boolean).join(", "),
+                  }}
+                  places={placeOptions}
+                  friends={overview.friends}
+                />
               ))}
-            </dl>
+            </ul>
           )}
-          {work.subjects.length > 0 && (
-            <p className="text-sm text-ink-3">{work.subjects.slice(0, 6).join(" · ")}</p>
-          )}
-          <BookGenres workId={work.id} genres={genres} />
-          {work.description && <Description text={work.description} source={work.descriptionSource} />}
-        </div>
-      </header>
-
-      <section className="grid gap-12 lg:grid-cols-[1.2fr_1fr]">
-        <div className="flex flex-col gap-4">
-          <h2 id="copies" className="flex scroll-mt-8 items-baseline justify-between border-b border-rule pb-2">
-            <span className="font-serif text-2xl">Your copies</span>
-            <span className="label">{myCopies.length || "None"}</span>
-          </h2>
-          {myCopies.length === 0 && <p className="text-[15px] text-ink-2">You don&apos;t own this book yet.</p>}
-          <ul className="flex flex-col gap-3">
-            {myCopies.map(({ copy, edition }) => (
-              <CopyCard
-                key={copy.id}
-                workId={work.id}
-                title={lead?.title || work.title}
-                today={todayUtc()}
-                copy={{
-                  id: copy.id,
-                  format: copy.format,
-                  formatLabel: FORMAT_LABEL[copy.format],
-                  locationId: copy.locationId,
-                  place: copy.locationId ? (paths.get(copy.locationId) ?? []).join(" / ") : null,
-                  lentTo: copy.lentTo,
-                  lentToHandle: copy.lentToUser ? (handleOf.get(copy.lentToUser) ?? null) : null,
-                  lentAt: copy.lentAt,
-                  dueBackAt: copy.dueBackAt,
-                  overdue: isOverdue(copy),
-                  edition: [edition.publisher, edition.publishYear, edition.binding !== "unknown" ? edition.binding : null].filter(Boolean).join(" · "),
-                }}
-                places={placeOptions}
-                friends={overview.friends}
-              />
-            ))}
-          </ul>
           <AddCopy
             workId={work.id}
-            editions={work.editions.map((e) => ({ id: e.id, label: [e.publisher, e.publishYear, e.binding !== "unknown" ? e.binding : null, e.isbn13].filter(Boolean).join(" · ") || "Edition" }))}
+            editions={work.editions.map((e) => ({ id: e.id, label: [e.publisher, e.publishYear, e.binding !== "unknown" ? e.binding : null, languageName(e.language), e.isbn13].filter(Boolean).join(", ") || "Edition" }))}
             places={placeOptions}
             first={myCopies.length === 0}
           />
-        </div>
+        </Panel>
 
-        <div className="flex flex-col gap-10">
-          <div className="flex flex-col gap-4">
-            <h2 id="notes" className="flex scroll-mt-8 items-baseline justify-between border-b border-rule pb-2">
-              <span className="font-serif text-2xl">Notes</span>
-              {notes.length > 0 && <span className="label">{notes.length}</span>}
-            </h2>
-            <BookNotes
-              workId={work.id}
-              notes={notes.map((n) => ({
-                id: n.id,
-                body: n.body,
-                page: n.page,
-                createdAt: formatDate(n.createdAt.toISOString().slice(0, 10))!,
-                edited: n.updatedAt.getTime() - n.createdAt.getTime() > 60_000,
-              }))}
-            />
+        {shelf && shelf.of > 1 && (
+          <Panel title="On the shelf, between" aside={`${shelf.no} of ${shelf.of}`}>
+            <div className="flex items-end gap-1 overflow-x-auto pt-2 pb-1 [scrollbar-width:thin]">
+              {shelf.near.map((n) => (
+                <Spine key={n.copyId} seed={n.workId} title={n.title} authors={n.authors} pageCount={n.pages} genre={n.genre} status={n.status} no={n.no} href={n.here ? undefined : `/book/${n.workId}`} marked={n.here} />
+              ))}
+            </div>
+          </Panel>
+        )}
+
+        <Panel title={counted ? "In your moth" : "What it does to your moth"}>
+          <div className={counted ? "max-w-60" : "grid grid-cols-2 gap-3"}>
+            <div className="flex flex-col gap-1.5">
+              <ReaderMoth moth={moth} />
+              <p className="data">
+                {counted ? "" : "Now, "}
+                {inGenre} {GENRES[genre].name}
+              </p>
+            </div>
+            {!counted && (
+              <div className="flex flex-col gap-1.5">
+                <ReaderMoth moth={withIt} />
+                <p className="data">
+                  With it, {inGenre + 1} {GENRES[genre].name}
+                </p>
+              </div>
+            )}
           </div>
-          {challengeNotes.length > 0 && <ChallengeNotes workId={work.id} notes={challengeNotes} />}
-          <div className="flex flex-col gap-4">
-            <h2 id="history" className="scroll-mt-8 border-b border-rule pb-2 font-serif text-2xl">Reading history</h2>
-            <ReadHistory workId={work.id} reads={reads.map((r) => ({ id: r.id, outcome: r.outcome, startedAt: r.startedAt, finishedAt: r.finishedAt, rating: r.rating, review: r.review }))} />
-          </div>
-          <div className="flex flex-col gap-4">
-            <h2 className="border-b border-rule pb-2 font-serif text-2xl">Lists</h2>
-            <ListPicker workId={work.id} lists={myLists} member={memberships.map((m) => m.listId)} />
-          </div>
-        </div>
-      </section>
+          <p>
+            {counted
+              ? `One of ${plural(inGenre, "book")} that colour your ${GENRES[genre].name.toLowerCase()} bands.`
+              : inGenre === 0
+                ? `Finish it and your moth gets its first ${GENRES[genre].name.toLowerCase()} band.`
+                : `Finish it and your ${GENRES[genre].name.toLowerCase()} bands get wider.`}
+          </p>
+          <BookGenres workId={work.id} genres={genres} />
+        </Panel>
+
+        {challengeNotes.length > 0 && <ChallengeNotes workId={work.id} notes={challengeNotes} />}
+        <Panel title="Lists">
+          <ListPicker workId={work.id} lists={myLists} member={memberships.map((m) => m.listId)} />
+        </Panel>
+        <p className="px-1 pt-2">
+          <Link href="/library" className="link">
+            Back to the library
+          </Link>
+        </p>
+      </div>
     </article>
   );
 }

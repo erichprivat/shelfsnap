@@ -9,10 +9,10 @@ export function InviteLink({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-col gap-2">
-      <h2 className="border-b border-rule pb-2 font-serif text-2xl">Invite</h2>
+      <h2 className="display text-2xl">Invite</h2>
       <p className="text-sm text-ink-2">Anyone with this link and a Readmoth account can join. They&apos;ll see first names and progress.</p>
       <div className="flex gap-2">
-        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 rounded-[3px] border border-rule-strong bg-paper-raised px-2 font-mono text-xs text-ink-2" aria-label="Invite link" />
+        <input readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="h-9 min-w-0 flex-1 bg-lining px-2 data text-ink-2" aria-label="Invite link" />
         <Button
           size="sm"
           variant="line"
@@ -46,7 +46,7 @@ export function LeaveOrDelete({ id, owner }: { id: string; owner: boolean }) {
           </Button>
         </div>
       ) : (
-        <button type="button" onClick={() => setConfirming(true)} className="text-ink-3 underline-offset-4 hover:text-ink hover:underline">
+        <button type="button" onClick={() => setConfirming(true)} className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           {owner ? "Delete challenge" : "Leave challenge"}
         </button>
       )}

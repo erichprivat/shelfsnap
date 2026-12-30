@@ -15,14 +15,14 @@ export function FriendButton({ otherId, relation, name }: { otherId: string; rel
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         {relation === "none" && (
-          <Button size="sm" variant="accent" disabled={pending} onClick={() => go(() => sendFriendRequestAction(otherId))}>
+          <Button size="sm" disabled={pending} onClick={() => go(() => sendFriendRequestAction(otherId))}>
             Add friend
           </Button>
         )}
         {relation === "sent" && (
           <>
             <span className="text-sm text-ink-2">Friend request sent</span>
-            <button className="text-[13px] text-ink-3 hover:text-ink" disabled={pending} onClick={() => go(() => removeFriendshipAction(otherId))}>
+            <button className="text-sm text-ink-2 hover:text-ink" disabled={pending} onClick={() => go(() => removeFriendshipAction(otherId))}>
               Cancel
             </button>
           </>
@@ -30,7 +30,7 @@ export function FriendButton({ otherId, relation, name }: { otherId: string; rel
         {relation === "received" && (
           <>
             <span className="text-sm text-ink-2">{name} wants to be friends</span>
-            <Button size="sm" variant="accent" disabled={pending} onClick={() => go(() => respondToRequestAction(otherId, true))}>
+            <Button size="sm" disabled={pending} onClick={() => go(() => respondToRequestAction(otherId, true))}>
               Accept
             </Button>
             <Button size="sm" variant="quiet" disabled={pending} onClick={() => go(() => respondToRequestAction(otherId, false))}>
@@ -42,17 +42,17 @@ export function FriendButton({ otherId, relation, name }: { otherId: string; rel
           (confirm ? (
             <>
               <span className="text-sm text-ink-2">Stop being friends? {name} isn&apos;t told.</span>
-              <button className="text-[13px] font-medium text-accent" disabled={pending} onClick={() => go(() => removeFriendshipAction(otherId))}>
+              <button className="text-sm font-medium text-pin-text" disabled={pending} onClick={() => go(() => removeFriendshipAction(otherId))}>
                 Unfriend
               </button>
-              <button className="text-[13px] text-ink-3" onClick={() => setConfirm(false)}>
+              <button className="text-sm text-ink-2" onClick={() => setConfirm(false)}>
                 Keep
               </button>
             </>
           ) : (
             <>
-              <span className="rounded-full border border-moss/60 px-3 py-1 text-[13px] text-moss">✓ Friends</span>
-              <button className="text-[13px] text-ink-3 hover:text-ink" onClick={() => setConfirm(true)}>
+              <span className="choice">✓ Friends</span>
+              <button className="text-sm text-ink-2 hover:text-ink" onClick={() => setConfirm(true)}>
                 Unfriend…
               </button>
             </>

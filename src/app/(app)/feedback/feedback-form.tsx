@@ -15,10 +15,10 @@ export function FeedbackForm({ page }: { page: string | null }) {
   if (sent) {
     return (
       <div className="flex flex-col gap-4">
-        <h2 className="font-serif text-2xl">Thank you — it&apos;s on its way.</h2>
+        <h2 className="display text-2xl">Thank you — it&apos;s on its way.</h2>
         <p className="text-ink-2">If it needs an answer, you&apos;ll get one by email.</p>
         <div className="flex gap-4 text-sm">
-          <Link href={page ?? "/home"} className="underline underline-offset-4 hover:text-accent">
+          <Link href={page ?? "/home"} className="underline underline-offset-4 hover:text-pin-text">
             Back to where you were
           </Link>
           <button className="text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => (setMessage(""), setSent(false))}>
@@ -49,7 +49,7 @@ export function FeedbackForm({ page }: { page: string | null }) {
           className={`${inputClass} h-auto resize-y py-2.5 leading-relaxed`}
         />
       </label>
-      {page && <span className="text-xs text-ink-3">Sent along with the page you came from: {page}</span>}
+      {page && <span className="text-sm text-ink-2">Sent along with the page you came from: {page}</span>}
       <ErrorText>{error}</ErrorText>
       <div>
         <Button disabled={pending || message.trim().length < 2}>{pending ? "Sending…" : "Send feedback"}</Button>

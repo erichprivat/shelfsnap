@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Bookplate } from "@/components/bookplate";
+import { Card } from "@/components/card";
 import { db } from "@/db";
 import { challengeByCode, membersWithProgress } from "@/domain/challenges";
 import { DomainError } from "@/domain/errors";
@@ -25,20 +25,20 @@ export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
   const names = members.map((m) => m.name);
 
   return (
-    <Bookplate>
-      <p className="text-center font-serif text-sm italic text-ink-3">You&apos;re invited</p>
+    <Card>
+      <p className="text-center text-sm text-ink-2">You&apos;re invited</p>
       <p className="label mt-4 text-center">{KIND_LABEL[c.kind]}</p>
-      <h1 className="mt-1 text-center font-serif text-3xl leading-tight text-balance">{c.title}</h1>
+      <h1 className="display mt-1 text-center text-3xl">{c.title}</h1>
       <p className="mt-3 text-center text-sm text-ink-2">
         {names.length === 0 ? "Nobody's in yet." : `${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""} ${names.length === 1 ? "is" : "are"} in.`} Books you finish from{" "}
         {new Date(`${c.startsOn}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} count, including ones you&apos;ve read already.
       </p>
       <div className="mt-8 flex flex-col items-stretch gap-3">
         <JoinButton code={code} />
-        <Link href="/challenges" className="text-center text-sm text-ink-3 hover:text-ink">
+        <Link href="/challenges" className="text-center text-sm text-ink-2 hover:text-ink">
           Not now
         </Link>
       </div>
-    </Bookplate>
+    </Card>
   );
 }

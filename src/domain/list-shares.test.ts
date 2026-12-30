@@ -41,11 +41,11 @@ describe("sharing a list with a friend", () => {
     expect((await listsSharedWith(db, bo))[0]!.seen).toBe(true);
   });
 
-  it("names an unnamed sharer by their address", async () => {
+  it("never shows an unnamed sharer's email address", async () => {
     const l = await adasList();
     await db.update(user).set({ name: "" }).where(eq(user.id, ada));
     await shareListWith(db, ada, l.id, await emailOf(bo));
-    expect((await listsSharedWith(db, bo))[0]!.from).toBe(await emailOf(ada));
+    expect((await listsSharedWith(db, bo))[0]!.from).toBe("A reader");
   });
 
   it("waits for an address that isn't on Readmoth yet", async () => {

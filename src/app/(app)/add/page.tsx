@@ -10,7 +10,7 @@ export default async function AddPage() {
   await requireUser();
   return (
     <div className="flex flex-col gap-10">
-      <PageHead eyebrow="Add books" title="Find a book">
+      <PageHead title="Find a book">
         Search by title or author, type the ISBN from the back cover, or scan its barcode. Coming from Goodreads or StoryGraph?{" "}
         <Link href="/import" className="underline underline-offset-4 hover:text-ink">
           Import your history

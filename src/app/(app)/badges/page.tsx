@@ -25,17 +25,17 @@ export default async function BadgesPage() {
 
   return (
     <div className="flex flex-col gap-12">
-      <Link href="/challenges" className="text-sm text-ink-3 hover:text-ink">
+      <Link href="/challenges" className="text-sm text-ink-2 hover:text-ink">
         ← Challenges
       </Link>
-      <PageHead eyebrow="Goals & challenges" title="Badges">
+      <PageHead title="Badges">
         One for every genre, each drawn in the style of an art movement. Your first book of a genre earns the sketch; five make it a study, fifteen a masterpiece.
       </PageHead>
 
       {months.length > 0 && (
         <section className="flex flex-col gap-4">
-          <h2 className="flex items-baseline justify-between border-b border-rule pb-2">
-            <span className="font-serif text-2xl">Monthly stamps</span>
+          <h2 className="flex items-baseline justify-between">
+            <span className="display text-2xl">Monthly stamps</span>
             <span className="label num">{months.filter((c) => c.progress.done >= c.progress.goal).length} collected</span>
           </h2>
           <ul className="flex flex-wrap gap-6">
@@ -46,10 +46,10 @@ export default async function BadgesPage() {
                 <li key={c.id}>
                   <Link href={`/challenges/${c.id}`} className="group flex w-28 flex-col items-center gap-2 text-center">
                     <BadgeArt id={c.theme!} tier={done ? 3 : 1} locked={!done} size={88} />
-                    <span className="text-[13px] leading-snug group-hover:underline">
+                    <span className="text-sm leading-snug group-hover:underline">
                       {c.title.split(":")[0]} {c.startsOn.slice(0, 4)}
                     </span>
-                    <span className="text-xs text-ink-3">{done ? "Collected" : running ? `${c.progress.done} of ${c.progress.goal}` : "Missed"}</span>
+                    <span className="text-sm text-ink-2">{done ? "Collected" : running ? `${c.progress.done} of ${c.progress.goal}` : "Missed"}</span>
                   </Link>
                 </li>
               );
@@ -59,8 +59,8 @@ export default async function BadgesPage() {
       )}
 
       <section className="flex flex-col gap-4">
-        <h2 className="flex items-baseline justify-between border-b border-rule pb-2">
-          <span className="font-serif text-2xl">Genres</span>
+        <h2 className="flex items-baseline justify-between">
+          <span className="display text-2xl">Genres</span>
           <span className="label num">
             {earned} of {BADGES.length} earned
           </span>
@@ -74,27 +74,27 @@ export default async function BadgesPage() {
                 <BadgeArt id={b.id} tier={p.tier} locked={p.tier === 0} size={92} />
                 <div className="flex min-w-0 flex-col gap-1 pt-1">
                   <span className="label">{b.art}</span>
-                  <span className="font-serif text-xl leading-tight">{b.genre}</span>
+                  <span className="display text-xl">{b.genre}</span>
                   <span className="text-sm text-ink-2">
                     {tierName ? (
                       <>
                         <span className="font-medium text-ink">{tierName}</span> · {plural(p.count, "book")}
-                        {when(p.tierDates.at(-1)) && <span className="text-ink-3"> · {when(p.tierDates.at(-1))}</span>}
+                        {when(p.tierDates.at(-1)) && <span className="text-ink-2"> · {when(p.tierDates.at(-1))}</span>}
                       </>
                     ) : (
                       "Not yet"
                     )}
                   </span>
-                  <span className="text-xs text-ink-2">
+                  <span className="text-sm text-ink-2">
                     {p.nextAt ? `${plural(p.nextAt - p.count, "more book")} for the ${TIERS.find((t) => t.books === p.nextAt)!.name.toLowerCase()}.` : "Top tier reached."}
                   </span>
-                  <span className="text-xs text-ink-3 italic">{b.blurb}</span>
+                  <span className="text-sm text-ink-2">{b.blurb}</span>
                 </div>
               </li>
             );
           })}
         </ul>
-        <p className="text-sm text-ink-3">
+        <p className="text-sm text-ink-2">
           Genres come from each book&apos;s details. If a book you&apos;ve read doesn&apos;t count where it should, its details may be thin; monthly challenges let you count it yourself.
         </p>
       </section>

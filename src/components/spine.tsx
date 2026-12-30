@@ -1,70 +1,82 @@
 import Link from "next/link";
-import { authorSurname, clothFor, spineGeometry } from "./binding";
+import type { ReadingStatus } from "@/db/schema";
+import { fillOf, GENRES, type Genre } from "@/lib/genre";
+import { authorSurname, FILLED, spineGeometry, STATUS_WORD } from "./binding";
 
 type Props = {
   seed: string;
   title: string;
   authors: string[];
   pageCount: number | null;
+  genre: Genre;
+  status: ReadingStatus | null;
+  /** Its place on the shelf, on the little card under it. */
+  no?: number;
   href?: string;
+  /** Makes the spine a button that picks it out. */
+  onSelect?: () => void;
+  selected?: boolean;
   /** Borrower's name: the book is out, so its slot on the shelf stands empty. */
   lentTo?: string | null;
   overdue?: boolean;
+  /** Turns the card orange: this one needs the reader. */
+  marked?: boolean;
 };
 
-/** A book standing on a shelf: cloth colour, foil bands, title running up the spine. */
-export function Spine({ seed, title, authors, pageCount, href, lentTo, overdue }: Props) {
-  const cloth = clothFor(seed);
-  const { width, height, style } = spineGeometry(seed, pageCount);
+/** A book standing in its drawer. Blank until it is read, then in its genre's colour. */
+export function Spine({ seed, title, authors, pageCount, genre, status, no, href, onSelect, selected, lentTo, overdue, marked }: Props) {
+  const g = GENRES[genre];
+  const { width, height, stretch, fontSize, spare } = spineGeometry(seed, title, pageCount);
   const surname = authorSurname(authors);
+  const filled = FILLED[fillOf(status)];
+  const face = "absolute inset-0 flex items-center justify-between gap-1.5 overflow-hidden pt-2.5 pb-3 leading-[1.05] whitespace-nowrap spine-text";
+  const words = (
+    <>
+      <span className="min-h-0 overflow-hidden font-display font-bold text-ellipsis" style={{ fontSize, fontStretch: `${stretch}%` }}>
+        {title}
+      </span>
+      {spare > surname.length * 5.8 && <span className="shrink-0 text-[11px] font-medium">{surname}</span>}
+    </>
+  );
   const body = lentTo ? (
-    <span
-      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-[2px] border border-dashed transition-colors hover:border-ink hover:text-ink ${overdue ? "border-accent text-accent" : "border-rule-strong text-ink-3"}`}
-      style={{ width, height: `${height}%` }}
-    >
-      <span className="spine-text overflow-hidden text-[10px] font-medium tracking-wide text-ellipsis whitespace-nowrap">{overdue ? `${lentTo} · overdue` : `with ${lentTo}`}</span>
+    <span className="relative block border-2 border-dashed border-ink-2" style={{ width, height }}>
+      <span className={`${face} justify-start! text-sm font-medium`}>{overdue ? `${lentTo}, overdue` : `With ${lentTo}`}</span>
     </span>
   ) : (
-    <span
-      className="group/spine relative flex shrink-0 flex-col items-center justify-between overflow-hidden rounded-[2px] shadow-book transition-transform duration-200 ease-out hover:-translate-y-1.5"
-      style={{
-        width,
-        height: `${height}%`,
-        background: cloth.bg,
-        color: cloth.fg,
-        boxShadow: "inset 1px 0 0 var(--spine-edge), inset -1px 0 0 var(--spine-edge), var(--shadow-book)",
-        backgroundImage:
-          "linear-gradient(90deg, rgb(0 0 0 / .18), rgb(255 255 255 / .06) 18%, rgb(0 0 0 / 0) 40%, rgb(0 0 0 / .1) 92%, rgb(0 0 0 / .22))",
-      }}
-    >
-      <span className="mt-2 flex w-full flex-col gap-[3px] px-[3px]" aria-hidden>
-        <span className="h-px w-full" style={{ background: cloth.foil, opacity: 0.85 }} />
-        {style !== 1 && <span className="h-[3px] w-full" style={{ background: cloth.foil, opacity: 0.7 }} />}
+    <span className="relative block bg-white transition-transform duration-150 group-hover/spine:-translate-y-1 group-aria-pressed/spine:-translate-y-1" style={{ width, height }}>
+      <span className={face} style={{ color: "#0a0c0b", borderBottom: `8px solid ${g.deep}` }}>
+        {words}
       </span>
-      <span className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden py-2">
-        <span
-          className="spine-text max-h-full overflow-hidden font-serif leading-none tracking-[0.01em] text-ellipsis whitespace-nowrap"
-          style={{ fontSize: Math.max(10, Math.min(14, width * 0.42)), fontWeight: style === 2 ? 600 : 500 }}
-        >
-          {title}
+      {filled > 0 && (
+        <span className={face} aria-hidden style={{ background: g.deep, color: g.on, borderBottom: `8px solid ${g.pale}`, clipPath: `inset(${100 - filled}% 0 0 0)` }}>
+          {words}
         </span>
-      </span>
-      <span
-        className="spine-text mb-2 max-h-[30%] overflow-hidden text-[9px] font-semibold uppercase tracking-[0.12em]"
-        style={{ color: cloth.foil }}
-      >
-        {surname}
-      </span>
+      )}
     </span>
   );
-  const label = `${title}${surname ? ` by ${authors[0]}` : ""}${lentTo ? ` (lent to ${lentTo})` : ""}`;
+  const label = `${title}${authors[0] ? ` by ${authors[0]}` : ""}${status ? `, ${STATUS_WORD[status]}` : ""}${lentTo ? `, lent to ${lentTo}${overdue ? ", overdue" : ""}` : ""}`;
+  const card = no !== undefined && (
+    <span aria-hidden className={`data min-w-[26px] px-1 py-1 text-center text-[12px]! leading-none! ${marked || overdue || selected ? "bg-pin text-on-pin" : "bg-label text-label-ink"}`}>
+      {no}
+    </span>
+  );
+  const className = "group/spine grid shrink-0 justify-items-center gap-1.5";
+  if (onSelect)
+    return (
+      <button type="button" onClick={onSelect} aria-pressed={Boolean(selected)} className={className} aria-label={label} title={title}>
+        {body}
+        {card}
+      </button>
+    );
   return href ? (
-    <Link href={href} className="flex h-full items-end" aria-label={label} title={label}>
+    <Link href={href} className={className} aria-label={label} title={label}>
       {body}
+      {card}
     </Link>
   ) : (
-    <span className="flex h-full items-end" aria-label={label} title={label}>
+    <span className={className} role="img" aria-label={label} title={label}>
       {body}
+      {card}
     </span>
   );
 }

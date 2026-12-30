@@ -29,7 +29,9 @@ import {
 } from "./bingo-categories";
 import { BADGE_BY_ID, badgeMatches, monthlyFor, setGenreTag } from "./badges";
 import { parseDate, todayUtc } from "./dates";
-import { plateOf, shortName, type Plate } from "./profile";
+import { mothsOf } from "./moths";
+import { shortName } from "./profile";
+import { BLANK_MOTH, type MothSpec } from "@/lib/moth";
 import { getStatus, setStatus, startReread } from "./reading";
 import { conflict, DomainError, invalid, notFound } from "./errors";
 
@@ -217,7 +219,7 @@ export type Progress = {
   lines: number;
 };
 
-export type MemberProgress = { userId: string; name: string; handle: string | null; plate: Plate; progress: Progress; joinedOn: string };
+export type MemberProgress = { userId: string; name: string; handle: string | null; moth: MothSpec; progress: Progress; joinedOn: string };
 
 
 async function squaresFor(db: DbLike, challengeId: string, userIds: string[]) {
@@ -258,12 +260,13 @@ async function progressOf(db: DbLike, c: Challenge, userIds: string[]): Promise<
 
 export async function membersWithProgress(db: DbLike, c: Challenge): Promise<MemberProgress[]> {
   const rows = await db
-    .select({ userId: challengeMembers.userId, name: user.name, handle: user.handle, plateEmblem: user.plateEmblem, plateColour: user.plateColour, joinedAt: challengeMembers.joinedAt })
+    .select({ userId: challengeMembers.userId, name: user.name, handle: user.handle, joinedAt: challengeMembers.joinedAt })
     .from(challengeMembers)
     .innerJoin(user, eq(challengeMembers.userId, user.id))
     .where(eq(challengeMembers.challengeId, c.id))
     .orderBy(asc(challengeMembers.joinedAt));
-  const progress = await progressOf(db, c, rows.map((r) => r.userId));
+  const ids = rows.map((r) => r.userId);
+  const [progress, moths] = await Promise.all([progressOf(db, c, ids), mothsOf(db, ids)]);
   return rows
     .map((r) => {
       const name = shortName(r);
@@ -271,7 +274,7 @@ export async function membersWithProgress(db: DbLike, c: Challenge): Promise<Mem
         userId: r.userId,
         name: name === "A reader" ? "Reader" : name,
         handle: r.handle,
-        plate: plateOf({ id: r.userId, ...r }),
+        moth: moths.get(r.userId) ?? BLANK_MOTH,
         progress: progress.get(r.userId)!,
         joinedOn: isoDay(r.joinedAt),
       };

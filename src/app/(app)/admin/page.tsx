@@ -20,15 +20,15 @@ export default async function AdminPage() {
 
   return (
     <div className="flex flex-col gap-10">
-      <PageHead eyebrow="Admin" title="Readers" />
-      <dl className="grid grid-cols-3 gap-px border border-rule bg-rule">
+      <PageHead title="Readers" />
+      <dl className="grid grid-cols-3 gap-px border border-sunk bg-sunk">
         {[
           ["Readers", readers.length],
           [`Activated (${ACTIVATION_BOOKS}+ books on day one)`, readers.length ? `${activated} · ${Math.round((activated / readers.length) * 100)}%` : "—"],
           ["Median books on day one", median],
         ].map(([k, v]) => (
           <div key={k} className="flex flex-col gap-1 bg-paper p-4">
-            <dd className="num font-serif text-3xl">{v}</dd>
+            <dd className="display num text-3xl">{v}</dd>
             <dt className="label">{k}</dt>
           </div>
         ))}
@@ -36,7 +36,7 @@ export default async function AdminPage() {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[40rem] text-left text-sm">
           <thead className="label">
-            <tr className="border-b border-rule">
+            <tr className="">
               {["Reader", "Joined", "Last seen", "Day one", "Books", "Snaps", "Imported", "Feedback"].map((h) => (
                 <th key={h} className="py-2 pr-4 font-normal">
                   {h}
@@ -46,11 +46,11 @@ export default async function AdminPage() {
           </thead>
           <tbody className="num">
             {readers.map((r) => (
-              <tr key={r.email} className="border-b border-rule">
+              <tr key={r.email} className="">
                 <td className="max-w-56 truncate py-2 pr-4 text-ink">{r.email}</td>
                 <td className="py-2 pr-4 text-ink-2">{day(r.joinedAt)}</td>
                 <td className="py-2 pr-4 text-ink-2">{day(r.lastSeenAt)}</td>
-                <td className={`py-2 pr-4 ${r.activated ? "text-moss" : "text-ink-2"}`}>{r.booksFirstDay}</td>
+                <td className={`py-2 pr-4 ${r.activated ? "text-ink" : "text-ink-2"}`}>{r.booksFirstDay}</td>
                 <td className="py-2 pr-4">{r.books}</td>
                 <td className="py-2 pr-4">{r.snaps}</td>
                 <td className="py-2 pr-4">{r.imported}</td>
@@ -61,12 +61,12 @@ export default async function AdminPage() {
         </table>
       </div>
       <section className="flex flex-col gap-4">
-        <h2 className="font-serif text-2xl">Latest feedback</h2>
+        <h2 className="display text-2xl">Latest feedback</h2>
         {notes.length === 0 && <p className="text-ink-2">Nothing yet.</p>}
         <ul className="flex flex-col">
           {notes.map((n, i) => (
-            <li key={i} className="flex flex-col gap-1 border-t border-rule py-4">
-              <span className="text-xs text-ink-3">
+            <li key={i} className="flex flex-col gap-1 border-t border-sunk py-4">
+              <span className="text-sm text-ink-2">
                 {n.email} · {day(n.createdAt)}
                 {n.page ? ` · ${n.page}` : ""}
               </span>

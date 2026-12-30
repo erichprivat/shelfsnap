@@ -10,8 +10,9 @@ import { readingOf, relationTo } from "@/domain/friends";
 import { FriendButton } from "@/components/friend-button";
 import { formatDate } from "@/lib/labels";
 import { BadgeArt } from "@/components/badge-art";
-import { BookplateCard } from "@/components/reader-plate";
-import { LinkButton } from "@/components/ui";
+import { ReaderMoth } from "@/components/reader-moth";
+import { mothCaption } from "@/domain/moths";
+import { LinkButton, Section } from "@/components/ui";
 import { requireUser } from "@/server/auth";
 
 export const metadata: Metadata = { title: "Reader" };
@@ -31,98 +32,85 @@ export default async function ReaderPage({ params }: PageProps<"/u/[handle]">) {
   const relation = await relationTo(db, session.id, p.userId);
   // What they're reading is for their friends (and themselves) only.
   const reading = relation === "friends" || mine ? await readingOf(db, p.userId) : null;
+  const books = (list: { workId: string; title: string; author: string | null; finishedAt?: string }[]) => (
+    <ul className="flex flex-col gap-2">
+      {list.map((b) => (
+        <li key={b.workId} className="leading-snug">
+          <Link href={`/book/${b.workId}`} className="font-semibold underline-offset-4 hover:underline">
+            {b.title}
+          </Link>
+          <span className="block text-[15px] text-ink-2">{[b.author, b.finishedAt && `finished ${formatDate(b.finishedAt, { year: false })}`].filter(Boolean).join(", ")}</span>
+        </li>
+      ))}
+    </ul>
+  );
   return (
-    <div className="flex flex-col gap-10">
-      <section className="flex flex-col gap-8 border-b border-rule pb-10 sm:flex-row sm:items-center">
-        <BookplateCard plate={p.plate} name={p.name} handle={p.handle} />
-        <div className="flex flex-col gap-3">
-          <span className="label">Reading with Readmoth since {since(p.since)}</span>
-          <h1 className="font-serif text-[2.4rem] leading-tight">{p.name}</h1>
-          {p.bio && <p className="max-w-md font-serif text-lg text-ink-2 italic">{p.bio}</p>}
-          {p.genres.length > 0 && (
-            <ul className="flex flex-wrap gap-1.5" aria-label="Genres they love">
-              {p.genres.map((g) => (
-                <li key={g.id} className="flex items-center gap-1.5 rounded-full border border-rule-strong py-0.5 pr-3 pl-0.5 text-[13px] text-ink-2">
-                  <BadgeArt id={g.id} size={22} />
-                  {g.genre}
-                </li>
-              ))}
-            </ul>
-          )}
-          {!mine && <FriendButton otherId={p.userId} relation={relation} name={p.name} />}
-          {mine && (
-            <div className="flex flex-wrap gap-2">
-              <LinkButton href="/profile" variant="line" size="sm">
-                Edit your bookplate
+    <div className="flex flex-col gap-8">
+      <section className="grid items-center gap-6 lg:grid-cols-[26rem_1fr] lg:gap-10">
+        <div className="drawer flex flex-col items-center gap-3 p-5">
+          <ReaderMoth moth={p.moth} className="max-w-72 lg:max-w-none" />
+          <p className="tag">
+            <b>{mine ? "Your moth" : `${p.name}'s moth`}</b>
+            {p.moth.read === 0 ? "No books read yet." : mothCaption(p.moth)}
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col items-start gap-3">
+          <h1 className="display max-w-full text-[2.6rem] sm:text-[3.5rem]">{p.name}</h1>
+          <p className="data">
+            @{p.handle}, here since {since(p.since)}
+          </p>
+          {p.bio && <p className="max-w-md text-[19px] leading-snug">{p.bio}</p>}
+          {p.genres.length > 0 && <p className="text-ink-2">Loves {new Intl.ListFormat("en").format(p.genres.map((g) => g.genre.toLowerCase()))}.</p>}
+          <div className="pt-2">
+            {mine ? (
+              <LinkButton href="/profile" variant="line">
+                Edit profile
               </LinkButton>
-              <LinkButton href="/friends" variant="line" size="sm">
-                Friends
-              </LinkButton>
-            </div>
-          )}
+            ) : (
+              <FriendButton otherId={p.userId} relation={relation} name={p.name} />
+            )}
+          </div>
         </div>
       </section>
 
       {reading && (reading.now.length > 0 || reading.finished.length > 0) && (
-        <section className="grid gap-8 sm:grid-cols-2">
-          <div className="flex flex-col gap-3">
-            <h2 className="border-b border-rule pb-2 font-serif text-2xl">Reading now</h2>
-            {reading.now.length === 0 ? (
-              <p className="text-[15px] text-ink-3">Between books.</p>
-            ) : (
-              <ul className="flex flex-col gap-1.5">
-                {reading.now.map((b) => (
-                  <li key={b.workId}>
-                    <Link href={`/book/${b.workId}`} className="font-serif text-[17px] hover:underline">
-                      {b.title}
-                    </Link>
-                    {b.author && <span className="text-sm text-ink-3"> · {b.author}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
+        <section className="grid gap-3 sm:grid-cols-2">
+          <div className="drawer flex flex-col gap-3 p-5">
+            <h2 className="display text-xl">Reading now</h2>
+            {reading.now.length === 0 ? <p>Between books.</p> : books(reading.now)}
           </div>
-          <div className="flex flex-col gap-3">
-            <h2 className="border-b border-rule pb-2 font-serif text-2xl">Just finished</h2>
-            <ul className="flex flex-col gap-1.5">
-              {reading.finished.map((b) => (
-                <li key={b.workId}>
-                  <Link href={`/book/${b.workId}`} className="font-serif text-[17px] hover:underline">
-                    {b.title}
-                  </Link>
-                  <span className="text-sm text-ink-3"> · {formatDate(b.finishedAt, { year: false })}</span>
-                </li>
-              ))}
-            </ul>
+          <div className="drawer flex flex-col gap-3 p-5">
+            <h2 className="display text-xl">Just finished</h2>
+            {reading.finished.length === 0 ? <p>Nothing lately.</p> : books(reading.finished)}
           </div>
-          {mine && <p className="text-sm text-ink-3 sm:col-span-2">Only your friends see these two.</p>}
+          {mine && <p className="text-[15px] text-ink-2 sm:col-span-2">Only your friends see these two.</p>}
         </section>
       )}
 
-      <section className="flex flex-col gap-4">
-        <h2 className="border-b border-rule pb-2 font-serif text-2xl">Badges</h2>
+      <Section
+        title="Badges"
+        action={
+          mine && (
+            <Link href="/badges" className="link">
+              All your badges
+            </Link>
+          )
+        }
+      >
         {p.badges.length === 0 ? (
-          <p className="text-[15px] text-ink-2">{mine ? "Your first book of a genre earns its badge." : "No badges yet."}</p>
+          <p>{mine ? "Your first book of a genre earns its badge." : "No badges yet."}</p>
         ) : (
-          <ul className="flex flex-wrap gap-5">
+          <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6 lg:grid-cols-8">
             {p.badges.map((b) => (
-              <li key={b.id} className="flex w-24 flex-col items-center gap-1.5 text-center">
-                <BadgeArt id={b.id} tier={b.tier} size={72} />
-                <span className="text-[13px] leading-snug">{b.art}</span>
-                <span className="text-xs text-ink-3">{b.tierName}</span>
+              <li key={b.id} className="flex flex-col items-center gap-2 text-center text-[15px] leading-tight">
+                <BadgeArt id={b.id} tier={b.tier} size={84} />
+                <span className="font-semibold">{b.genre}</span>
+                <span className="text-ink-2">Level {b.tier}</span>
               </li>
             ))}
           </ul>
         )}
-        {mine && (
-          <p className="text-sm text-ink-3">
-            Everyone sees your bookplate and badges; friends also see what you&apos;re reading. Never your library.{" "}
-            <Link href="/badges" className="underline underline-offset-4 hover:text-ink">
-              All your badges
-            </Link>
-          </p>
-        )}
-      </section>
+      </Section>
     </div>
   );
 }

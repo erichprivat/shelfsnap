@@ -2,125 +2,87 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Wordmark } from "./logo";
-import { ReaderPlate } from "./reader-plate";
-import type { Plate } from "@/lib/plates";
-
-export type Self = { email: string; name: string; handle: string | null; plate: Plate | null };
-
+import type { ReactNode } from "react";
 import { HOME } from "@/lib/next-path";
+import type { MothSpec } from "@/lib/moth";
+import { Wordmark } from "./logo";
+import { ReaderMoth } from "./reader-moth";
+import { LinkButton } from "./ui";
 
-type NavItem = { href: string; label: string; also?: string[] };
+export type Self = { moth: MothSpec };
 
-/** One entry per job: start, your library (shelves included), lists, challenges. */
-const PRIMARY: NavItem[] = [
-  { href: HOME, label: "Home" },
-  { href: "/library", label: "Library", also: ["/places", "/book"] },
-  { href: "/lists", label: "Lists" },
-  { href: "/challenges", label: "Challenges" },
+type NavItem = { href: string; label: string; also?: string[]; icon: ReactNode };
+
+/** The same places on every screen. Adding books is a button on a wide screen and the middle tab on a phone. */
+const MAIN: NavItem[] = [
+  { href: HOME, label: "Home", icon: <path d="M4 11L12 4L20 11V20H4Z" /> },
+  { href: "/library", label: "Library", also: ["/places", "/book", "/lists"], icon: <path d="M4 4H8V20H4ZM10 4H14V20H10ZM16 5L20 4L21 20H17Z" /> },
+  {
+    href: "/challenges",
+    label: "Challenges",
+    also: ["/badges"],
+    icon: <path fillRule="evenodd" d="M4 4H11V11H4ZM13 13H20V20H13ZM13 4H20V11H13ZM15 6V9H18V6ZM4 13H11V20H4ZM6 15V18H9V15Z" />,
+  },
+  { href: "/friends", label: "Friends", also: ["/u", "/invite"], icon: <path d="M8 4a3.5 3.5 0 1 1 0 7a3.5 3.5 0 0 1 0-7ZM2 20V13H14V20ZM17 6a3 3 0 1 1 0 6a3 3 0 0 1 0-6ZM16 20V14H22V20Z" /> },
 ];
-const ADD = [
-  { href: "/snap", label: "Snap a shelf" },
-  { href: "/add", label: "Find a book" },
-  { href: "/import", label: "Import" },
-];
+const ADD: NavItem = {
+  href: "/snap",
+  label: "Add",
+  also: ["/add", "/import"],
+  icon: <path fillRule="evenodd" d="M3 7H8L10 4H14L16 7H21V20H3ZM12 9a4 4 0 1 0 .01 0Z" />,
+};
 
 const under = (path: string, href: string) => path === href || path.startsWith(href + "/");
 const isActive = (path: string, l: NavItem) => under(path, l.href) || (l.also ?? []).some((h) => under(path, h));
 
-export function SideNav({ self, signOut }: { self: Self; signOut: () => Promise<void> }) {
+export function TopNav({ self }: { self: Self }) {
   const path = usePathname();
-  const item = (l: NavItem) => (
-    <Link
-      key={l.href}
-      href={l.href}
-      aria-current={isActive(path, l) ? "page" : undefined}
-      className="relative -mx-3 rounded-[3px] px-3 py-1.5 text-[15px] text-ink-2 transition-colors hover:text-ink aria-[current=page]:text-ink aria-[current=page]:before:absolute aria-[current=page]:before:inset-y-1.5 aria-[current=page]:before:-left-0 aria-[current=page]:before:w-[2px] aria-[current=page]:before:bg-accent"
-    >
-      {l.label}
-    </Link>
-  );
   return (
-    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-rule px-7 py-8 lg:flex">
-      <Link href={HOME} className="mb-12">
-        <Wordmark />
-      </Link>
-      <nav className="flex flex-col gap-0.5">{PRIMARY.map(item)}</nav>
-      <span className="label mt-10 mb-2">Add books</span>
-      <nav className="flex flex-col gap-0.5">{ADD.map(item)}</nav>
-      <div className="mt-auto flex flex-col gap-1 border-t border-rule pt-5 text-[13px]">
-        <Link href={self.handle ? `/u/${self.handle}` : "/profile"} className="mb-2 flex items-center gap-2.5 text-ink-2 hover:text-ink" title="Your bookplate">
-          {self.plate && <ReaderPlate plate={self.plate} size={28} />}
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-[14px] text-ink">{self.handle ? self.name : "Make your bookplate"}</span>
-            {self.handle && <span className="truncate text-[12px] text-ink-3">@{self.handle}</span>}
+    <header className="sticky top-0 z-30 bg-paper">
+      <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-2 sm:px-6 lg:py-3">
+        <Link href={HOME} aria-label="Readmoth, home" className="flex min-h-11 items-center">
+          <Wordmark className="text-[1.3rem] lg:text-[1.55rem]" />
+        </Link>
+        <nav aria-label="Main" className="mr-auto ml-5 hidden gap-6 lg:flex">
+          {MAIN.map((l) => (
+            <Link key={l.href} href={l.href} aria-current={isActive(path, l) ? "page" : undefined} className="border-b-4 border-transparent px-0.5 py-2 font-[550] hover:border-sunk aria-[current=page]:border-pin">
+              {l.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="flex items-center gap-2">
+          <span className="hidden lg:block">
+            <LinkButton href={ADD.href} size="sm">
+              Add books
+            </LinkButton>
           </span>
-        </Link>
-        <Link href="/account" className="truncate text-ink-3 hover:text-ink" title={`${self.email} · account settings`}>
-          Account
-        </Link>
-        <Link href="/friends" className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
-          Friends
-        </Link>
-        <Link href={`/feedback?from=${encodeURIComponent(path)}`} className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">
-          Send feedback
-        </Link>
-        <form action={signOut}>
-          <button className="text-ink-2 underline-offset-4 hover:text-ink hover:underline">Sign out</button>
-        </form>
+          <Link href="/account" aria-label="You: profile, badges and settings" aria-current={under(path, "/account") ? "page" : undefined} className="grid size-11 place-items-center bg-lining hover:bg-sunk aria-[current=page]:shadow-[inset_0_-4px_0_var(--pin)]">
+            <ReaderMoth moth={self.moth} size={38} />
+          </Link>
+        </div>
       </div>
-    </aside>
+    </header>
   );
 }
 
-export function MobileNav({ self }: { self: Self }) {
+export function TabBar() {
   const path = usePathname();
-  const tab = (l: NavItem) => (
-    <Link
-      href={l.href}
-      aria-current={isActive(path, l) ? "page" : undefined}
-      className="flex flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium tracking-wide text-ink-3 aria-[current=page]:text-ink"
-    >
-      <span className="h-[2px] w-5 rounded-full bg-transparent [[aria-current=page]>&]:bg-accent" />
-      {l.label}
-    </Link>
-  );
-  const [home, library, lists, challenges] = PRIMARY as [NavItem, NavItem, NavItem, NavItem];
+  const [home, library, challenges, friends] = MAIN as [NavItem, NavItem, NavItem, NavItem];
   return (
-    <>
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-rule bg-paper/90 px-4 backdrop-blur lg:hidden">
-        <Link href={HOME}>
-          <Wordmark />
-        </Link>
-        <div className="flex items-center gap-4">
-          <Link href="/add" className="text-sm text-ink-2">
-            Find a book
-          </Link>
-          <Link href="/account" aria-label="Account" aria-current={under(path, "/account") ? "page" : undefined} className="flex items-center">
-            {self.plate ? (
-              <ReaderPlate plate={self.plate} size={26} title="Account" />
-            ) : (
-              <span className="flex h-8 w-8 items-center justify-center rounded-full border border-rule-strong font-serif text-sm text-ink-2 uppercase">{self.email.slice(0, 1)}</span>
-            )}
-          </Link>
-        </div>
-      </header>
-      <nav className="fixed inset-x-0 bottom-0 z-30 flex h-16 items-stretch border-t border-rule bg-paper/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        {tab(home)}
-        {tab(library)}
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 bg-paper pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_0_var(--lining)] lg:hidden">
+      {[home, library, ADD, challenges, friends].map((l) => (
         <Link
-          href="/snap"
-          aria-label="Snap a shelf"
-          className="mx-2 -mt-5 flex h-14 w-14 shrink-0 items-center justify-center self-start rounded-full bg-accent text-accent-ink shadow-book"
+          key={l.href}
+          href={l.href}
+          aria-current={isActive(path, l) ? "page" : undefined}
+          className={`grid min-h-14 justify-items-center gap-0.5 pt-2.5 pb-2 text-[12.5px] font-[550] tracking-[-0.01em] aria-[current=page]:shadow-[inset_0_4px_0_var(--pin)] ${l === ADD ? "bg-ink text-paper" : "hover:bg-lining"}`}
         >
-          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
-            <path d="M4 8h3l1.6-2.2h6.8L17 8h3v11H4z" strokeLinejoin="round" />
-            <circle cx="12" cy="13.2" r="3.4" />
+          <svg viewBox="0 0 24 24" className="size-6" fill="currentColor" aria-hidden>
+            {l.icon}
           </svg>
+          {l.label}
         </Link>
-        {tab(lists)}
-        {tab({ ...challenges, label: "Goals" })}
-      </nav>
-    </>
+      ))}
+    </nav>
   );
 }

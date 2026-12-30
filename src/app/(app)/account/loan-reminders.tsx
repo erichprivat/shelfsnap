@@ -27,11 +27,11 @@ export function LoanReminders({ on: initial }: { on: boolean }) {
         aria-label="Email me when a loan is due"
         disabled={pending}
         onClick={flip}
-        className={`relative h-7 w-12 rounded-full border transition-colors disabled:opacity-60 ${on ? "border-moss bg-moss" : "border-rule-strong bg-ink/10"}`}
+        className={`relative h-7 w-12 border transition-colors disabled:opacity-60 ${on ? "border-ink bg-ink" : "border-ink-2 bg-lining"}`}
       >
-        <span className={`absolute top-0.5 size-[22px] rounded-full bg-paper shadow transition-[left] ${on ? "left-[22px]" : "left-0.5"}`} />
+        <span className={`absolute top-0.5 size-[22px] bg-paper shadow transition-[left] ${on ? "left-[22px]" : "left-0.5"}`} />
       </button>
-      <span className="text-xs text-ink-3">{on ? "On" : "Off"}</span>
+      <span className="text-sm text-ink-2">{on ? "On" : "Off"}</span>
       <ErrorText>{error}</ErrorText>
     </div>
   );

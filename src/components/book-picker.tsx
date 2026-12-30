@@ -43,7 +43,7 @@ export function BookPicker({ initialQuery = "", pending, onPick, onCancel }: { i
           if (q.trim().length >= 2) search();
         }}
       >
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or author" className="h-9 text-sm" aria-label="Search for the book" autoFocus />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or author"  aria-label="Search for the book" autoFocus />
         <Button size="sm" variant="line" disabled={searching || q.trim().length < 2}>
           {searching ? "Searching…" : "Search"}
         </Button>
@@ -53,13 +53,13 @@ export function BookPicker({ initialQuery = "", pending, onPick, onCancel }: { i
           </Button>
         )}
       </form>
-      {results?.length === 0 && <p className="text-sm text-ink-3">Nothing found.</p>}
+      {results?.length === 0 && <p className="text-sm text-ink-2">Nothing found.</p>}
       {results?.map((b) => (
-        <button key={b.workId} disabled={pending} onClick={() => onPick({ editionId: b.editionId })} className="rounded-[3px] border border-rule p-2 text-left transition-colors hover:border-ink">
+        <button key={b.workId} disabled={pending} onClick={() => onPick({ editionId: b.editionId })} className="border border-sunk p-2 text-left transition-colors hover:border-ink">
           <BookLine book={b} compact />
         </button>
       ))}
-      <button type="button" className="self-start text-[13px] text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => setManual(true)}>
+      <button type="button" className="self-start text-sm text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => setManual(true)}>
         {results?.length === 0 ? "Enter it yourself" : "Can't find it? Enter it yourself"}
       </button>
       <ErrorText>{error}</ErrorText>

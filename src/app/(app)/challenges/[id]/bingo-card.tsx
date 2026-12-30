@@ -26,7 +26,7 @@ const tilt = (i: number) => `rotate(${(((i * 37) % 7) - 3) * 0.7}deg)`;
 /** Smaller cards stay compact instead of blowing three squares up to full width. */
 export const CARD_WIDTH: Record<number, string> = { 3: "max-w-sm", 4: "max-w-lg", 5: "max-w-2xl" };
 
-const LABEL_SIZE: Record<number, string> = { 3: "text-[12px] sm:text-[15px]", 4: "text-[10px] sm:text-[13px]", 5: "text-[9px] sm:text-[12px]" };
+const LABEL_SIZE: Record<number, string> = { 3: "text-sm sm:text-[15px]", 4: "text-[10px] sm:text-sm", 5: "text-[9px] sm:text-sm" };
 
 type Dragged = { workId: string; fits: number[] };
 
@@ -49,7 +49,7 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
     <section className="flex flex-col gap-5">
       <div className={`relative ${CARD_WIDTH[board.size]}`}>
         <ol
-          className="grid gap-1.5 rounded-[6px] border border-rule-strong bg-paper-sunk p-1.5 shadow-book sm:gap-2 sm:p-2.5"
+          className="grid gap-1.5 border border-ink-2 bg-sunk p-1.5 sm:gap-2 sm:p-2.5"
           style={{ gridTemplateColumns: `repeat(${board.size}, minmax(0, 1fr))` }}
           aria-label="Bingo card"
         >
@@ -80,8 +80,8 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
                     if (workId) place(i, workId);
                   }}
                   style={p ? undefined : squareTint(id)}
-                  className={`group relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden rounded-[4px] border p-1 text-center transition-all duration-150 disabled:cursor-default ${
-                    inLine.has(i) ? "border-moss shadow-[0_0_0_2px_var(--moss)]" : p ? "border-transparent" : "hover:-translate-y-0.5 hover:shadow-md"
+                  className={`group relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden border p-1 text-center transition-all duration-150 disabled:cursor-default ${
+                    inLine.has(i) ? "border-ink" : p ? "border-transparent" : "hover:-translate-y-0.5"
                   } ${open === i ? "ring-2 ring-accent ring-offset-2 ring-offset-paper-sunk" : ""} ${dropOn === i ? "scale-[1.04] ring-2 ring-offset-1 ring-offset-paper-sunk " + (fitsDrag ? "ring-moss" : "ring-ink-3") : ""} ${
                     dragged && fitsDrag && !p ? "animate-pulse" : ""
                   }`}
@@ -132,11 +132,11 @@ export function BingoCard({ challengeId, board, window, readOnly = false }: { ch
 function FreeSquare({ inLine }: { inLine: boolean }) {
   return (
     <li
-      className={`relative flex aspect-square flex-col items-center justify-center gap-0.5 overflow-hidden rounded-[4px] p-1 text-center ${inLine ? "bg-moss text-paper" : "bg-accent text-accent-ink"}`}
+      className={`relative flex aspect-square flex-col items-center justify-center gap-0.5 overflow-hidden p-1 text-center ${inLine ? "bg-ink text-paper" : "bg-pin text-on-pin"}`}
       style={{ backgroundImage: "radial-gradient(circle at 30% 25%, rgb(255 255 255 / 0.18), transparent 55%)" }}
     >
       <Mark className="h-1/3 w-1/3 opacity-90" />
-      <span className="font-serif text-[11px] italic sm:text-base">Free</span>
+      <span className="text-sm sm:text-base font-semibold">Free</span>
     </li>
   );
 }
@@ -145,8 +145,8 @@ function EmptySquare({ label, judged, size }: { label: string; judged: boolean; 
   return (
     <>
       <span className={`line-clamp-4 leading-tight text-ink ${LABEL_SIZE[size]}`}>{label}</span>
-      {judged && <span className="mt-0.5 hidden text-[9px] text-ink-3 italic sm:block">you decide</span>}
-      <span className="pointer-events-none absolute right-1 bottom-0.5 text-[11px] text-ink-3 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden>
+      {judged && <span className="mt-0.5 hidden text-[9px] text-ink-2 sm:block">you decide</span>}
+      <span className="pointer-events-none absolute right-1 bottom-0.5 text-sm text-ink-2 opacity-0 transition-opacity group-hover:opacity-100" aria-hidden>
         +
       </span>
     </>
@@ -168,13 +168,13 @@ function PlacedBook({ square, book, label }: { square: number; book: BingoBoard[
       </div>
       {book.counts ? (
         <span
-          className="bingo-stamp pointer-events-none absolute top-[8%] right-[8%] flex aspect-square w-[42%] items-center justify-center rounded-full border-2 border-accent bg-accent/25 font-serif text-[9px] font-semibold tracking-wide text-accent uppercase sm:text-[11px]"
+          className="bingo-stamp pointer-events-none absolute top-[8%] right-[8%] flex aspect-square w-[42%] items-center justify-center border-2 border-pin bg-pin/25 text-[9px] font-semibold text-pin-text sm:text-sm"
           aria-hidden
         >
           Read
         </span>
       ) : (
-        <span className="pointer-events-none absolute top-[6%] right-[6%] rotate-3 rounded-[2px] border border-dashed border-ink-3 bg-paper/90 px-1 text-[8px] text-ink-2 italic sm:text-[10px]" aria-hidden>
+        <span className="pointer-events-none absolute top-[6%] right-[6%] rotate-3 border border-dashed border-ink-3 bg-paper/90 px-1 text-[8px] text-ink-2 sm:text-[10px]" aria-hidden>
           planned
         </span>
       )}
@@ -185,15 +185,15 @@ function PlacedBook({ square, book, label }: { square: number; book: BingoBoard[
 
 function Legend({ lines, total }: { lines: number; total: number }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-ink-3">
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-2">
       <span className="flex items-center gap-1.5">
-        <span className="inline-block h-3 w-3 rounded-full border-2 border-accent bg-accent/25" /> Read, counts
+        <span className="inline-block h-3 w-3 border-2 border-pin bg-pin/25" /> Read, counts
       </span>
       <span className="flex items-center gap-1.5">
-        <span className="inline-block h-3 w-4 rounded-[2px] border border-dashed border-ink-3" /> Planned, counts once you finish it
+        <span className="inline-block h-3 w-4 border border-dashed border-ink-3" /> Planned, counts once you finish it
       </span>
       {lines > 0 && (
-        <span className="font-medium text-moss">
+        <span className="font-medium text-ink">
           {lines === total ? "Every line. Blackout!" : `Bingo × ${lines}`}
         </span>
       )}
@@ -239,9 +239,9 @@ function Celebration({ lines, total }: { lines: number; total: number }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-live="polite">
       {pieces.map((p) => (
-        <span key={p.key} className="bingo-confetti absolute h-2 w-1.5 rounded-[1px]" style={p.style} />
+        <span key={p.key} className="bingo-confetti absolute h-2 w-1.5" style={p.style} />
       ))}
-      <span className="bingo-banner rounded-[4px] border-2 border-moss bg-paper px-5 py-2 font-serif text-3xl text-moss shadow-book sm:text-5xl">
+      <span className="display bingo-banner border-2 border-ink bg-paper px-5 py-2 text-3xl text-ink sm:text-5xl">
         {lines === total ? "Blackout!" : "Bingo!"}
       </span>
     </div>
@@ -280,21 +280,21 @@ function SquarePicker({
   const finishedFit = finished.filter(fits);
   const plannedFit = planned.filter(fits);
   return (
-    <div className="flex max-w-2xl flex-col gap-4 rounded-[4px] border border-rule-strong bg-paper-raised p-4 shadow-book">
+    <div className="flex max-w-2xl flex-col gap-4 bg-lining p-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-0.5">
           <span className="label">{judged ? "Square · you decide" : "Square"}</span>
-          <span className="font-serif text-2xl leading-tight">{label}</span>
+          <span className="display text-2xl">{label}</span>
         </div>
-        <button type="button" className="text-sm text-ink-3 hover:text-ink" onClick={onClose}>
+        <button type="button" className="text-sm text-ink-2 hover:text-ink" onClick={onClose}>
           Close
         </button>
       </div>
       {placed && (
-        <div className="flex items-center justify-between gap-3 border-b border-rule pb-3 text-sm">
+        <div className="flex items-center justify-between gap-3 pb-3 text-sm">
           <span>
-            On this square: <span className="font-serif">{placed.title}</span>
-            <span className="text-ink-3">{placed.counts ? " · read, counts" : " · planned, counts once you finish it during the challenge"}</span>
+            On this square: <span className="font-semibold">{placed.title}</span>
+            <span className="text-ink-2">{placed.counts ? " · read, counts" : " · planned, counts once you finish it during the challenge"}</span>
           </span>
           <Button size="sm" variant="quiet" disabled={pending} onClick={onClear}>
             Take it off
@@ -324,15 +324,15 @@ function AlreadyRead({ title, window, pending, onAnswer, onBack }: { title: stri
   const [day, setDay] = useState(latest);
   const started = window.today >= window.startsOn;
   return (
-    <div className="flex flex-col gap-4 border-t border-rule pt-4">
-      <p className="font-serif text-xl leading-snug">Have you read {title} already?</p>
+    <div className="flex flex-col gap-4 border-t border-sunk pt-4">
+      <p className="display text-xl">Have you read {title} already?</p>
       {started && (
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-sm text-ink-2">
             Finished on
-            <Input type="date" value={day} min={window.startsOn} max={latest} onChange={(e) => setDay(e.target.value)} className="h-9 w-44 text-sm" />
+            <Input type="date" value={day} min={window.startsOn} max={latest} onChange={(e) => setDay(e.target.value)} className="w-44" />
           </label>
-          <Button size="sm" variant="accent" disabled={pending || !day} onClick={() => onAnswer(day)}>
+          <Button size="sm" disabled={pending || !day} onClick={() => onAnswer(day)}>
             Yes, it counts
           </Button>
         </div>
@@ -341,11 +341,11 @@ function AlreadyRead({ title, window, pending, onAnswer, onBack }: { title: stri
         <Button size="sm" variant="line" disabled={pending} onClick={() => onAnswer()}>
           Not yet, pencil it in
         </Button>
-        <button type="button" className="text-sm text-ink-3 hover:text-ink" onClick={onBack}>
+        <button type="button" className="text-sm text-ink-2 hover:text-ink" onClick={onBack}>
           Pick another book
         </button>
       </div>
-      {started && <p className="text-xs text-ink-3">Only books finished during the challenge count. Read it before then? Pencil it in, and it counts if you read it again.</p>}
+      {started && <p className="text-sm text-ink-2">Only books finished during the challenge count. Read it before then? Pencil it in, and it counts if you read it again.</p>}
     </div>
   );
 }
@@ -355,22 +355,22 @@ function Choices({ title, books, onPick, disabled, tone, collapsed = false }: { 
   const shown = all ? books.slice(0, 40) : books.slice(0, 6);
   return (
     <div className="flex flex-col gap-1.5">
-      <span className={`label ${tone === "moss" ? "text-moss" : ""}`}>{title}</span>
+      <span className={`label ${tone === "moss" ? "text-ink" : ""}`}>{title}</span>
       <ul className="grid gap-1 sm:grid-cols-2">
         {shown.map((b) => (
           <li key={b.workId}>
-            <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
+            <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
               <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" className="w-8 shrink-0" />
               <span className="flex min-w-0 flex-col">
-                <span className="truncate font-serif text-[15px]">{b.title}</span>
-                {b.author && <span className="truncate text-xs text-ink-3">{b.author}</span>}
+                <span className="truncate text-[15px] font-semibold">{b.title}</span>
+                {b.author && <span className="truncate text-sm text-ink-2">{b.author}</span>}
               </span>
             </button>
           </li>
         ))}
       </ul>
       {books.length > shown.length && (
-        <button type="button" className="self-start text-xs text-ink-3 underline-offset-4 hover:text-ink hover:underline" onClick={() => setAll(true)}>
+        <button type="button" className="self-start text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline" onClick={() => setAll(true)}>
           Show {books.length - shown.length} more
         </button>
       )}
@@ -384,7 +384,7 @@ function Search({ onPick, disabled }: { onPick: (workId: string, title: string) 
   const [found, setFound] = useState<FoundBook[] | null>(null);
   const { pending, error, go } = useAction();
   return (
-    <div className="flex flex-col gap-2 border-t border-rule pt-3">
+    <div className="flex flex-col gap-2 border-t border-sunk pt-3">
       <span className="label">Or find any book</span>
       <form
         className="flex gap-2"
@@ -397,22 +397,22 @@ function Search({ onPick, disabled }: { onPick: (workId: string, title: string) 
           });
         }}
       >
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or author" className="h-9 text-sm" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Title or author"  />
         <Button size="sm" variant="line" disabled={pending || q.trim().length < 2}>
           {pending ? "Looking…" : "Search"}
         </Button>
       </form>
       <ErrorText>{error}</ErrorText>
-      {found && found.length === 0 && <p className="text-sm text-ink-3">Nothing found.</p>}
+      {found && found.length === 0 && <p className="text-sm text-ink-2">Nothing found.</p>}
       {found && found.length > 0 && (
         <ul className="grid gap-1 sm:grid-cols-2">
           {found.slice(0, 8).map((b) => (
             <li key={b.workId}>
-              <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 rounded-[3px] p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
+              <button type="button" disabled={disabled} onClick={() => onPick(b.workId, b.title)} className="flex w-full items-center gap-3 p-1.5 text-left hover:bg-ink/[0.05] disabled:opacity-60">
                 <Cover seed={b.workId} title={b.title} authors={b.authors} url={b.coverUrl} size="sm" className="w-8 shrink-0" />
                 <span className="flex min-w-0 flex-col">
-                  <span className="truncate font-serif text-[15px]">{b.title}</span>
-                  <span className="truncate text-xs text-ink-3">{[b.authors[0], b.year].filter(Boolean).join(" · ")}</span>
+                  <span className="truncate text-[15px] font-semibold">{b.title}</span>
+                  <span className="truncate text-sm text-ink-2">{[b.authors[0], b.year].filter(Boolean).join(" · ")}</span>
                 </span>
               </button>
             </li>
@@ -430,7 +430,7 @@ function Tray({ finished, planned, onDragStart, onDragEnd }: { finished: BingoCa
   return (
     <div className="flex max-w-2xl flex-col gap-3">
       <div className="flex items-baseline justify-between gap-3">
-        <div className="flex gap-1 text-[13px]" role="tablist">
+        <div className="flex gap-1 text-sm" role="tablist">
           {(["finished", "planned"] as const).map((t) => (
             <button
               key={t}
@@ -438,16 +438,16 @@ function Tray({ finished, planned, onDragStart, onDragEnd }: { finished: BingoCa
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className="rounded-full border border-transparent px-3 py-1 text-ink-2 hover:text-ink aria-selected:border-ink aria-selected:text-ink"
+              className="choice"
             >
               {t === "finished" ? `Read (${finished.length})` : `To read (${planned.length})`}
             </button>
           ))}
         </div>
-        <span className="hidden text-xs text-ink-3 sm:inline">Drag a cover onto a square</span>
+        <span className="hidden text-sm text-ink-2 sm:inline">Drag a cover onto a square</span>
       </div>
       {books.length === 0 ? (
-        <p className="text-sm text-ink-3">{tab === "finished" ? "Books you finish during the challenge land here." : "Nothing left in your library to plan with."}</p>
+        <p className="text-sm text-ink-2">{tab === "finished" ? "Books you finish during the challenge land here." : "Nothing left in your library to plan with."}</p>
       ) : (
         <ul className="-mx-1 flex gap-2.5 overflow-x-auto px-1 pt-1 pb-2">
           {books.slice(0, 60).map((b, i) => (
@@ -466,7 +466,7 @@ function Tray({ finished, planned, onDragStart, onDragEnd }: { finished: BingoCa
               >
                 <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" className={tab === "planned" ? "opacity-80" : ""} />
                 {b.fits.length > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-moss px-1 text-[9px] font-semibold text-paper" aria-hidden>
+                  <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center bg-ink px-1 text-[9px] font-semibold text-paper" aria-hidden>
                     {b.fits.length}
                   </span>
                 )}

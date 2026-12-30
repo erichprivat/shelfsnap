@@ -15,24 +15,24 @@ export function Welcome({ name }: { name: string | null }) {
     <div className="mx-auto flex max-w-2xl flex-col gap-10">
       <header className="flex flex-col gap-3">
         <span className="label">Welcome{name ? `, ${name}` : ""}</span>
-        <h1 className="font-serif text-[2.6rem] leading-[1.05] sm:text-[3.2rem]">Let&apos;s get your library going.</h1>
+        <h1 className="display text-[2.6rem] sm:text-[3.2rem]">Let&apos;s get your library going.</h1>
         <p className="text-[15px] text-ink-2">Five small steps, a couple of minutes. Each one makes Readmoth useful straight away, and Home keeps track of where you are.</p>
       </header>
 
-      <ol className="flex flex-col border-t border-rule">
+      <ol className="flex flex-col border-t border-sunk">
         {STEPS.map(([title, body], i) => (
-          <li key={title} className="flex items-baseline gap-4 border-b border-rule py-4">
-            <span className="font-mono text-xs text-ink-3">0{i + 1}</span>
+          <li key={title} className="flex items-baseline gap-4 py-4">
+            <span className="data text-ink-2">0{i + 1}</span>
             <span className="flex flex-col gap-0.5">
-              <span className={`font-serif text-xl ${i === 0 ? "" : "text-ink-2"}`}>{title}</span>
-              <span className="text-sm text-ink-3">{body}</span>
+              <span className={`display text-xl ${i === 0 ? "" : "text-ink-2"}`}>{title}</span>
+              <span className="text-sm text-ink-2">{body}</span>
             </span>
           </li>
         ))}
       </ol>
 
       <section className="flex flex-col gap-4">
-        <LinkButton href="/profile?next=/home" variant="accent" size="lg" className="self-start">
+        <LinkButton href="/profile?next=/home" size="lg" className="self-start">
           Make my bookplate
         </LinkButton>
         <h2 className="label mt-4">Or start with your books</h2>
@@ -47,7 +47,7 @@ export function Welcome({ name }: { name: string | null }) {
             Find a book
           </LinkButton>
         </div>
-        <Link href="/home" className="self-start text-sm text-ink-3 underline-offset-4 hover:text-ink hover:underline">
+        <Link href="/home" className="self-start text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           Look around first
         </Link>
       </section>

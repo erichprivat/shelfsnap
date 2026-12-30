@@ -31,7 +31,7 @@ const TONE: Record<State, { label: string; dot: string; text: string }> = {
   rejected: { label: "Skipped", dot: "bg-ink-3", text: "text-ink-3" },
 };
 
-const ADDED_BY_HAND = { label: "Added by hand", dot: "bg-moss", text: "text-moss" };
+const ADDED_BY_HAND = { label: "Added by hand", dot: "bg-ink", text: "text-ink" };
 
 const COMMITTED = {
   added: { label: "Added", dot: "bg-moss", text: "text-moss" },
@@ -69,8 +69,8 @@ export function Review({
 
   if (status === "failed") {
     return (
-      <div className="flex flex-col items-start gap-5 border-l-2 border-accent py-2 pl-6">
-        <h1 className="font-serif text-3xl">We couldn&apos;t read that photo</h1>
+      <div className="flex flex-col items-start gap-5 border-l-2 border-pin py-2 pl-6">
+        <h1 className="display text-3xl">We couldn&apos;t read that photo</h1>
         <p className="text-ink-2">{error}</p>
         <div className="flex gap-2">
           {hasPhoto && (
@@ -90,9 +90,9 @@ export function Review({
   const committed = status === "committed";
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-2 border-b border-rule pb-6">
+      <header className="flex flex-col gap-2">
         <span className="label">{place ?? "Shelf not chosen"}</span>
-        <h1 className="font-serif text-[2.2rem] leading-tight sm:text-[2.8rem]">
+        <h1 className="display text-[2.2rem] sm:text-[2.8rem]">
           {committed ? (added !== null ? `${plural(added, "book")} added` : "Added to your library") : spines.length === 0 ? "No spines found" : `${plural(spines.length, "spine")} found`}
         </h1>
         {!committed && spines.length > 0 && (
@@ -115,7 +115,7 @@ export function Review({
       {spines.length > 0 && (
         <div className={hasPhoto ? "grid gap-8 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] xl:items-start" : "max-w-3xl"}>
           {hasPhoto && (
-            <figure className="relative overflow-hidden bg-ink/90 xl:sticky xl:top-8">
+            <figure className="relative overflow-hidden bg-lining xl:sticky xl:top-8">
               {/* eslint-disable-next-line @next/next/no-img-element -- private, auth-checked photo */}
               <img src={`/api/snaps/${sessionId}/photo`} alt="Your shelf" className="block h-auto w-full" />
               {spines.map((s) =>
@@ -131,7 +131,7 @@ export function Review({
                     style={{ left: `${s.box.x * 100}%`, top: `${s.box.y * 100}%`, width: `${s.box.w * 100}%`, height: `${s.box.h * 100}%` }}
                     aria-label={`Spine ${s.ordinal + 1}`}
                   >
-                    <span className={`absolute -top-2.5 left-1/2 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center rounded-full px-1 font-mono text-[10px] text-paper ${TONE[s.state].dot}`}>
+                    <span className={`absolute -top-2.5 left-1/2 flex h-5 min-w-5 -translate-x-1/2 items-center justify-center px-1 data text-paper ${TONE[s.state].dot}`}>
                       {s.ordinal + 1}
                     </span>
                   </button>
@@ -141,7 +141,7 @@ export function Review({
           )}
 
           <div className="flex flex-col gap-5">
-            <ol className="flex flex-col border-t border-rule">
+            <ol className="flex flex-col border-t border-sunk">
               {spines.map((s) => (
                 <SpineRow key={s.id} sessionId={sessionId} spine={s} active={active === s.ordinal} locked={committed} onFocus={() => setActive(s.ordinal)} />
               ))}
@@ -152,7 +152,7 @@ export function Review({
       )}
 
       {!committed && spines.length > 0 && (
-        <div className="sticky bottom-20 z-20 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-rule-strong bg-paper/95 px-4 py-4 backdrop-blur sm:mx-0 sm:px-0 lg:bottom-0">
+        <div className="sticky bottom-20 z-20 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-ink-2 bg-paper/95 px-4 py-4 backdrop-blur sm:mx-0 sm:px-0 lg:bottom-0">
           <span className="text-sm text-ink-2">
             <span className="num font-medium text-ink">{confirmed}</span> ready to add
             {matched > 0 && <> · {matched} matched, not yet confirmed</>}
@@ -164,7 +164,6 @@ export function Review({
               </Button>
             )}
             <Button
-              variant="accent"
               disabled={pending || confirmed === 0}
               onClick={() =>
                 go(async () => {
@@ -217,22 +216,22 @@ function SpineRow({ sessionId, spine, active, locked, onFocus }: { sessionId: st
       id={`spine-${spine.ordinal}`}
       onFocusCapture={onFocus}
       onMouseEnter={onFocus}
-      className={`grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-3 border-b border-rule py-4 transition-colors sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] ${active ? "bg-ink/[0.03]" : ""} ${spine.state === "rejected" ? "opacity-55" : ""}`}
+      className={`grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-3 py-4 transition-colors sm:grid-cols-[1.5rem_minmax(0,1fr)_auto] ${active ? "bg-ink/[0.03]" : ""} ${spine.state === "rejected" ? "opacity-55" : ""}`}
     >
-      <span className="num pt-1 text-right font-mono text-xs text-ink-3">{spine.ordinal + 1}</span>
+      <span className="num pt-1 text-right data text-ink-2">{spine.ordinal + 1}</span>
       <div className="flex min-w-0 flex-col gap-2.5">
         {spine.chosen && !pickable ? (
           <BookLine book={spine.chosen} />
         ) : (
-          <span className="font-mono text-[13px] break-words text-ink-2">“{spine.rawText}”</span>
+          <span className="data break-words text-ink-2">“{spine.rawText}”</span>
         )}
-        <div className="flex min-w-0 items-center gap-2 text-xs">
+        <div className="flex min-w-0 items-center gap-2 text-sm">
           <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`} />
           <span className={`font-medium whitespace-nowrap ${tone.text}`} title={byHand ? undefined : `Read from the spine as “${spine.rawText}”`}>
             {tone.label}
           </span>
           {!locked && !pickable && !searching && (
-            <button className="ml-1 text-ink-3 underline-offset-4 hover:text-ink hover:underline" onClick={() => setSearching(true)}>
+            <button className="ml-1 text-ink-2 underline-offset-4 hover:text-ink hover:underline" onClick={() => setSearching(true)}>
               Wrong book?
             </button>
           )}
@@ -245,7 +244,7 @@ function SpineRow({ sessionId, spine, active, locked, onFocus }: { sessionId: st
                 key={c.editionId}
                 disabled={pending}
                 onClick={() => go(() => confirmSpineAction(sessionId, spine.id, c.editionId))}
-                className="rounded-[3px] border border-rule p-2 text-left transition-colors hover:border-ink"
+                className="border border-sunk p-2 text-left transition-colors hover:border-ink"
               >
                 <BookLine book={c} compact />
               </button>
@@ -253,7 +252,7 @@ function SpineRow({ sessionId, spine, active, locked, onFocus }: { sessionId: st
             {searching ? (
               picker
             ) : (
-              <button className="self-start text-[13px] text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => setSearching(true)}>
+              <button className="self-start text-sm text-ink-2 underline underline-offset-4 hover:text-ink" onClick={() => setSearching(true)}>
                 {spine.candidates.length ? "None of these — search" : "Search for it"}
               </button>
             )}
@@ -299,12 +298,12 @@ function MissedBook({ sessionId, spines }: { sessionId: string; spines: ReviewSp
   }
   const label = (s: ReviewSpine) => s.chosen?.title ?? `“${s.rawText.slice(0, 30)}”`;
   return (
-    <div className="flex flex-col gap-3 border border-rule bg-paper-raised p-4">
-      <span className="font-serif text-lg">Add a missed book</span>
+    <div className="flex flex-col gap-3 bg-lining p-4">
+      <span className="text-lg font-semibold">Add a missed book</span>
       {spines.length > 0 && (
         <label className="flex flex-col gap-1.5">
           <span className="label">Where does it stand?</span>
-          <Select value={after} onChange={(e) => setAfter(e.target.value)} className="h-9 text-sm sm:max-w-sm">
+          <Select value={after} onChange={(e) => setAfter(e.target.value)} className="sm:max-w-sm">
             <option value="start">At the start of the shelf</option>
             {spines.map((s) => (
               <option key={s.id} value={String(s.ordinal)}>
@@ -352,7 +351,7 @@ function MatchAgain({ sessionId, catalogueError, auto }: { sessionId: string; ca
   }
   if (catalogueError) {
     return (
-      <div className="mt-3 flex flex-col items-start gap-3 border-l-2 border-ochre py-1 pl-4">
+      <div className="mt-3 flex flex-col items-start gap-3 border-l-2 border-pin py-1 pl-4">
         <p className="text-[15px] text-ink-2">
           <span className="font-medium text-ink">Couldn&apos;t reach the book catalogue.</span> The spines were read fine, but we couldn&apos;t look them up. Matching again is free.
         </p>
@@ -365,7 +364,7 @@ function MatchAgain({ sessionId, catalogueError, auto }: { sessionId: string; ca
     );
   }
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-ink-3">
+    <div className="mt-1 flex flex-wrap items-center gap-3 text-sm text-ink-2">
       <button type="button" disabled={pending} onClick={run} className="underline decoration-rule-strong underline-offset-4 hover:text-ink disabled:opacity-50">
         {pending ? "Matching…" : "Match again"}
       </button>

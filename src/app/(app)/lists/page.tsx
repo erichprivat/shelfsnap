@@ -6,7 +6,7 @@ import { listsSharedWith } from "@/domain/list-shares";
 import { listBooks, listGoal, listProgress, listsFor, type ListGoal } from "@/domain/lists";
 import { formatDate } from "@/lib/labels";
 import { Cover } from "@/components/cover";
-import { ReaderPlate } from "@/components/reader-plate";
+import { ReaderMoth } from "@/components/reader-moth";
 import { PageHead, ProgressBar } from "@/components/ui";
 import { plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
@@ -22,7 +22,7 @@ export default async function ListsPage() {
   const today = todayUtc();
   return (
     <div className="flex flex-col gap-10">
-      <PageHead eyebrow="Lists" title="Lists" actions={<NewList />}>
+      <PageHead title="Lists" actions={<NewList />}>
         Reading plans, gift ideas, the books you&apos;d save in a fire. Lists can hold books you don&apos;t own yet.
       </PageHead>
       {lists.length === 0 ? (
@@ -41,7 +41,7 @@ export default async function ListsPage() {
       )}
       {fromFriends.length > 0 && (
         <section className="flex flex-col gap-6">
-          <h2 className="border-b border-rule pb-2 font-serif text-2xl">Shared with you</h2>
+          <h2 className="display text-2xl">Shared with you</h2>
           <ul className="grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
             {fromFriends.map((l) => (
               <li key={l.id}>
@@ -49,9 +49,9 @@ export default async function ListsPage() {
                   <Fan items={l.items} />
                   <div className="flex flex-col gap-1">
                     <span className="label flex items-center gap-2">
-                      {l.fromPlate && <ReaderPlate plate={l.fromPlate} size={20} />}
+                      {l.fromMoth && <ReaderMoth moth={l.fromMoth} size={20} />}
                       From <span className="normal-case">{l.from}</span>
-                      {!l.seen && <span className="ml-2 text-accent">New</span>}
+                      {!l.seen && <span className="ml-2 text-pin-text">New</span>}
                     </span>
                     <ListCaption name={l.name} shared={false} progress={progressOf(l)} goal={null} />
                   </div>
@@ -68,14 +68,14 @@ export default async function ListsPage() {
 function ListCaption({ name, shared, progress: p, goal }: { name: string; shared: boolean; progress: ReturnType<typeof listProgress>; goal: ListGoal | null }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="font-serif text-xl group-hover:underline">{name}</span>
-      <span className="text-sm text-ink-3">
+      <span className="display text-xl group-hover:underline">{name}</span>
+      <span className="text-sm text-ink-2">
         {p.total === 0 ? "No books yet" : p.read === p.total ? `All ${plural(p.total, "book")} read` : `${p.read} of ${plural(p.total, "book")} read`}
         {p.reading > 0 && ` · ${p.reading} reading`}
         {shared && " · shared"}
       </span>
       {goal && goal.status !== "done" && (
-        <span className={`text-sm ${goal.status === "overdue" ? "text-accent" : "text-ink-2"}`}>
+        <span className={`text-sm ${goal.status === "overdue" ? "text-pin-text" : "text-ink-2"}`}>
           {goal.target < p.total ? `Goal: ${goal.target}` : "Goal: all"}
           {goal.dueOn ? ` by ${formatDate(goal.dueOn, { year: false })}` : ""} · {goal.left} to go
         </span>
@@ -96,7 +96,7 @@ function Fan({ items }: { items: FanItem[] }) {
           <Cover seed={it.workId} title={it.work.title} authors={it.work.authors} url={it.work.editions.find((e) => e.coverUrl)?.coverUrl ?? null} size="sm" />
         </div>
       ))}
-      {items.length === 0 && <span className="pb-3 text-sm text-ink-3">Empty</span>}
+      {items.length === 0 && <span className="pb-3 text-sm text-ink-2">Empty</span>}
     </div>
   );
 }

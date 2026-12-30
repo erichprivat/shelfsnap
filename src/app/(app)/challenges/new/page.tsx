@@ -16,10 +16,10 @@ export default async function NewChallengePage() {
   const years = Number(today.slice(5, 7)) >= 10 ? [year + 1, year] : [year, year + 1];
   return (
     <div className="flex flex-col gap-10">
-      <Link href="/challenges" className="text-sm text-ink-3 hover:text-ink">
+      <Link href="/challenges" className="text-sm text-ink-2 hover:text-ink">
         ← Challenges
       </Link>
-      <PageHead eyebrow="Goals & challenges" title="New challenge">
+      <PageHead title="New challenge">
         Pick a kind, make it yours, then share the invite link with whoever you like.
       </PageHead>
       <Builder years={years} initialCard={randomCard("classic")} />

@@ -45,7 +45,7 @@ export function FindBook() {
           if (q.trim().length >= 2) search(q);
         }}
       >
-        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="“The Summer Book”, “Tove Jansson” or 9780…" aria-label="Title, author or ISBN" className="h-12 text-base" autoFocus />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="“The Summer Book”, “Tove Jansson” or 9780…" aria-label="Title, author or ISBN" className="text-base" autoFocus />
         <div className="flex gap-2">
           <Button size="lg" disabled={pending || q.trim().length < 2}>
             {pending ? "Searching…" : "Search"}
@@ -71,7 +71,7 @@ export function FindBook() {
       <ErrorText>{error}</ErrorText>
       {results && results.length === 0 && !manual && <p className="text-ink-2">No books found. Try fewer words or the ISBN — or add it by hand below.</p>}
       {results && results.length > 0 && (
-        <ul className="flex flex-col border-t border-rule">
+        <ul className="flex flex-col border-t border-sunk">
           {results.map((b) => (
             <Result key={b.workId} book={b} />
           ))}
@@ -118,21 +118,21 @@ function Result({ book }: { book: FoundBook }) {
       else setError(res.error ?? null);
     });
   return (
-    <li className="flex gap-4 border-b border-rule py-4">
+    <li className="flex gap-4 py-4">
       <Link href={`/book/${book.workId}`} className="w-14 shrink-0">
         <Cover seed={book.workId} title={book.title} authors={book.authors} url={book.coverUrl} size="sm" />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <Link href={`/book/${book.workId}`} className="flex min-w-0 flex-col">
-          <span className="font-serif text-lg leading-snug hover:underline">{book.title}</span>
-          <span className="text-sm text-ink-3">
+          <span className="text-lg leading-snug hover:underline font-semibold">{book.title}</span>
+          <span className="text-sm text-ink-2">
             {book.authors.slice(0, 2).join(", ") || "Unknown author"}
             {book.year ? ` · ${book.year}` : ""}
           </span>
         </Link>
         <div className="flex shrink-0 flex-col items-start gap-1 sm:items-end">
           {done ? (
-            <span className="text-sm text-moss">{done}</span>
+            <span className="text-sm text-ink">{done}</span>
           ) : (
             <div className="flex gap-2">
               <Button size="sm" disabled={pending} onClick={() => act(() => addCopyAction(book.workId, { editionId: book.editionId }), "Added to your library")}>
@@ -144,7 +144,7 @@ function Result({ book }: { book: FoundBook }) {
             </div>
           )}
           {error && (
-            <span className="text-xs text-accent">
+            <span className="text-sm text-pin-text">
               {error}{" "}
               <Link href={`/book/${book.workId}`} className="underline">
                 Open book
@@ -198,8 +198,8 @@ function Scanner({ onCode, onError }: { onCode: (code: string) => void; onError:
   return (
     <div className="relative aspect-video max-w-xl overflow-hidden bg-ink">
       <video ref={video} className="h-full w-full object-cover" muted playsInline />
-      <span className="absolute inset-x-[15%] top-1/2 h-px bg-accent" />
-      <span className="absolute inset-x-0 bottom-0 bg-ink/70 px-3 py-2 text-xs text-paper">Point at the barcode on the back cover</span>
+      <span className="absolute inset-x-[15%] top-1/2 h-px bg-pin" />
+      <span className="absolute inset-x-0 bottom-0 bg-lining px-3 py-2 text-sm text-paper">Point at the barcode on the back cover</span>
     </div>
   );
 }

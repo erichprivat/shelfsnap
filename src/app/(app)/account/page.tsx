@@ -1,79 +1,107 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { signOutAction } from "@/app/actions/account";
 import { and, eq, inArray } from "drizzle-orm";
+import { signOutAction } from "@/app/actions/account";
+import { BadgeArt } from "@/components/badge-art";
+import { ReaderMoth } from "@/components/reader-moth";
+import { Button, buttonClass, LinkButton } from "@/components/ui";
 import { db } from "@/db";
 import { account, user as userTable } from "@/db/schema";
+import { badgesFor } from "@/domain/badges";
 import { libraryItems } from "@/domain/library";
-import { Button, LinkButton, PageHead } from "@/components/ui";
-import { ReaderPlate } from "@/components/reader-plate";
-import { plateOf, readerName } from "@/domain/profile";
+import { mothCaption, mothOf } from "@/domain/moths";
+import { readerName } from "@/domain/profile";
 import { plural } from "@/lib/labels";
 import { enabledSocialProviders, requireUser } from "@/server/auth";
 import { DeleteAccount } from "./delete-account";
 import { LoanReminders } from "./loan-reminders";
 import { SignInMethods } from "./sign-in-methods";
 
-export const metadata: Metadata = { title: "Account" };
+export const metadata: Metadata = { title: "You" };
 
 function Row({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
-    <section className="grid gap-3 border-b border-rule py-7 sm:grid-cols-[13rem_1fr_auto] sm:items-start sm:gap-8">
-      <h2 className="font-serif text-xl leading-tight">{title}</h2>
-      <div className="flex max-w-lg flex-col gap-2 text-[15px] text-ink-2">{children}</div>
-      {aside && <div className="flex shrink-0 sm:justify-end">{aside}</div>}
+    <section className="drawer grid gap-3 p-5 sm:grid-cols-[13rem_1fr_auto] sm:items-start sm:gap-8">
+      <h2 className="display text-xl">{title}</h2>
+      <div className="flex max-w-xl flex-col gap-2">{children}</div>
+      {aside && <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">{aside}</div>}
     </section>
   );
 }
 
+/** Everything about the reader in one place: who they are to others, then their settings. */
 export default async function AccountPage({ searchParams }: PageProps<"/account">) {
   const user = await requireUser();
-  const books = (await libraryItems(db, user.id)).length;
-  const linked = enabledSocialProviders.length
-    ? await db.select({ id: account.id, providerId: account.providerId }).from(account).where(and(eq(account.userId, user.id), inArray(account.providerId, enabledSocialProviders)))
-    : [];
+  const [items, moth, badges, prefs, linked] = await Promise.all([
+    libraryItems(db, user.id),
+    mothOf(db, user.id),
+    badgesFor(db, user.id),
+    db.query.user.findFirst({ where: eq(userTable.id, user.id) }),
+    enabledSocialProviders.length
+      ? db.select({ id: account.id, providerId: account.providerId }).from(account).where(and(eq(account.userId, user.id), inArray(account.providerId, enabledSocialProviders)))
+      : [],
+  ]);
   const connected = enabledSocialProviders.flatMap((provider) => linked.filter((a) => a.providerId === provider).map((a) => ({ provider, id: a.id })));
   const connectFailed = (await searchParams).connect === "failed";
-  const prefs = await db.query.user.findFirst({ where: eq(userTable.id, user.id) });
+  const earned = badges.filter((b) => b.tier > 0).sort((a, b) => b.tier - a.tier || b.count - a.count);
   return (
-    <div className="flex flex-col">
-      <PageHead eyebrow="Account" title="Your account" />
-      <Row
-        title="Your bookplate"
-        aside={
-          <LinkButton href="/profile" variant="line">
-            {prefs?.handle ? "Edit" : "Make it"}
-          </LinkButton>
-        }
-      >
-        <div className="flex items-center gap-3">
-          {prefs && <ReaderPlate plate={plateOf(prefs)} size={40} />}
-          <div className="flex flex-col">
-            <span className="text-ink">{prefs?.handle ? readerName(prefs) : "Not made yet"}</span>
+    <div className="flex flex-col gap-3">
+      <section className="grid items-center gap-6 pb-5 sm:grid-cols-[18rem_1fr]">
+        <div className="drawer grid place-items-center p-5">
+          <ReaderMoth moth={moth} className="max-w-60" />
+        </div>
+        <div className="flex flex-col items-start gap-3">
+          <h1 className="display text-[2.4rem] sm:text-[3.25rem]">{prefs?.handle ? readerName(prefs) : "You"}</h1>
+          <p className="tag">
+            <b>Your moth</b>
+            {mothCaption(moth)}
+          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <LinkButton href="/profile">{prefs?.handle ? "Edit profile" : "Add your name"}</LinkButton>
             {prefs?.handle && (
-              <Link href={`/u/${prefs.handle}`} className="text-sm text-ink-3 hover:text-ink">
-                @{prefs.handle} · see your profile
-              </Link>
+              <LinkButton href={`/u/${prefs.handle}`} variant="line">
+                See what others see
+              </LinkButton>
             )}
           </div>
         </div>
-        <p>Your name, handle and stamp: how friends recognise you. Your library stays private.</p>
+      </section>
+
+      <Row
+        title="Badges"
+        aside={
+          <LinkButton href="/badges" variant="line">
+            All badges
+          </LinkButton>
+        }
+      >
+        {earned.length ? (
+          <ul className="flex flex-wrap gap-2">
+            {earned.slice(0, 8).map((b) => (
+              <li key={b.id}>
+                <BadgeArt id={b.id} tier={b.tier} size={52} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>Your first finished book of a genre earns its badge.</p>
+        )}
       </Row>
       <Row
         title="Friends"
         aside={
-          <div className="flex gap-2">
+          <>
             <LinkButton href="/friends" variant="line">
               Friends
             </LinkButton>
             <LinkButton href="/invite" variant="line">
-              Invite link
+              Invite someone
             </LinkButton>
-          </div>
+          </>
         }
       >
-        <p>Friends see what you&apos;re reading and have just finished. Your personal link lets new friends join Readmoth.</p>
+        <p>Friends see what you&apos;re reading and have just finished. Your invite link lets new people join.</p>
       </Row>
       <Row
         title="Signed in"
@@ -83,56 +111,47 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
           </form>
         }
       >
-        <p className="text-ink">{user.email}</p>
-        <p>Sign-in links go to this address. There is no password to forget.</p>
+        <p className="font-semibold break-all">{user.email}</p>
+        <p>Sign-in links go to this address. There is no password.</p>
       </Row>
       {enabledSocialProviders.length > 0 && (
-        <Row title="Sign in faster">
+        <Row title="Google">
           <p>Connect your Google account to sign in with one tap. It works even if it uses a different address.</p>
           <SignInMethods providers={enabledSocialProviders} connected={connected} failed={connectFailed} />
         </Row>
       )}
       <Row title="Loan reminders" aside={<LoanReminders on={prefs?.loanReminders ?? true} />}>
-        <p>When a book you lent has a due date, we email you the day before it&apos;s due, and once if it&apos;s late. Nothing goes to the person who has it.</p>
+        <p>When a book you lent has a due date, we email you the day before, and once if it&apos;s late. The person who has it hears nothing.</p>
       </Row>
       <Row
-        title="Take it with you"
+        title="Export"
         aside={
-          <a
-            href="/api/export"
-            download
-            className="inline-flex h-10 items-center justify-center rounded-[3px] bg-ink px-4 text-sm font-medium whitespace-nowrap text-paper transition-colors hover:bg-ink/85"
-          >
+          <a href="/api/export" download className={buttonClass({ variant: "line" })}>
             Download CSV
           </a>
         }
       >
+        <p>{items.length ? plural(items.length, "book") : "Your books"} as a file that Goodreads, The StoryGraph and Hardcover can read.</p>
+      </Row>
+      <Row
+        title="Feedback"
+        aside={
+          <LinkButton href="/feedback?from=/account" variant="line">
+            Send feedback
+          </LinkButton>
+        }
+      >
+        <p>A spine it misread, a confusing screen, something you miss. Every message is read.</p>
+      </Row>
+      <Row title="Privacy">
         <p>
-          Your library is yours. The export holds {books ? plural(books, "book") : "every book"} with ratings, reviews, read dates, shelves
-          and lending, in the Goodreads format that The StoryGraph, Hardcover and Readmoth itself can import.
+          <Link href="/privacy" className="link">
+            What Readmoth stores about you
+          </Link>
+          , where it lives and who helps run it.
         </p>
       </Row>
-      <Row
-        title="Tell us what's off"
-        aside={
-          <Link href="/feedback?from=/account" className="text-sm text-ink underline underline-offset-4 hover:text-accent">
-            Send feedback
-          </Link>
-        }
-      >
-        <p>A spine it misread, a screen that confused you, a feature you miss. Every message is read.</p>
-      </Row>
-      <Row
-        title="Privacy"
-        aside={
-          <Link href="/privacy" className="text-sm text-ink underline underline-offset-4 hover:text-accent">
-            Read the privacy note
-          </Link>
-        }
-      >
-        <p>What Readmoth stores, where it lives, and who helps run it, on one page.</p>
-      </Row>
-      <DeleteAccount books={books} />
+      <DeleteAccount books={items.length} />
     </div>
   );
 }

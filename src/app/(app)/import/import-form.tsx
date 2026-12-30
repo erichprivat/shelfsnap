@@ -18,9 +18,9 @@ export function ImportForm() {
       <section className="flex flex-col gap-6">
         <div className="flex flex-col gap-1">
           <span className="label">{SOURCE_LABEL[report.source]}</span>
-          <h2 className="font-serif text-3xl">{report.imported ? `${plural(report.imported, "book")} imported` : "Nothing new to import"}</h2>
+          <h2 className="display text-3xl">{report.imported ? `${plural(report.imported, "book")} imported` : "Nothing new to import"}</h2>
         </div>
-        <dl className="grid grid-cols-2 gap-px border border-rule bg-rule xl:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-px border border-sunk bg-sunk xl:grid-cols-4">
           {(report.source === "kindle"
             ? [
                 ["Books", report.imported],
@@ -36,18 +36,18 @@ export function ImportForm() {
               ]
           ).map(([k, v]) => (
             <div key={k} className="flex flex-col gap-1 bg-paper p-4">
-              <dd className="num font-serif text-3xl">{v}</dd>
+              <dd className="display num text-3xl">{v}</dd>
               <dt className="label">{k}</dt>
             </div>
           ))}
         </dl>
         {problems.length > 0 && (
-          <details className="border-t border-rule pt-4 text-sm">
+          <details className="border-t border-sunk pt-4 text-sm">
             <summary className="cursor-pointer text-ink-2">{plural(problems.length, "row")} worth a look</summary>
-            <ul className="mt-3 flex max-h-72 flex-col gap-1 overflow-y-auto font-mono text-[12px] text-ink-2">
+            <ul className="mt-3 flex max-h-72 flex-col gap-1 overflow-y-auto data text-ink-2">
               {problems.map((p, i) => (
                 <li key={i}>
-                  <span className="text-ink-3">line {p.line}</span> · {p.text}
+                  <span className="text-ink-2">line {p.line}</span> · {p.text}
                 </li>
               ))}
             </ul>
@@ -67,9 +67,9 @@ export function ImportForm() {
 
   return (
     <form action={action} className="flex flex-col gap-4">
-      <label className="flex cursor-pointer flex-col items-center justify-center gap-2 border border-dashed border-rule-strong bg-paper-raised px-6 py-14 text-center transition-colors hover:border-ink">
-        <span className="font-serif text-xl">{name ?? "Choose your export file"}</span>
-        <span className="text-sm text-ink-3">{name ? "Ready to import" : "Goodreads or StoryGraph .csv, or Kindle’s My Clippings.txt"}</span>
+      <label className="flex cursor-pointer flex-col items-center justify-center gap-2 bg-lining px-6 py-14 text-center transition-colors">
+        <span className="display text-xl">{name ?? "Choose your export file"}</span>
+        <span className="text-sm text-ink-2">{name ? "Ready to import" : "Goodreads or StoryGraph .csv, or Kindle’s My Clippings.txt"}</span>
         <input type="file" name="file" accept=".csv,text/csv,.txt,text/plain" required className="sr-only" onChange={(e) => setName(e.target.files?.[0]?.name ?? null)} />
       </label>
       <ErrorText>{state && !state.ok ? state.error : null}</ErrorText>

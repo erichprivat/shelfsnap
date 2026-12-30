@@ -13,6 +13,27 @@ export function normalizeText(s: string): string {
     .trim();
 }
 
+/**
+ * How the reader's own search compares text: spellings of the same letter are one (ß = ss, ü = ue = u,
+ * ø = o), and apostrophes don't split a word ("Finnegan's" = "finnegans").
+ */
+export function searchText(s: string): string {
+  return normalizeText(s.replace(/(\p{L})['’ʼ`´](?=\p{L})/gu, "$1"))
+    .replace(/ß/g, "ss")
+    .replace(/[æä]|ae/g, "a")
+    .replace(/[øö]|oe|œ/g, "o")
+    .replace(/ue/g, "u")
+    .replace(/å|aa/g, "a");
+}
+
+/** Every word of the query starts a word of the text: "read" finds "Reader" but not "Unread". */
+export function matchesSearch(text: string, query: string): boolean {
+  const q = searchText(query);
+  if (!q) return true;
+  const words = searchText(text).split(" ");
+  return q.split(" ").every((t) => words.some((w) => w.startsWith(t)));
+}
+
 const SERIES_SUFFIX = /\s*\(([^()]*?),?\s*#\s*[\d.]+(?:-[\d.]+)?\)\s*$/;
 
 /** "Dune (Dune Chronicles, #1)" → "Dune". */

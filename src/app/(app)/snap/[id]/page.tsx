@@ -39,7 +39,7 @@ export default async function SnapReviewPage({ params }: PageProps<"/snap/[id]">
 
   return (
     <div className="flex flex-col gap-8">
-      <Link href="/snap" className="text-sm text-ink-3 hover:text-ink">
+      <Link href="/snap" className="text-sm text-ink-2 hover:text-ink">
         ← Snap another shelf
       </Link>
       <Review sessionId={session.id} status={session.status} error={session.error} place={place} hasPhoto={!session.photoDeletedAt} catalogueError={session.catalogueError} autoMatch={needsRematch(session) && view.some((s) => s.state === "unmatched" || s.state === "ambiguous")} spines={view} />

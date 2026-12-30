@@ -7,8 +7,8 @@ export const metadata: Metadata = { title: "Privacy" };
 
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid gap-3 border-t border-rule py-8 sm:grid-cols-[12rem_1fr] sm:gap-10">
-      <h2 className="font-serif text-xl leading-tight">{title}</h2>
+    <section className="grid gap-3 border-t border-sunk py-8 sm:grid-cols-[12rem_1fr] sm:gap-10">
+      <h2 className="display text-xl">{title}</h2>
       <div className="flex flex-col gap-3 text-[15px] leading-relaxed text-ink-2 [&_strong]:font-medium [&_strong]:text-ink">{children}</div>
     </section>
   );
@@ -28,7 +28,7 @@ export default function PrivacyPage() {
       <main className="mx-auto max-w-4xl px-4 pt-8 pb-20 sm:px-8">
         <div className="flex flex-col gap-3 pb-10">
           <span className="label">Privacy · updated 15 November 2026</span>
-          <h1 className="font-serif text-[2.6rem] leading-[1.02] tracking-[-0.01em] text-balance sm:text-[3.2rem]">
+          <h1 className="display text-[2.6rem] sm:text-[3.2rem]">
             What Readmoth keeps, and why.
           </h1>
           <p className="max-w-xl text-lg text-ink-2">
@@ -91,8 +91,8 @@ export default function PrivacyPage() {
             not to you.
           </p>
           <p>
-            Questions about your data? Use <Link href="/feedback?from=/privacy" className="text-ink underline underline-offset-4 hover:text-accent">Send feedback</Link>{" "}
-            once you&apos;re signed in, or email <a href="mailto:hello@readmoth.app" className="text-ink underline underline-offset-4 hover:text-accent">hello@readmoth.app</a>.
+            Questions about your data? Use <Link href="/feedback?from=/privacy" className="text-ink underline underline-offset-4 hover:text-pin-text">Send feedback</Link>{" "}
+            once you&apos;re signed in, or email <a href="mailto:hello@readmoth.app" className="text-ink underline underline-offset-4 hover:text-pin-text">hello@readmoth.app</a>.
           </p>
         </Part>
       </main>

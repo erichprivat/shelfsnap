@@ -66,7 +66,7 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-3">
         {books.length > 8 && (
-          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by title or author" aria-label="Filter books" className="h-9 max-w-xs text-sm" />
+          <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filter by title or author" aria-label="Filter books" className="max-w-xs" />
         )}
         <button type="button" onClick={toggleAll} className="text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
           {allShown ? "Clear" : q ? `Select these ${shown.length}` : "Select all"}
@@ -74,7 +74,7 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
       </div>
 
       {done && (
-        <p role="status" className="rounded-[3px] border border-moss/40 bg-moss/[0.06] px-4 py-3 text-sm text-ink">
+        <p role="status" className="border border-ink bg-moss/[0.06] px-4 py-3 text-sm text-ink">
           Moved {plural(done.moved, "book")} to <span className="font-medium">{done.label}</span>.{" "}
           <Link href="/library" className="text-ink-2 underline underline-offset-4 hover:text-ink">
             See your shelves
@@ -95,18 +95,18 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
                 onClick={() => toggle(b.copyId)}
                 className="group flex w-full flex-col gap-2 text-left focus-visible:outline-none"
               >
-                <span className={`relative block rounded-[3px] ring-offset-2 ring-offset-paper transition ${on ? "ring-2 ring-accent" : "group-hover:-translate-y-0.5 group-focus-visible:ring-2 group-focus-visible:ring-ink"}`}>
+                <span className={`relative block ring-offset-2 ring-offset-paper transition ${on ? "ring-2 ring-accent" : "group-hover:-translate-y-0.5 group-focus-visible:ring-2 group-focus-visible:ring-ink"}`}>
                   <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} className={on ? "" : "opacity-90 group-hover:opacity-100"} />
                   <span
                     aria-hidden
-                    className={`num absolute -top-2 -right-2 flex size-7 items-center justify-center rounded-full border-2 text-[13px] font-semibold transition ${on ? "border-accent bg-accent text-accent-ink" : "border-rule-strong bg-paper text-transparent group-hover:border-ink-3"}`}
+                    className={`num absolute -top-2 -right-2 flex size-7 items-center justify-center border-2 text-sm font-semibold transition ${on ? "border-pin bg-pin text-on-pin" : "border-ink-2 bg-paper text-transparent group-hover:border-ink-3"}`}
                   >
                     {on ? n + 1 : ""}
                   </span>
                 </span>
                 <span className="flex flex-col gap-0.5">
-                  <span className="line-clamp-2 font-serif text-[15px] leading-snug">{b.title}</span>
-                  <span className="truncate text-xs text-ink-3">{b.lentTo ? `With ${b.lentTo}` : b.author}</span>
+                  <span className="line-clamp-2 text-[15px] leading-snug font-semibold">{b.title}</span>
+                  <span className="truncate text-sm text-ink-2">{b.lentTo ? `With ${b.lentTo}` : b.author}</span>
                 </span>
               </button>
             </li>
@@ -115,7 +115,7 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
       </ul>
       {shown.length === 0 && <p className="py-8 text-center text-ink-2">Nothing matches “{filter}”.</p>}
 
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-rule-strong bg-paper/95 backdrop-blur lg:bottom-0 lg:left-60 lg:pb-[env(safe-area-inset-bottom)]">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 border-t border-ink-2 bg-paper/95 backdrop-blur lg:bottom-0 lg:left-60 lg:pb-[env(safe-area-inset-bottom)]">
         <form
           className="mx-auto flex max-w-6xl flex-wrap items-end gap-3 px-4 py-3 sm:px-6"
           onSubmit={(e) => {
@@ -126,7 +126,7 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
           <span className="num min-w-[6.5rem] self-center text-sm text-ink-2">{selection.length ? `${plural(selection.length, "book")} picked` : "Pick some books"}</span>
           <label className="flex min-w-0 flex-1 basis-48 flex-col gap-1">
             <span className="label">Move to</span>
-            <Select value={target} onChange={(e) => setTarget(e.target.value)} className="h-9 text-sm">
+            <Select value={target} onChange={(e) => setTarget(e.target.value)} >
               {places.map((p) => (
                 <option key={p.id} value={p.id} disabled={p.id === from}>
                   {p.label}
@@ -140,12 +140,12 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
             <>
               <label className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
                 <span className="label">Name</span>
-                <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Hall, top shelf" className="h-9 text-sm" maxLength={60} autoFocus />
+                <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Hall, top shelf"  maxLength={60} autoFocus />
               </label>
               {places.length > 0 && (
                 <label className="flex min-w-0 flex-1 basis-40 flex-col gap-1">
                   <span className="label">Inside</span>
-                  <Select value={newParent} onChange={(e) => setNewParent(e.target.value)} className="h-9 text-sm">
+                  <Select value={newParent} onChange={(e) => setNewParent(e.target.value)} >
                     <option value="">Nowhere (a room of its own)</option>
                     {places.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -157,7 +157,7 @@ export function ShelveForm({ from, books, places }: { from: string | null; books
               )}
             </>
           )}
-          <Button size="sm" variant="accent" disabled={!ready || pending} className="h-9">
+          <Button size="sm" disabled={!ready || pending} className="h-9">
             {pending ? "Moving…" : selection.length ? `Move ${plural(selection.length, "book")}` : "Move"}
           </Button>
           {error && (

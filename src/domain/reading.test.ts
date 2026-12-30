@@ -131,7 +131,7 @@ describe("deleteReadThrough", () => {
     expect(await getStatus(db, me, work)).toBeNull();
   });
   it("keeps want-to-read when deleting old history", async () => {
-    await setStatus(db, me, work, "read", { now });
+    await setStatus(db, me, work, "read", { now: new Date("2026-05-01T12:00:00Z") });
     await setStatus(db, me, work, "want_to_read", { now });
     const [rt] = await readThroughsFor(db, me, work);
     await deleteReadThrough(db, me, rt!.id);
@@ -145,4 +145,35 @@ it("clearStatus drops the open read and keeps finished history", async () => {
   await clearStatus(db, me, work);
   expect(await getStatus(db, me, work)).toBeNull();
   expect((await readThroughsFor(db, me, work)).map((r) => r.outcome)).toEqual(["finished"]);
+});
+
+describe("taking a finish back", () => {
+  const reads = () => readThroughsFor(db, me, work);
+  it("reopens the read when it was only just marked", async () => {
+    await setStatus(db, me, work, "reading", { date: "2026-06-01", now });
+    await setStatus(db, me, work, "read", { now });
+    await setStatus(db, me, work, "reading", { now });
+    expect(await reads()).toEqual([expect.objectContaining({ outcome: "in_progress", startedAt: "2026-06-01", finishedAt: null })]);
+  });
+  it("drops it when the book goes back to unread or untracked, unless something was written", async () => {
+    await setStatus(db, me, work, "read", { now });
+    await clearStatus(db, me, work, now);
+    expect(await reads()).toEqual([]);
+    await setStatus(db, me, work, "read", { now });
+    await updateReadThrough(db, me, (await reads())[0]!.id, { rating: 8 }, now);
+    await setStatus(db, me, work, "want_to_read", { now });
+    expect(await reads()).toHaveLength(1);
+  });
+  it("keeps an older finish as history", async () => {
+    await setStatus(db, me, work, "read", { now });
+    await setStatus(db, me, work, "reading", { now: new Date("2026-07-20T12:00:00Z") });
+    expect((await reads()).map((r) => r.outcome).sort()).toEqual(["finished", "in_progress"]);
+  });
+  it("doesn't log a second read when the status is only put back", async () => {
+    await setStatus(db, me, work, "read", { now });
+    const later = new Date("2026-07-20T12:00:00Z");
+    await clearStatus(db, me, work, later);
+    await setStatus(db, me, work, "read", { now: later });
+    expect(await reads()).toHaveLength(1);
+  });
 });

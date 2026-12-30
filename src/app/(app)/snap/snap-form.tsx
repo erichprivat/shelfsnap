@@ -185,22 +185,22 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
             setDragging(false);
             add(e.dataTransfer.files);
           }}
-          className={`relative flex flex-col items-center justify-center gap-4 rounded-[3px] border border-dashed p-6 text-center transition-colors ${
+          className={`relative flex flex-col items-center justify-center gap-4 border border-dashed p-6 text-center transition-colors ${
             items.length ? "min-h-40" : "aspect-[4/3]"
-          } ${dragging ? "border-accent bg-accent/[0.07]" : "border-rule-strong bg-paper-raised"}`}
+          } ${dragging ? "border-pin bg-accent/[0.07]" : "bg-lining"}`}
         >
-          <svg viewBox="0 0 48 48" className={`h-12 w-12 transition-transform ${dragging ? "scale-110 text-accent" : "text-ink-3"}`} fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden>
+          <svg viewBox="0 0 48 48" className={`h-12 w-12 transition-transform ${dragging ? "scale-110 text-pin-text" : "text-ink-2"}`} fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden>
             <path d="M6 15h7l3-4h16l3 4h7v24H6z" strokeLinejoin="round" />
             <circle cx="24" cy="26" r="7.5" />
           </svg>
-          <p className="font-serif text-xl">{dragging ? "Drop to add these photos" : items.length ? "Add more shelves" : "Photos of your shelves"}</p>
-          <p className="max-w-sm text-sm text-ink-3">
+          <p className="display text-xl">{dragging ? "Drop to add these photos" : items.length ? "Add more shelves" : "Photos of your shelves"}</p>
+          <p className="max-w-sm text-sm text-ink-2">
             <span className="[@media(pointer:coarse)]:hidden">Drop them here, or choose several at once. </span>One shelf per photo. JPEG, PNG or HEIC, up to 20 MB.
           </p>
           <div className="flex flex-wrap justify-center gap-2">
             {/* On phones the camera opens straight away; the other button picks from the photo library. */}
             <span className="hidden [@media(pointer:coarse)]:contents">
-              <Button type="button" variant="accent" onClick={() => camera.current?.click()}>
+              <Button type="button" onClick={() => camera.current?.click()}>
                 {items.length ? "Take another photo" : "Take a photo"}
               </Button>
             </span>
@@ -237,7 +237,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
         </div>
 
         {items.length > 0 && (
-          <ol className="flex flex-col border-t border-rule" aria-label="Shelf photos" aria-live="polite">
+          <ol className="flex flex-col border-t border-sunk" aria-label="Shelf photos" aria-live="polite">
             {items.map((item, i) => (
               <Row
                 key={item.key}
@@ -292,7 +292,7 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
               }}
             />
           )}
-          <span className="text-xs text-ink-3">
+          <span className="text-sm text-ink-2">
             {places.length === 0 ? (
               <>
                 Pick <span className="text-ink-2">New shelf…</span> to place books as you go, or{" "}
@@ -308,24 +308,24 @@ export function SnapForm({ places: saved, defaultPlace, remaining }: { places: {
             )}
           </span>
         </div>
-        <ol className="flex flex-col gap-2 border-t border-rule pt-5 text-sm text-ink-2">
+        <ol className="flex flex-col gap-2 border-t border-sunk pt-5 text-sm text-ink-2">
           {["Hold the phone level, square to the shelf.", "Get close enough that spine text is readable.", "Avoid glare from lamps and windows."].map((t, i) => (
             <li key={t} className="flex gap-3">
-              <span className="font-mono text-xs text-ink-3">0{i + 1}</span>
+              <span className="data text-ink-2">0{i + 1}</span>
               {t}
             </li>
           ))}
         </ol>
         {remaining !== null && ready.length > remaining && (
-          <p className="border-l-2 border-ochre pl-3 text-sm text-ink-2">
+          <p className="border-l-2 border-pin pl-3 text-sm text-ink-2">
             {remaining === 0 ? "You have no snaps left this month." : `You have ${plural(remaining, "snap")} left this month, so the first ${remaining} ${remaining === 1 ? "photo is" : "photos are"} read. The rest stay here.`}
           </p>
         )}
-        <Button variant="accent" size="lg" disabled={running || willRead === 0} onClick={() => start()}>
+        <Button size="lg" disabled={running || willRead === 0} onClick={() => start()}>
           {running ? "Reading shelves…" : willRead > 1 ? `Read ${willRead} shelves` : "Read this shelf"}
         </Button>
         {done.length > 0 && !running && (
-          <div className="flex flex-col gap-2 border-t border-rule pt-4">
+          <div className="flex flex-col gap-2 border-t border-sunk pt-4">
             <p className="text-[15px]">
               {plural(done.length, "shelf", "shelves")} read · {plural(spinesFound, "spine")} found
             </p>
@@ -354,7 +354,7 @@ function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: str
       return res;
     });
   return (
-    <div className="flex flex-col gap-2 rounded-[3px] border border-rule bg-paper-raised p-3">
+    <div className="flex flex-col gap-2 bg-lining p-3">
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
@@ -368,10 +368,10 @@ function NewShelf({ rooms, onMade, onCancel }: { rooms: { id: string; label: str
         aria-label="New shelf name"
         maxLength={60}
         autoFocus
-        className="h-9 text-sm"
+        
       />
       {rooms.length > 0 && (
-        <Select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Inside" className="h-9 text-sm">
+        <Select value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Inside" >
           <option value="">On its own</option>
           {rooms.map((r) => (
             <option key={r.id} value={r.id}>
@@ -427,46 +427,46 @@ function Row({
   const seconds = item.startedAt && now ? Math.max(0, Math.round((now - item.startedAt) / 1000)) : 0;
   const busy = item.phase === "preparing" || item.phase === "uploading" || item.phase === "reading";
   return (
-    <li className="grid grid-cols-[72px_minmax(0,1fr)] gap-4 border-b border-rule py-3">
-      <div className="relative h-[72px] w-[72px] overflow-hidden rounded-[3px] bg-ink/10">
+    <li className="grid grid-cols-[72px_minmax(0,1fr)] gap-4 py-3">
+      <div className="relative h-[72px] w-[72px] overflow-hidden bg-lining">
         {previewOk ? (
           // eslint-disable-next-line @next/next/no-img-element -- local photo before upload
           <img src={item.preview} alt="" className="h-full w-full object-cover" onError={() => setPreviewOk(false)} />
         ) : (
-          <span className="flex h-full items-center justify-center font-mono text-[10px] text-ink-3">HEIC</span>
+          <span className="flex h-full items-center justify-center data text-ink-2">HEIC</span>
         )}
         {item.phase === "reading" && (
-          <span className="absolute inset-0 bg-ink/30">
+          <span className="absolute inset-0 bg-lining">
             <span className="absolute inset-x-0 h-8 animate-[scan_1.8s_ease-in-out_infinite_alternate] bg-gradient-to-b from-transparent via-paper/50 to-transparent" />
           </span>
         )}
-        {item.phase === "done" && <span className="absolute right-1 bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-moss text-[11px] text-paper">✓</span>}
+        {item.phase === "done" && <span className="absolute right-1 bottom-1 flex h-5 w-5 items-center justify-center bg-ink text-sm text-paper">✓</span>}
       </div>
       <div className="flex min-w-0 flex-col gap-1.5">
         <div className="flex items-baseline justify-between gap-3">
           <span className="truncate text-[15px]">
-            <span className="mr-2 font-mono text-xs text-ink-3">{n}</span>
+            <span className="mr-2 data text-ink-2">{n}</span>
             {item.file.name}
           </span>
           {item.phase === "ready" && !locked ? (
-            <button type="button" onClick={onRemove} className="shrink-0 text-sm text-ink-3 hover:text-ink">
+            <button type="button" onClick={onRemove} className="shrink-0 text-sm text-ink-2 hover:text-ink">
               Remove
             </button>
           ) : (
-            <span className="shrink-0 text-xs text-ink-3">{mb(item.file.size)}</span>
+            <span className="shrink-0 text-sm text-ink-2">{mb(item.file.size)}</span>
           )}
         </div>
         {waiting ? (
-          <p className="text-sm text-ink-3">Waiting for its turn…</p>
+          <p className="text-sm text-ink-2">Waiting for its turn…</p>
         ) : item.phase === "ready" ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-moss">Ready · {mb(item.file.size)}</span>
+            <span className="text-ink">Ready · {mb(item.file.size)}</span>
             {places.length > 0 && (
               <select
                 value={item.locationId}
                 disabled={locked}
                 onChange={(e) => onShelf(e.target.value)}
-                className="h-7 max-w-full min-w-0 rounded-[3px] border border-rule bg-paper-raised px-1.5 text-[13px] text-ink-2"
+                className="h-7 max-w-full min-w-0 bg-lining px-1.5 text-sm text-ink-2"
                 aria-label={`Shelf for photo ${n}`}
               >
                 <option value="">Decide later</option>
@@ -479,7 +479,7 @@ function Row({
             )}
           </div>
         ) : (
-          <p className={`text-sm ${item.phase === "failed" ? "text-accent" : item.phase === "done" ? "text-moss" : "text-ink-2"}`}>
+          <p className={`text-sm ${item.phase === "failed" ? "text-pin-text" : item.phase === "done" ? "text-ink" : "text-ink-2"}`}>
             {STATUS[item.phase]}
             {item.phase === "uploading" && ` ${Math.round(item.progress * 100)}%`}
             {item.phase === "reading" && `… ${seconds}s · usually about half a minute`}
@@ -488,15 +488,15 @@ function Row({
           </p>
         )}
         {busy && (
-          <div className="h-1 overflow-hidden rounded-full bg-ink/10" aria-hidden>
+          <div className="h-1 overflow-hidden rounded-full bg-lining" aria-hidden>
             <div
-              className={`h-full rounded-full bg-accent transition-[width] duration-300 ${item.phase === "reading" ? "animate-pulse" : ""}`}
+              className={`h-full bg-pin transition-[width] duration-300 ${item.phase === "reading" ? "animate-pulse" : ""}`}
               style={{ width: `${item.phase === "preparing" ? 8 : item.phase === "uploading" ? 10 + item.progress * 40 : Math.min(95, 50 + seconds * 1.5)}%` }}
             />
           </div>
         )}
         {item.phase === "done" && item.sessionId && (
-          <Link href={`/snap/${item.sessionId}`} className="self-start text-sm font-medium text-accent hover:underline">
+          <Link href={`/snap/${item.sessionId}`} className="self-start text-sm font-medium text-pin-text hover:underline">
             Review →
           </Link>
         )}

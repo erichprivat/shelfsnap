@@ -8,7 +8,7 @@ export function JoinButton({ code }: { code: string }) {
   const { pending, error, go } = useAction();
   return (
     <>
-      <Button size="lg" variant="accent" disabled={pending} onClick={() => go(() => joinByCodeAction(code))}>
+      <Button size="lg" disabled={pending} onClick={() => go(() => joinByCodeAction(code))}>
         {pending ? "Joining…" : "Join the challenge"}
       </Button>
       <ErrorText>{error}</ErrorText>

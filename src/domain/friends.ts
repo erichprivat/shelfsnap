@@ -2,16 +2,23 @@ import { and, desc, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { copies, editions, friendships, readingStatus, readThroughs, user, works } from "@/db/schema";
 import { invalid, notFound } from "./errors";
-import { normaliseHandle, plateOf, readerName, type Plate } from "./profile";
+import { mothsOf } from "./moths";
+import { normaliseHandle, readerName } from "./profile";
+import { BLANK_MOTH, type MothSpec } from "@/lib/moth";
 
 /** Requests waiting for an answer that one reader may have out at once. */
 export const MAX_PENDING = 50;
 
 export type Relation = "self" | "friends" | "sent" | "received" | "none";
-export type Reader = { id: string; name: string; handle: string | null; plate: Plate };
+export type Reader = { id: string; name: string; handle: string | null; moth: MothSpec };
 
 type UserRow = typeof user.$inferSelect;
-const asReader = (u: UserRow): Reader => ({ id: u.id, name: readerName(u), handle: u.handle, plate: plateOf(u) });
+
+/** People as others see them: name, handle and moth, by id. */
+async function readersFrom(db: DbLike, people: UserRow[]): Promise<Map<string, Reader>> {
+  const moths = await mothsOf(db, people.map((p) => p.id));
+  return new Map(people.map((u) => [u.id, { id: u.id, name: readerName(u), handle: u.handle, moth: moths.get(u.id) ?? BLANK_MOTH }]));
+}
 
 const pair = (a: string, b: string) =>
   or(and(eq(friendships.requesterId, a), eq(friendships.addresseeId, b)), and(eq(friendships.requesterId, b), eq(friendships.addresseeId, a)));
@@ -93,7 +100,7 @@ export async function friendsOverview(db: DbLike, me: string): Promise<FriendsOv
   const otherOf = (r: (typeof rows)[number]) => (r.requesterId === me ? r.addresseeId : r.requesterId);
   const ids = [...new Set(rows.map(otherOf))];
   const people = ids.length ? await db.query.user.findMany({ where: inArray(user.id, ids) }) : [];
-  const byId = new Map(people.map((p) => [p.id, asReader(p)]));
+  const byId = await readersFrom(db, people);
   const byName = (a: Reader, b: Reader) => a.name.localeCompare(b.name);
   return {
     friends: rows
@@ -175,7 +182,7 @@ export async function friendsActivity(db: DbLike, me: string, today: string, lim
     db.query.user.findMany({ where: inArray(user.id, [...new Set(latest.map((e) => e.userId))]) }),
     db.query.works.findMany({ where: inArray(works.id, [...new Set(latest.map((e) => e.workId))]), with: { editions: { columns: { coverUrl: true } } } }),
   ]);
-  const readers = new Map(people.map((p) => [p.id, asReader(p)]));
+  const readers = await readersFrom(db, people);
   const books = new Map(ws.map((w) => [w.id, w]));
   return latest.flatMap((e) => {
     const reader = readers.get(e.userId);
@@ -197,7 +204,7 @@ export async function borrowedFromFriends(db: DbLike, me: string): Promise<Borro
     .where(and(eq(copies.lentToUser, me), isNotNull(copies.lentTo)));
   if (rows.length === 0) return [];
   const owners = await db.query.user.findMany({ where: inArray(user.id, [...new Set(rows.map((r) => r.ownerId))]) });
-  const byId = new Map(owners.map((o) => [o.id, asReader(o)]));
+  const byId = await readersFrom(db, owners);
   return rows
     .filter((r) => byId.has(r.ownerId))
     .map((r) => ({ owner: byId.get(r.ownerId)!, workId: r.workId, title: r.title, author: r.authors[0] ?? null, lentAt: r.lentAt, dueBackAt: r.dueBackAt }))

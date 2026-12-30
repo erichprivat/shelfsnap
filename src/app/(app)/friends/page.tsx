@@ -3,7 +3,7 @@ import Link from "next/link";
 import { db } from "@/db";
 import { borrowedFromFriends, friendsOverview, type Reader } from "@/domain/friends";
 import { FriendButton } from "@/components/friend-button";
-import { ReaderPlate } from "@/components/reader-plate";
+import { ReaderMoth } from "@/components/reader-moth";
 import { LinkButton, PageHead } from "@/components/ui";
 import { formatDate, plural } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
@@ -13,8 +13,8 @@ export const metadata: Metadata = { title: "Friends" };
 
 function Person({ r, aside, note }: { r: Reader; aside?: React.ReactNode; note?: string }) {
   return (
-    <li className="flex flex-wrap items-center gap-3 border-b border-rule py-3">
-      <ReaderPlate plate={r.plate} size={34} />
+    <li className="flex flex-wrap items-center gap-3 py-3">
+      <ReaderMoth moth={r.moth} size={34} />
       <span className="flex min-w-0 flex-1 flex-col">
         {r.handle ? (
           <Link href={`/u/${r.handle}`} className="truncate text-[15px] hover:underline">
@@ -23,7 +23,7 @@ function Person({ r, aside, note }: { r: Reader; aside?: React.ReactNode; note?:
         ) : (
           <span className="truncate text-[15px]">{r.name}</span>
         )}
-        <span className="truncate text-xs text-ink-3">{[r.handle && `@${r.handle}`, note].filter(Boolean).join(" · ")}</span>
+        <span className="truncate text-sm text-ink-2">{[r.handle && `@${r.handle}`, note].filter(Boolean).join(" · ")}</span>
       </span>
       {aside}
     </li>
@@ -36,7 +36,6 @@ export default async function FriendsPage() {
   return (
     <div className="flex flex-col gap-10">
       <PageHead
-        eyebrow="Friends"
         title="Reading friends"
         actions={
           <LinkButton href="/invite" variant="line" size="sm">
@@ -49,7 +48,7 @@ export default async function FriendsPage() {
 
       {received.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="border-b border-rule pb-2 font-serif text-2xl">Wants to be friends</h2>
+          <h2 className="display text-2xl">Wants to be friends</h2>
           <ul className="flex flex-col">
             {received.map((r) => (
               <Person key={r.id} r={r} aside={<FriendButton otherId={r.id} relation="received" name={r.name} />} />
@@ -59,8 +58,8 @@ export default async function FriendsPage() {
       )}
 
       <section className="flex flex-col gap-4">
-        <h2 className="flex items-baseline justify-between border-b border-rule pb-2">
-          <span className="font-serif text-2xl">Your friends</span>
+        <h2 className="flex items-baseline justify-between">
+          <span className="display text-2xl">Your friends</span>
           <span className="label num">{friends.length}</span>
         </h2>
         {friends.length === 0 ? (
@@ -76,16 +75,16 @@ export default async function FriendsPage() {
 
       {borrowing.length > 0 && (
         <section className="flex flex-col gap-2">
-          <h2 className="border-b border-rule pb-2 font-serif text-2xl">Borrowing from friends</h2>
+          <h2 className="display text-2xl">Borrowing from friends</h2>
           <ul className="flex flex-col">
             {borrowing.map((b) => (
-              <li key={`${b.owner.id}:${b.workId}`} className="flex flex-wrap items-center gap-3 border-b border-rule py-3">
-                <ReaderPlate plate={b.owner.plate} size={28} />
+              <li key={`${b.owner.id}:${b.workId}`} className="flex flex-wrap items-center gap-3 py-3">
+                <ReaderMoth moth={b.owner.moth} size={28} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <Link href={`/book/${b.workId}`} className="truncate font-serif text-[16px] hover:underline">
+                  <Link href={`/book/${b.workId}`} className="truncate text-[16px] hover:underline font-semibold">
                     {b.title}
                   </Link>
-                  <span className="text-xs text-ink-3">
+                  <span className="text-sm text-ink-2">
                     {b.owner.name}&apos;s copy{b.lentAt ? ` · since ${formatDate(b.lentAt, { year: false })}` : ""}
                     {b.dueBackAt ? ` · back by ${formatDate(b.dueBackAt, { year: false })}` : ""}
                   </span>

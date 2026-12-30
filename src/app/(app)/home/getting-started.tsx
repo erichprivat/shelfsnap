@@ -13,11 +13,11 @@ import type { Guide, GuideStepId } from "@/domain/onboarding";
 import { useAction } from "@/lib/use-action";
 
 const COPY: Record<GuideStepId, { title: string; body: string }> = {
-  plate: { title: "Make your bookplate", body: "A name, a handle and an ex-libris stamp of your own, so friends recognise you." },
-  books: { title: "Bring in your first books", body: "Snap a shelf, import from Goodreads, StoryGraph or your Kindle, or look a book up." },
-  shelf: { title: "Name your first shelf", body: "Rooms and shelves are how you'll find any copy later. One is enough to start." },
-  reading: { title: "What are you reading now?", body: "Tap the book. Readmoth keeps track of when you started." },
-  goal: { title: "Pick something to aim for", body: "A goal makes every finished book count for something." },
+  profile: { title: "Add your name", body: "A name and a handle, so friends can recognise and find you." },
+  books: { title: "Add your first books", body: "Photograph a shelf, import from Goodreads, StoryGraph or Kindle, or look a book up." },
+  shelf: { title: "Name your first shelf", body: "Rooms and shelves tell you where each book is. One is enough to start." },
+  reading: { title: "What are you reading now?", body: "Tap the book you're in." },
+  goal: { title: "Join a challenge", body: "Finished books count towards it by themselves." },
 };
 
 const SHELF_IDEAS = ["Living room", "Bedroom", "Study", "Hallway"];
@@ -26,19 +26,23 @@ const SHELF_IDEAS = ["Living room", "Bedroom", "Study", "Hallway"];
 export function GettingStarted({ guide }: { guide: Guide }) {
   const doneCount = guide.steps.filter((s) => s.done).length;
   const current = guide.steps.find((s) => !s.done)?.id ?? null;
-  const [open, setOpen] = useState<GuideStepId | null>(null);
-  const shown = open ?? current;
-  const { pending, go } = useAction();
+  // undefined: follow the next open step. null: the reader closed them all.
+  const [open, setOpen] = useState<GuideStepId | null | undefined>(undefined);
+  const openStep = guide.steps.find((s) => s.id === open);
+  // A step finished out of order hands over to the next one instead of leaving everything closed.
+  const shown = open === undefined || openStep?.done ? current : open;
+  const { pending, error, go } = useAction();
   const hide = () => go(() => finishGuideAction());
 
   if (!current) {
     return (
-      <section className="flex flex-col gap-3 rounded-[4px] border border-moss/40 bg-moss/[0.06] p-5 sm:flex-row sm:items-center sm:justify-between">
+      <section className="drawer flex flex-col items-start gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">
-          <span className="label text-moss">Getting started · done</span>
-          <p className="font-serif text-xl">You&apos;re all set. Your library is up and running.</p>
+          <h2 className="display text-[1.4rem]">You&apos;re set up</h2>
+          <p>Name, books, shelf, reading and challenge: all done.</p>
+          <ErrorText>{error}</ErrorText>
         </div>
-        <Button size="sm" variant="line" disabled={pending} onClick={hide}>
+        <Button variant="line" disabled={pending} onClick={hide}>
           Close the guide
         </Button>
       </section>
@@ -46,49 +50,49 @@ export function GettingStarted({ guide }: { guide: Guide }) {
   }
 
   return (
-    <section aria-labelledby="guide-title" className="flex flex-col gap-4 rounded-[4px] border border-rule-strong bg-paper-raised p-5 sm:p-6">
+    <section aria-labelledby="guide-title" className="drawer flex flex-col gap-4 p-5 sm:p-7">
       <div className="flex items-baseline justify-between gap-4">
-        <h2 id="guide-title" className="font-serif text-2xl">
+        <h2 id="guide-title" className="display text-[1.7rem]">
           Getting started
         </h2>
-        <button className="text-[13px] text-ink-3 hover:text-ink" disabled={pending} onClick={hide}>
+        <button type="button" className="link py-2 text-[15px]" disabled={pending} onClick={hide}>
           Hide
         </button>
       </div>
-      <div className="flex items-center gap-3">
-        <ProgressBar done={doneCount} goal={guide.steps.length} label="Getting started" className="max-w-xs" />
-        <span className="num shrink-0 text-sm text-ink-2">
-          {doneCount} of {guide.steps.length}
-        </span>
+      <div>
+        <ProgressBar done={doneCount} goal={guide.steps.length} label="Getting started" />
+        <p className="data mt-1">
+          {doneCount} of {guide.steps.length} done
+        </p>
       </div>
-      <ol className="flex flex-col">
+      <ol className="flex flex-col gap-1">
         {guide.steps.map((step, i) => {
           const isOpen = shown === step.id && !step.done;
           return (
-            <li key={step.id} className="border-t border-rule">
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                disabled={step.done}
-                onClick={() => setOpen(isOpen ? null : step.id)}
-                className="flex w-full items-center gap-3 py-3 text-left disabled:cursor-default"
-              >
-                <span
-                  aria-hidden
-                  className={`flex size-6 shrink-0 items-center justify-center rounded-full border text-[12px] ${
-                    step.done ? "border-moss bg-moss text-paper" : isOpen ? "border-ink text-ink" : "border-rule-strong text-ink-3"
-                  }`}
-                >
-                  {step.done ? "✓" : i + 1}
-                </span>
-                <span className={`flex-1 text-[15px] ${step.done ? "text-ink-3 line-through decoration-rule-strong" : isOpen ? "font-medium" : "text-ink-2"}`}>
-                  {COPY[step.id].title}
-                </span>
-                {step.done && <span className="sr-only">Done</span>}
-              </button>
+            <li key={step.id} className={isOpen ? "bg-paper" : ""}>
+              {step.done ? (
+                <p className="flex min-h-12 items-center gap-3 px-3.5 py-2">
+                  <svg viewBox="0 0 24 24" className="size-6 shrink-0" aria-hidden>
+                    <circle cx="12" cy="12" r="12" fill="var(--ink)" />
+                    <path d="M6.5 12.5l3.7 3.7L17.5 8.5" fill="none" stroke="var(--paper)" strokeWidth="2.6" />
+                  </svg>
+                  <span>{COPY[step.id].title}</span>
+                  <span className="data ml-auto">Done</span>
+                </p>
+              ) : (
+                <button type="button" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : step.id)} className="flex min-h-12 w-full items-center gap-3 px-3.5 py-2 text-left font-semibold hover:bg-sunk">
+                  <span aria-hidden className={`data grid size-6 shrink-0 place-items-center rounded-full ${isOpen ? "bg-pin text-on-pin" : "bg-paper text-ink"}`}>
+                    {i + 1}
+                  </span>
+                  <span className="flex-1">{COPY[step.id].title}</span>
+                  <svg viewBox="0 0 10 6" className={`w-3 shrink-0 ${isOpen ? "rotate-180" : ""}`} fill="currentColor" aria-hidden>
+                    <path d="M0 0h10L5 6z" />
+                  </svg>
+                </button>
+              )}
               {isOpen && (
-                <div className="flex flex-col gap-3 pb-4 pl-9">
-                  <p className="text-sm text-ink-2">{COPY[step.id].body}</p>
+                <div className="flex flex-col gap-3 px-3.5 pt-1 pb-4 sm:pl-[3.1rem]">
+                  <p>{COPY[step.id].body}</p>
                   <StepAction id={step.id} guide={guide} />
                 </div>
               )}
@@ -96,6 +100,7 @@ export function GettingStarted({ guide }: { guide: Guide }) {
           );
         })}
       </ol>
+      <ErrorText>{error}</ErrorText>
     </section>
   );
 }
@@ -105,10 +110,10 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
   const [name, setName] = useState("");
   const hasBooks = guide.steps.find((s) => s.id === "books")!.done;
 
-  if (id === "plate") {
+  if (id === "profile") {
     return (
-      <LinkButton href="/profile?next=/home" variant="accent" size="sm" className="self-start">
-        Make my bookplate
+      <LinkButton href="/profile?next=/home" size="sm" className="self-start">
+        Add my name
       </LinkButton>
     );
   }
@@ -116,7 +121,7 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
   if (id === "books") {
     return (
       <div className="flex flex-wrap gap-2">
-        <LinkButton href="/snap" variant="accent" size="sm">
+        <LinkButton href="/snap" size="sm">
           Snap a shelf
         </LinkButton>
         <LinkButton href="/import" variant="line" size="sm">
@@ -140,7 +145,7 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
               type="button"
               disabled={pending}
               onClick={() => add(idea)}
-              className="rounded-full border border-rule-strong px-3 py-1 text-[13px] text-ink-2 hover:border-ink hover:text-ink disabled:opacity-60"
+              className="choice disabled:opacity-60"
             >
               {idea}
             </button>
@@ -153,8 +158,8 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
             if (name.trim()) add(name);
           }}
         >
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Or name your own" maxLength={60} className="h-9 text-sm" aria-label="Shelf name" />
-          <Button size="sm" variant="line" disabled={pending || !name.trim()} className="h-9">
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Or name your own" maxLength={60}  aria-label="Shelf name" />
+          <Button size="sm" variant="line" disabled={pending || !name.trim()}>
             Add
           </Button>
         </form>
@@ -166,11 +171,11 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
   if (id === "reading") {
     if (guide.toStart.length === 0) {
       return (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-ink-2">
-          <LinkButton href="/add" variant="line" size="sm">
+        <div className="flex flex-wrap items-center gap-3 text-[15px] text-ink-2">
+          <LinkButton href="/add?for=reading" variant="line" size="sm">
             Find the book
           </LinkButton>
-          <span>{hasBooks ? "Not one of your books yet? Look it up." : "Add a book first, then mark it here."}</span>
+          <span>{hasBooks ? "Look the book up, then choose I'm reading this." : "No books yet? Look up the one you're in and choose I'm reading this."}</span>
         </div>
       );
     }
@@ -189,17 +194,17 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
                 <span className="block transition-transform group-hover:-translate-y-0.5">
                   <Cover seed={b.workId} title={b.title} authors={b.author ? [b.author] : []} url={b.coverUrl} size="sm" />
                 </span>
-                <span className="line-clamp-2 text-[12px] leading-snug text-ink-2 group-hover:text-ink">{b.title}</span>
+                <span className="line-clamp-2 text-sm leading-snug text-ink-2 group-hover:text-ink">{b.title}</span>
               </button>
             </li>
           ))}
         </ul>
-        <p className="text-xs text-ink-3">
+        <p className="text-[15px] text-ink-2">
           Not reading any of these?{" "}
-          <Link href="/add" className="underline underline-offset-2 hover:text-ink">
+          <Link href="/add?for=reading" className="link">
             Find the book
           </Link>
-          . Finished one recently? Mark it read from its page.
+          .
         </p>
         <ErrorText>{error}</ErrorText>
       </div>
@@ -219,8 +224,8 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
           </li>
         ))}
       </ul>
-      <Link href="/challenges/new" className="text-sm text-ink-2 underline-offset-4 hover:text-ink hover:underline">
-        Or make your own: a yearly goal, read-your-shelf, or bingo with friends →
+      <Link href="/challenges/new" className="link self-start text-[15px]">
+        Or make your own
       </Link>
       <ErrorText>{error}</ErrorText>
     </div>
@@ -230,13 +235,13 @@ function StepAction({ id, guide }: { id: GuideStepId; guide: Guide }) {
 function GoalMark({ goal }: { goal: Guide["goals"][number] }) {
   if (goal.theme) return <BadgeArt id={goal.theme} size={40} />;
   return (
-    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full border-2 border-rule-strong text-ink-2">
+    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center border-2 border-ink-2 text-ink-2">
       {goal.kind === "bingo" ? (
         <svg viewBox="0 0 12 12" width="16" height="16">
           {[0, 4, 8].flatMap((y) => [0, 4, 8].map((x) => <rect key={`${x}${y}`} x={x} y={y} width="3" height="3" fill="currentColor" />))}
         </svg>
       ) : (
-        <span className="num text-[13px] font-semibold">{goal.target}</span>
+        <span className="num text-sm font-semibold">{goal.target}</span>
       )}
     </span>
   );

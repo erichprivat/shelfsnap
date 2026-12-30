@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { db } from "@/db";
 import { inviteCodeOf, inviteesOf, INVITES_PER_READER, invitesLeft } from "@/domain/personal-invites";
-import { ReaderPlate } from "@/components/reader-plate";
+import { ReaderMoth } from "@/components/reader-moth";
 import { PageHead } from "@/components/ui";
 import { formatDate, plural } from "@/lib/labels";
 import { isAdmin, requireUser } from "@/server/auth";
@@ -22,7 +22,7 @@ export default async function InvitePage() {
   const limited = signupsAreInviteOnly() && !unlimited;
   return (
     <div className="flex flex-col gap-10">
-      <PageHead eyebrow="Friends" title="Invite friends">
+      <PageHead title="Invite friends">
         Send your link to someone who&apos;d like Readmoth. It shows them your bookplate and lets them make an account{signupsAreInviteOnly() ? " while the beta is invite-only" : ""}. Once they join, you&apos;re friends.
       </PageHead>
 
@@ -38,8 +38,8 @@ export default async function InvitePage() {
       </section>
 
       <section className="flex flex-col gap-4">
-        <h2 className="flex items-baseline justify-between border-b border-rule pb-2">
-          <span className="font-serif text-2xl">Joined through your link</span>
+        <h2 className="flex items-baseline justify-between">
+          <span className="display text-2xl">Joined through your link</span>
           <span className="label num">{invitees.length}</span>
         </h2>
         {invitees.length === 0 ? (
@@ -47,8 +47,8 @@ export default async function InvitePage() {
         ) : (
           <ul className="flex flex-col">
             {invitees.map((f, i) => (
-              <li key={i} className="flex items-center gap-3 border-b border-rule py-3">
-                <ReaderPlate plate={f.plate} size={32} />
+              <li key={i} className="flex items-center gap-3 py-3">
+                <ReaderMoth moth={f.moth} size={32} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {f.handle ? (
                     <Link href={`/u/${f.handle}`} className="truncate text-[15px] hover:underline">
@@ -57,7 +57,7 @@ export default async function InvitePage() {
                   ) : (
                     <span className="truncate text-[15px]">{f.name}</span>
                   )}
-                  <span className="text-xs text-ink-3">Joined {formatDate(f.joinedOn)}</span>
+                  <span className="text-sm text-ink-2">Joined {formatDate(f.joinedOn)}</span>
                 </span>
               </li>
             ))}

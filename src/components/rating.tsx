@@ -10,9 +10,9 @@ export function Rating({ value, onChange, disabled, large }: { value: number | n
     <div className="flex items-center gap-2" onMouseLeave={() => setHover(null)}>
       <div className="flex" role="radiogroup" aria-label="Rating">
         {[1, 2, 3, 4, 5].map((star) => (
-          <span key={star} className={`relative ${large ? "h-9 w-9 text-[32px] leading-9" : "h-5 w-5 text-[18px] leading-5"}`}>
-            <span className="absolute inset-0 text-rule-strong">★</span>
-            <span className="absolute inset-0 overflow-hidden text-ochre" style={{ width: shown >= star * 2 ? "100%" : shown === star * 2 - 1 ? "50%" : "0%" }}>
+          <span key={star} className={`relative ${large ? "size-11 text-[40px] leading-[2.75rem]" : "size-8 text-[28px] leading-8"}`}>
+            <span className="absolute inset-0 text-ink-2/40">★</span>
+            <span className="absolute inset-0 overflow-hidden text-ink" style={{ width: shown >= star * 2 ? "100%" : shown === star * 2 - 1 ? "50%" : "0%" }}>
               ★
             </span>
             {[star * 2 - 1, star * 2].map((v, i) => (
@@ -21,7 +21,7 @@ export function Rating({ value, onChange, disabled, large }: { value: number | n
                 type="button"
                 role="radio"
                 aria-checked={value === v}
-                aria-label={`${v / 2} stars`}
+                aria-label={`${v / 2} ${v === 2 ? "star" : "stars"}`}
                 disabled={disabled}
                 onMouseEnter={() => setHover(v)}
                 onClick={() => onChange(value === v ? null : v)}
@@ -31,7 +31,7 @@ export function Rating({ value, onChange, disabled, large }: { value: number | n
           </span>
         ))}
       </div>
-      <span className="num text-xs text-ink-3">{value ? `${value / 2} / 5` : "Not rated"}</span>
+      <span className="data">{value ? `${value / 2} of 5` : "Not rated"}</span>
     </div>
   );
 }
