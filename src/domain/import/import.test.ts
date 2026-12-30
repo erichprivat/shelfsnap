@@ -10,6 +10,13 @@ import { htmlToText, parseImportCsv, parseStoryGraphDates, toHalfStars } from ".
 
 const fixture = (name: string) => readFileSync(path.join(__dirname, "fixtures", name), "utf8");
 
+describe("Goodreads decimal ratings", () => {
+  it.each([["5", 10], ["5.0", 10], ["4.75", 10], ["4.25", 9], ["3.0", 6], ["2.5", 5], ["2.0", 4], ["0", null]])("reads %s stars", (raw, expected) => {
+    const csv = `Book Id,Title,Author,My Rating,Exclusive Shelf\n1,Dune,Frank Herbert,${raw},read`;
+    expect(parseImportCsv(csv).rows[0]!.rating).toBe(expected);
+  });
+});
+
 describe("parseImportCsv", () => {
   it("rejects empty, unknown and BOM-only files", () => {
     expect(() => parseImportCsv("")).toThrow(/empty/);

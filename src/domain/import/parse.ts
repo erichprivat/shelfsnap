@@ -132,7 +132,8 @@ function parseGoodreadsRow(r: Raw, line: number): ImportRow | string {
     ownedCopies,
     ownedFormat,
     reads: readsFor(status, dateRead, readCount),
-    rating: toHalfStars(int(get(r, "My Rating"))),
+    // Goodreads exports half and quarter stars as decimals ("4.75"), so this can't go through int().
+    rating: toHalfStars(Number.parseFloat(get(r, "My Rating"))),
     review: review || null,
     notes: note ? [{ body: note, page: null, addedAt: null }] : [],
     warnings,
