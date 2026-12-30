@@ -46,6 +46,13 @@ describe("getting-started guide", () => {
     expect((await guideFor(db, me, today)).goals.map((g) => g.kind)).not.toContain("theme");
   });
 
+  it("offers next year's challenges when this year's are nearly over", async () => {
+    await ensureFeaturedChallenges(db, "2026-12-30");
+    const { goals } = await guideFor(db, me, "2026-12-30");
+    expect(goals).toHaveLength(3);
+    expect(goals.map((g) => g.title)).toContain("Read 24 books in 2027");
+  });
+
   it("counts a finished book as having started reading", async () => {
     const a = await addBook(db, "Mothwing", "Ada Quill");
     await setStatus(db, me, a.workId, "read", { date: today, now });

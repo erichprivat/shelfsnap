@@ -1,10 +1,7 @@
-import type { Metadata } from "next";
-import { requireUser } from "@/server/auth";
-import { Welcome } from "./welcome";
+import { redirect } from "next/navigation";
+import { HOME } from "@/lib/next-path";
 
-export const metadata: Metadata = { title: "Welcome" };
-
-export default async function WelcomePage() {
-  const user = await requireUser();
-  return <Welcome name={user.name && !user.name.includes("@") ? user.name.split(" ")[0]! : null} />;
+/** The welcome page became the guide on Home; older links still lead there. */
+export default function WelcomePage() {
+  redirect(HOME);
 }

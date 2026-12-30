@@ -18,3 +18,6 @@ export function canSignUp(email: string, viaChallengeInvite = false) {
 
 /** Remembers a challenge invite through a Google or Apple sign-in, which can't carry it in a link. */
 export const INVITE_COOKIE = "readmoth_invite";
+
+/** The address a sign-in link was sent to, so the next pages can name it and send another. Never in the URL. */
+export const SIGN_IN_EMAIL_COOKIE = "readmoth_sign_in";

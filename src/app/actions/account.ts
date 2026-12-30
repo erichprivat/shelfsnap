@@ -11,7 +11,7 @@ import { submitFeedback } from "@/domain/feedback";
 import { applyImport, type ImportReport } from "@/domain/import/apply";
 import { parseKindleClippings } from "@/domain/import/kindle";
 import { MAX_IMPORT_BYTES, parseImportCsv } from "@/domain/import/parse";
-import { DomainError, invalid } from "@/domain/errors";
+import { invalid } from "@/domain/errors";
 import { run } from "@/server/action";
 import { auth, canSignUp, requireUser } from "@/server/auth";
 import { sendFeedbackEmail } from "@/server/email";
@@ -19,24 +19,33 @@ import { enrichLibraryBooks } from "@/server/services";
 import { deleteUploads } from "@/server/services";
 import { headers } from "next/headers";
 import { finishGuide } from "@/domain/onboarding";
-import { HOME, safeNext } from "@/lib/next-path";
+import { HOME, safeNext, signInPath } from "@/lib/next-path";
 import { invitePathAdmits, isInvitePath } from "@/server/invites";
-import { INVITE_COOKIE } from "@/server/access";
+import { INVITE_COOKIE, SIGN_IN_EMAIL_COOKIE } from "@/server/access";
+import { limitSignInLinks } from "@/server/sign-in-limit";
 import { cookies } from "next/headers";
 
-export async function sendMagicLinkAction(_: unknown, form: FormData) {
+export type SignInState = { ok: false; error: string; email: string } | undefined;
+
+/**
+ * Emails a sign-in link, or another one from the "check your email" page. The answer is the same
+ * whether or not the address has an account, so the form can't be used to find out who is a reader.
+ */
+export async function sendMagicLinkAction(_: SignInState, form: FormData): Promise<SignInState> {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const next = safeNext(form.get("next"));
+  const back = signInPath(next);
   const result = await run(async () => {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid("Enter a valid email address");
-    const invited = await invitePathAdmits(next);
-    if (!canSignUp(email, invited) && !(await db.query.user.findFirst({ where: eq(userTable.email, email), columns: { id: true } }))) {
-      throw new DomainError("forbidden", "Readmoth is invite-only during the beta. If you were invited, use the address the invite went to.");
-    }
-    await auth.api.signInMagicLink({ body: { email, callbackURL: next, newUserCallbackURL: next === HOME ? "/welcome" : next }, headers: await headers() });
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid("Enter a valid email address");
+    const h = await headers();
+    limitSignInLinks(email, h);
+    const mayEnter = canSignUp(email, await invitePathAdmits(next)) || (await db.query.user.findFirst({ where: eq(userTable.email, email), columns: { id: true } }));
+    if (mayEnter) await auth.api.signInMagicLink({ body: { email, callbackURL: next, newUserCallbackURL: next, errorCallbackURL: back }, headers: h });
   });
-  if (!result.ok) return result;
-  redirect(`/sign-in/check-email?email=${encodeURIComponent(email)}`);
+  if (!result.ok) return { ...result, email: String(form.get("email") ?? "") };
+  (await cookies()).set(SIGN_IN_EMAIL_COOKIE, email, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30, path: "/sign-in" });
+  const params = new URLSearchParams({ ...(next === HOME ? {} : { next }), ...(form.get("again") ? { again: "1" } : {}) }).toString();
+  redirect(`/sign-in/check-email${params && `?${params}`}`);
 }
 
 /** Hides the getting-started guide: done with it, or not wanted. */
@@ -72,7 +81,8 @@ export async function signOutAction() {
 export async function sendFeedbackAction(message: string, page: string | null) {
   const user = await requireUser();
   return run(async () => {
-    const row = await submitFeedback(db, user.id, { message, page });
+    const row = await submitFeedback(db, user.id, { message: String(message ?? ""), page: page ? String(page) : null });
+    if (row.repeated) return;
     // Stored either way; the email is only a convenience.
     await sendFeedbackEmail({ email: user.email, name: user.name }, row.message, row.page).catch((e) => console.error("feedback email failed", e));
   });
