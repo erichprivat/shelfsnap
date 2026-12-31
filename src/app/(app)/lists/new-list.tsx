@@ -19,7 +19,8 @@ export function NewList() {
         e.preventDefault();
         go(async () => {
           const res = await createListAction(name);
-          if (res.ok) router.push(`/lists/${res.data}`);
+          // Straight to picking books; with an empty library that page passes on to the list itself.
+          if (res.ok) router.push(`/lists/${res.data}/add`);
           return res;
         });
       }}

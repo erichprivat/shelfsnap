@@ -37,6 +37,7 @@ export function ListEditor({
   today,
   shares,
   friends,
+  canPick,
 }: {
   list: ListInfo & { shareSlug: string | null };
   items: Item[];
@@ -46,6 +47,8 @@ export function ListEditor({
   today: string;
   shares: ShareEntry[];
   friends: Reader[];
+  /** The reader has books of their own to pick from. */
+  canPick: boolean;
 }) {
   const router = useRouter();
   const { pending, error, go, setError } = useAction();
@@ -127,21 +130,26 @@ export function ListEditor({
         <ErrorText>{error}</ErrorText>
       </header>
 
-      <AddToThisList listId={list.id} existing={items.map((i) => i.workId)} />
+      <AddToThisList listId={list.id} canPick={canPick} existing={items.map((i) => i.workId)} />
       <ListRows items={items} next={progress.next} editing={list.id} />
     </div>
   );
 }
 
 /** Finds a book and puts it on the list: at the top, where it can be seen landing, or at the end. */
-function AddToThisList({ listId, existing }: { listId: string; existing: string[] }) {
+function AddToThisList({ listId, existing, canPick }: { listId: string; existing: string[]; canPick: boolean }) {
   const [q, setQ] = useState("");
   const [at, setAt] = useState<"top" | "end">("top");
   const [results, setResults] = useState<FoundBook[] | null>(null);
   const { pending, error, go } = useAction();
   const close = () => (setResults(null), setQ(""));
   return (
-    <section className="drawer flex flex-col gap-3 sm:p-5">
+    <section className="drawer flex flex-col gap-4 sm:p-5">
+      {canPick && (
+        <LinkButton href={`/lists/${listId}/add`} className="self-start">
+          Pick from your books
+        </LinkButton>
+      )}
       <form
         className="flex max-w-xl flex-col gap-1.5"
         onSubmit={(e) => {
@@ -154,7 +162,7 @@ function AddToThisList({ listId, existing }: { listId: string; existing: string[
         }}
       >
         <label htmlFor="add-to-list" className="label">
-          Add a book
+          {canPick ? "Or search for any book" : "Add a book"}
         </label>
         <span className="flex">
           <Input id="add-to-list" type="search" value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} placeholder="Title or author" className="min-w-0 border-r-0" />

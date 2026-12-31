@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { addToList, clearListGoal, createList, deleteList, moveInList, moveToEnd, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
+import { addManyToList, addToList, clearListGoal, createList, deleteList, moveInList, moveToEnd, removeFromList, shareList, unshareList, setListGoal, updateList } from "@/domain/lists";
 import { copySharedList, leaveSharedList, shareListWith, shareListWithFriend, unshareListWith, unshareListWithFriend } from "@/domain/list-shares";
 import { redirect } from "next/navigation";
 import { run } from "@/server/action";
@@ -48,6 +48,16 @@ export async function addToListAction(listId: string, workId: string, at: "top" 
     await addToList(db, user.id, String(listId), String(workId), null, at === "top" ? "top" : "end");
     touched(listId);
     revalidatePath(`/book/${workId}`);
+  });
+}
+
+export async function addManyToListAction(listId: string, workIds: string[]) {
+  const user = await requireUser();
+  return run(async () => {
+    const added = await addManyToList(db, user.id, String(listId), Array.isArray(workIds) ? workIds.map(String) : []);
+    touched(listId);
+    revalidatePath("/(app)/book/[workId]", "page");
+    return added;
   });
 }
 

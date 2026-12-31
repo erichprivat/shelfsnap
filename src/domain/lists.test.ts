@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { addBook, makeUser, testDb, type TestDb } from "@/test/db";
 import { addCopy } from "./copies";
 import { setStatus, startReread } from "./reading";
-import { addToList, clearListGoal, createList, deleteList, listBooks, listGoal, listProgress, setListGoal, listWithItems, MAX_LISTS, moveInList, moveToEnd, removeFromList, shareList, unshareList, updateList } from "./lists";
+import { addManyToList, addToList, clearListGoal, createList, deleteList, listBooks, listGoal, listProgress, setListGoal, listWithItems, MAX_LISTS, moveInList, moveToEnd, removeFromList, shareList, unshareList, updateList } from "./lists";
 
 let db: TestDb;
 let me: string;
@@ -34,6 +34,29 @@ describe("lists", () => {
     expect(await titles(l.id)).toEqual(["Alpha", "Bravo", "Charlie"]);
     await removeFromList(db, me, l.id, b.workId);
     expect(await titles(l.id)).toEqual(["Alpha", "Charlie"]);
+  });
+
+  it("adds several of the reader's own books at once, in the order picked", async () => {
+    const l = await createList(db, me, { name: "L" });
+    const [a, b, c] = [await addBook(db, "Alpha", "X"), await addBook(db, "Bravo", "X"), await addBook(db, "Charlie", "X")];
+    await addCopy(db, me, { editionId: a.editionId, format: "physical" });
+    for (const w of [b, c]) await setStatus(db, me, w.workId, "want_to_read");
+    await addToList(db, me, l.id, b.workId);
+    expect(await addManyToList(db, me, l.id, [c.workId, b.workId, a.workId, c.workId])).toBe(2);
+    expect(await titles(l.id)).toEqual(["Bravo", "Charlie", "Alpha"]);
+    expect(await addManyToList(db, me, l.id, [a.workId])).toBe(0);
+  });
+
+  it("adds nothing when a picked book or the list is somebody else's", async () => {
+    const l = await createList(db, me, { name: "L" });
+    const [a, b] = [await addBook(db, "Alpha", "X"), await addBook(db, "Bravo", "X")];
+    const other = await makeUser(db);
+    await setStatus(db, me, a.workId, "want_to_read");
+    await setStatus(db, other, b.workId, "want_to_read");
+    await expect(addManyToList(db, me, l.id, [])).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(addManyToList(db, me, l.id, [a.workId, b.workId])).rejects.toMatchObject({ code: "not_found" });
+    await expect(addManyToList(db, other, l.id, [b.workId])).rejects.toMatchObject({ code: "not_found" });
+    expect(await titles(l.id)).toEqual([]);
   });
 
   it("adds at the top when asked, and moves a book to either end", async () => {
