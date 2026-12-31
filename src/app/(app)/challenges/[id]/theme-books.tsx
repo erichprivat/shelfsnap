@@ -1,8 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
 import { countForThemeAction } from "@/app/actions/challenges";
 import type { ThemeBoard, ThemeBook } from "@/domain/challenges";
 import { Cover } from "@/components/cover";
@@ -10,6 +8,7 @@ import { ErrorText } from "@/components/ui";
 import type { Fill } from "@/lib/genre";
 import { plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
+import { useLookAgain } from "@/lib/use-look-again";
 
 function Row({ b, fill, children }: { b: ThemeBook; fill: Fill; children?: React.ReactNode }) {
   return (
@@ -24,20 +23,6 @@ function Row({ b, fill, children }: { b: ThemeBook; fill: Fill; children?: React
       {children}
     </li>
   );
-}
-
-/** Looks again while books are being looked up, for five minutes at most: the day's budget may have run out. */
-function useLookAgain(waiting: boolean) {
-  const router = useRouter();
-  const left = useRef(30);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => {
-      if (left.current-- > 0) router.refresh();
-      else clearInterval(timer);
-    }, 10_000);
-    return () => clearInterval(timer);
-  }, [waiting, router]);
 }
 
 /**

@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { BADGES, badgesFor } from "@/domain/badges";
 import { challengesFor } from "@/domain/challenges";
 import { todayUtc } from "@/domain/dates";
+import { BackLink } from "@/components/guide-link";
 import { BadgeArt } from "@/components/badge-art";
 import { PageHead, Section } from "@/components/ui";
 import { creatureName } from "@/lib/creature";
@@ -27,9 +28,7 @@ export default async function BadgesPage() {
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-5">
-        <Link href="/challenges" className="link flex min-h-11 items-center self-start text-[15px]">
-          All challenges
-        </Link>
+        <BackLink href="/challenges">All challenges</BackLink>
         <PageHead title="Badges">A creature for each genre you read. It arrives with your first book, and grows when you reach five and again at fifteen.</PageHead>
       </div>
 

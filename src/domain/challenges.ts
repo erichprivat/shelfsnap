@@ -729,6 +729,8 @@ export type BingoBoard = {
   finished: BingoCandidate[];
   /** In the reader's library but not finished in the window: can be planned. */
   planned: BingoCandidate[];
+  /** Books nobody has looked at yet, while the challenge runs: they may still turn out to fit a square. */
+  waiting: number;
 };
 
 /** Reading now first, then what's next on the pile, then the rest of the library. */
@@ -844,7 +846,9 @@ export async function bingoBoard(db: DbLike, userId: string, c: Challenge, today
         a.title.localeCompare(b.title),
     );
   const filled = new Set(placed.filter((p) => p.counts).map((p) => p.square));
-  return { card, size, placed, lines: completedLines(filled, size), finished, planned };
+  const maybe = takesFinishes(c, today) ? [...finishedIds, ...libraryIds] : [];
+  const looked = maybe.length ? await db.$count(bookChecks, and(inArray(bookChecks.workId, maybe), eq(bookChecks.version, CHECK_VERSION))) : 0;
+  return { card, size, placed, lines: completedLines(filled, size), finished, planned, waiting: maybe.length - looked };
 }
 
 /**

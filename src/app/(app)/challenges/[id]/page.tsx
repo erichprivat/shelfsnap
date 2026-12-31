@@ -8,6 +8,7 @@ import { challengeMembers } from "@/db/schema";
 import { cardSize, squaresToFill } from "@/domain/bingo-categories";
 import { BADGE_BY_ID } from "@/domain/badges";
 import { bingoBoard, fillCard, INVITE_SEATS, listBoard, membersWithProgress, themeBoard, visibleChallenge, whatCounts } from "@/domain/challenges";
+import { BackLink } from "@/components/guide-link";
 import { BadgeArt } from "@/components/badge-art";
 import { todayUtc } from "@/domain/dates";
 import { DomainError } from "@/domain/errors";
@@ -66,9 +67,7 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
   return (
     <div className="flex flex-col gap-10">
       <header className="flex flex-col gap-5">
-        <Link href="/challenges" className="link flex min-h-11 items-center self-start text-[15px]">
-          All challenges
-        </Link>
+        <BackLink href="/challenges">All challenges</BackLink>
         <div className="flex items-start gap-5">
           {badge && <BadgeArt id={badge.id} locked={!me || me.progress.done < me.progress.goal} tier={2} size={112} />}
           <div className="flex min-w-0 flex-col gap-3">
@@ -98,7 +97,7 @@ export default async function ChallengePage({ params }: PageProps<"/challenges/[
       {/* A bingo card is what the page is for; how everyone is doing comes after it. */}
       {board && <BingoCard challengeId={c.id} board={board} window={window} lists={lists} />}
       {!member && c.kind === "bingo" && c.card && (
-        <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [] }} window={window} readOnly />
+        <BingoCard challengeId={c.id} board={{ card: c.card, size: cardSize(c.card), placed: [], lines: [], finished: [], planned: [], waiting: 0 }} window={window} readOnly />
       )}
 
       <div className={member ? "grid items-start gap-3 lg:grid-cols-[1.5fr_1fr]" : ""}>
