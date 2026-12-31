@@ -19,8 +19,8 @@ beforeEach(async () => {
 const blurb = "A lighthouse keeper charts the moths of a drowned coast.";
 const gBlurb = "Google's take: moths, lighthouses and a drowned coast.";
 
-function sources(opts: { work?: WorkDetails | Error | null; edition?: EditionRecord | null; volume?: VolumeDetails | Error | null; found?: BookRecord[] } = {}) {
-  const calls = { work: 0, edition: 0, volume: 0, search: 0, workKeys: [] as string[] };
+function sources(opts: { isbnCover?: string | Error | null; work?: WorkDetails | Error | null; edition?: EditionRecord | null; volume?: VolumeDetails | Error | null; found?: BookRecord[] } = {}) {
+  const calls = { work: 0, edition: 0, volume: 0, search: 0, isbnCover: 0, workKeys: [] as string[] };
   const s: EnrichSources = {
     openLibrary: {
       workDetails: async (key) => {
@@ -36,6 +36,11 @@ function sources(opts: { work?: WorkDetails | Error | null; edition?: EditionRec
       searchByTitle: async () => {
         calls.search++;
         return opts.found ?? [];
+      },
+      isbnCover: async () => {
+        calls.isbnCover++;
+        if (opts.isbnCover instanceof Error) throw opts.isbnCover;
+        return opts.isbnCover ?? null;
       },
     },
     googleBooks: {
@@ -134,6 +139,46 @@ describe("enrichWork", () => {
   });
 });
 
+describe("guessed cover links", () => {
+  const guess = "https://covers.openlibrary.org/b/isbn/9781590171998-L.jpg?default=false";
+  const imported = async () => {
+    const { workId, editionId } = await upsertBook(db, book("Lantern Harbour", "Bo Ferren", "9781590171998"));
+    await addCopy(db, me, { editionId });
+    await db.update(editions).set({ coverUrl: guess }).where(eq(editions.id, editionId));
+    // Looked up before, description and all: only the unchecked cover brings it back.
+    await db.update(works).set({ description: blurb, enrichedAt: new Date() }).where(eq(works.id, workId));
+    return workId;
+  };
+
+  it("become the edition's real cover", async () => {
+    const workId = await imported();
+    expect(await worksToEnrich(db, 10)).toEqual([workId]);
+    await enrichWork(db, sources({ isbnCover: "https://covers.example/real.jpg", volume: volume({ coverUrl: "https://books.example/c.jpg" }) }).s, workId);
+    expect((await loadWork(workId))!.editions[0]!.coverUrl).toBe("https://covers.example/real.jpg");
+    expect(await worksToEnrich(db, 10)).toEqual([]);
+  });
+
+  it("give way to Google's cover when Open Library has none", async () => {
+    const workId = await imported();
+    await enrichWork(db, sources({ volume: volume({ coverUrl: "https://books.example/c.jpg" }) }).s, workId);
+    expect((await loadWork(workId))!.editions[0]!.coverUrl).toBe("https://books.example/c.jpg");
+  });
+
+  it("stay when Open Library doesn't answer, and are asked about again", async () => {
+    const workId = await imported();
+    expect(await enrichWork(db, sources({ isbnCover: new Error("offline") }).s, workId)).toBe("failed");
+    expect((await loadWork(workId))!.editions[0]!.coverUrl).toBe(guess);
+    expect(await worksToEnrich(db, 10)).toEqual([workId]);
+  });
+
+  it("are looked for again soon if Google didn't answer", async () => {
+    const workId = await imported();
+    await enrichWork(db, sources({ volume: new Error("429") }).s, workId);
+    expect((await loadWork(workId))!.editions[0]!.coverUrl).toBeNull();
+    expect(await worksToEnrich(db, 10)).toEqual([workId]);
+  });
+});
+
 describe("which works get enriched", () => {
   it("picks owned and tracked books, not snap candidates nobody added", async () => {
     const owned = await upsertBook(db, book("The Mothwing Atlas", "Ada Quill"));
@@ -144,7 +189,7 @@ describe("which works get enriched", () => {
     expect((await worksToEnrich(db, 10)).sort()).toEqual([owned.workId, wanted.workId].sort());
   });
 
-  it("retries a book without a description after a month, not before", async () => {
+  it("retries a book without a description or a cover after a month, not before", async () => {
     const { workId, editionId } = await upsertBook(db, book("The Mothwing Atlas", "Ada Quill"));
     await addCopy(db, me, { editionId });
     const now = new Date();
@@ -153,6 +198,8 @@ describe("which works get enriched", () => {
     await db.update(works).set({ enrichedAt: new Date(now.getTime() - RETRY_EMPTY_MS - 60_000) }).where(eq(works.id, workId));
     expect(await worksToEnrich(db, 10, now)).toEqual([workId]);
     await db.update(works).set({ description: blurb }).where(eq(works.id, workId));
+    expect(await worksToEnrich(db, 10, now)).toEqual([workId]);
+    await db.update(editions).set({ coverUrl: "https://covers.example/1.jpg" }).where(eq(editions.id, editionId));
     expect(await worksToEnrich(db, 10, now)).toEqual([]);
   });
 

@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { db } from "@/db";
 import { readingStatuses, type CopyFormat, type ReadingStatus } from "@/db/schema";
-import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
+import { createManualBook, getVisibleEdition, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
 import { addCopy, changeDueDate, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
 import { coverChoices, setCover } from "@/domain/covers";
-import { invalid } from "@/domain/errors";
+import { DomainError, invalid } from "@/domain/errors";
 import { fillCards } from "@/domain/challenges";
 import { finishSummary } from "@/domain/finish";
 import { setGenreTag } from "@/domain/badges";
@@ -15,6 +15,7 @@ import { libraryItems } from "@/domain/library";
 import { linkBooks, linksOf, unlinkBook } from "@/domain/library-links";
 import { createLocation } from "@/domain/locations";
 import { clearStatus, deleteReadThrough, setStatus, startReread, updateReadThrough } from "@/domain/reading";
+import { parseIsbn } from "@/domain/isbn";
 import { matchesSearch } from "@/domain/text";
 import { languageName } from "@/lib/language";
 import { run } from "@/server/action";
@@ -184,12 +185,25 @@ export type FoundBook = {
   isbn13: string | null;
 };
 
-/** Searches the local catalogue, then Open Library; remote hits are cached so they can be added by id. */
+/** The one book with this ISBN, or nothing. */
+async function findByIsbn(isbn: string, userId: string): Promise<FoundBook[]> {
+  try {
+    const { workId, editionId } = await resolveIsbn(db, catalogueSource, isbn, { id: userId });
+    const e = await getVisibleEdition(db, editionId, { id: userId });
+    return [{ workId, editionId, title: e.title, authors: e.work.authors, year: e.work.firstPublishYear, coverUrl: e.coverUrl, isbn13: e.isbn13 }];
+  } catch (e) {
+    if (e instanceof DomainError && e.code === "not_found") return [];
+    throw e;
+  }
+}
+
+/** Searches the local catalogue, then the outside ones; remote hits are cached so they can be added by id. An ISBN finds its own book. */
 export async function searchBooksAction(query: string) {
   const user = await requireUser();
   return run(async (): Promise<FoundBook[]> => {
     const q = String(query).trim().slice(0, 200);
     if (q.length < 2) return [];
+    if (parseIsbn(q)) return findByIsbn(q, user.id);
     const found = new Map<string, FoundBook>();
     for (const w of await searchLocal(db, q, 8, { id: user.id })) {
       const e = w.editions.find((x) => x.coverUrl) ?? w.editions[0];

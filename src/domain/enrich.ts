@@ -1,9 +1,10 @@
-import { and, eq, exists, isNull, lt, or } from "drizzle-orm";
+import { and, eq, exists, isNull, like, lt, or, sql, type SQL } from "drizzle-orm";
 import type { DbLike as Db } from "@/db";
 import { copies, editions, readingStatus, works } from "@/db/schema";
 import type { VolumeDetails, VolumeQuery } from "@/sources/googlebooks";
 import type { WorkDetails } from "@/sources/openlibrary";
 import { fillEditionGaps, type BookRecord, type EditionRecord } from "./catalogue";
+import type { Isbn13 } from "./isbn";
 import { isSameBook } from "./text";
 
 export type EnrichSources = {
@@ -11,6 +12,7 @@ export type EnrichSources = {
     workDetails(workKey: string): Promise<WorkDetails | null>;
     editionDetails(editionKey: string): Promise<EditionRecord | null>;
     searchByTitle(title: string, author: string | null, limit: number): Promise<BookRecord[]>;
+    isbnCover(isbn: Isbn13): Promise<string | null>;
   };
   googleBooks?: { lookup(query: VolumeQuery): Promise<VolumeDetails | null> };
 };
@@ -20,8 +22,10 @@ export const RETRY_EMPTY_MS = 30 * 24 * 3_600_000;
 /** Edition records fetched per work; a work rarely has more editions anyone owns. */
 const MAX_EDITION_LOOKUPS = 3;
 
-type Edition = typeof editions.$inferSelect;
+/** Imports give a book the address its cover would have at Open Library, without knowing if there is one. */
+const GUESSED_COVER = "https://covers.openlibrary.org/b/isbn/";
 
+type Edition = typeof editions.$inferSelect;
 
 /**
  * Fills in what the catalogue search didn't carry: description, covers, page counts.
@@ -49,6 +53,22 @@ export async function enrichWork(db: Db, sources: EnrichSources, workId: string,
   const editionPatches = new Map<string, EditionRecord>();
   const patchEdition = (e: Edition, rec: EditionRecord) => editionPatches.set(e.id, { ...editionPatches.get(e.id), ...withoutEmpty(rec) });
   const current = (e: Edition) => ({ ...e, ...editionPatches.get(e.id) });
+
+  // Swap guessed cover links for real ones, or for none so the lookups below find another.
+  let coverGone = false;
+  for (const e of openLibrary ? work.editions : []) {
+    if (!e.coverUrl?.startsWith(GUESSED_COVER)) continue;
+    const before: boolean = failed;
+    failed = false;
+    const coverUrl = e.isbn13 ? await attempt("Open Library cover", () => openLibrary!.isbnCover(e.isbn13 as Isbn13)) : null;
+    const unanswered = failed;
+    failed ||= before;
+    if (unanswered) continue;
+    // Only if it's still the guess: someone may have picked another cover meanwhile.
+    await db.update(editions).set({ coverUrl }).where(and(eq(editions.id, e.id), eq(editions.coverUrl, e.coverUrl)));
+    e.coverUrl = coverUrl;
+    coverGone ||= !coverUrl;
+  }
 
   // Books typed in or imported have no Open Library record yet; find it by title and author.
   let workKey = work.openLibraryKey;
@@ -110,7 +130,7 @@ export async function enrichWork(db: Db, sources: EnrichSources, workId: string,
   }
   const workPatch: Partial<typeof works.$inferInsert> = {
     // A source that failed (down, out of quota) gets asked again on the next sweep; only a clean miss waits a month.
-    ...(failed ? {} : { enrichedAt: now }),
+    ...(failed ? (coverGone ? { enrichedAt: null } : {}) : { enrichedAt: now }),
     ...(description !== work.description ? { description, descriptionSource } : {}),
     ...(subjectsPatch.length ? { subjects: subjectsPatch.slice(0, 20) } : {}),
     ...(keyPatch ? { openLibraryKey: keyPatch } : {}),
@@ -122,13 +142,18 @@ export async function enrichWork(db: Db, sources: EnrichSources, workId: string,
 const withoutEmpty = (rec: EditionRecord): EditionRecord =>
   Object.fromEntries(Object.entries(rec).filter(([, v]) => v !== null && v !== undefined && v !== "unknown")) as EditionRecord;
 
-/** Never looked up, or looked up a while ago without finding a description. */
-export function needsEnrichment(now: Date) {
-  return or(isNull(works.enrichedAt), and(isNull(works.description), lt(works.enrichedAt, new Date(now.getTime() - RETRY_EMPTY_MS))));
+/** Never looked up, a cover link nobody checked, or looked up a while ago without finding a description or a cover. */
+export function needsEnrichment(db: Db, now: Date) {
+  const edition = (cover: SQL) => exists(db.select({ one: editions.id }).from(editions).where(and(eq(editions.workId, works.id), cover)));
+  return or(
+    isNull(works.enrichedAt),
+    edition(like(editions.coverUrl, `${GUESSED_COVER}%`)),
+    and(or(isNull(works.description), edition(isNull(editions.coverUrl))), lt(works.enrichedAt, new Date(now.getTime() - RETRY_EMPTY_MS))),
+  );
 }
 
 /**
- * Works someone owns or tracks that still need details, oldest first. Candidates a snap considered
+ * Works someone owns or tracks that still need details: new ones first, then oldest first. Candidates a snap considered
  * but nobody added aren't worth the lookups; their book page enriches them if opened.
  */
 export async function worksToEnrich(db: Db, limit: number, now = new Date()) {
@@ -136,7 +161,7 @@ export async function worksToEnrich(db: Db, limit: number, now = new Date()) {
     exists(db.select({ one: copies.id }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(eq(editions.workId, works.id))),
     exists(db.select({ one: readingStatus.workId }).from(readingStatus).where(eq(readingStatus.workId, works.id))),
   );
-  const rows = await db.select({ id: works.id }).from(works).where(and(needsEnrichment(now), owned)).orderBy(works.createdAt).limit(limit);
+  const rows = await db.select({ id: works.id }).from(works).where(and(needsEnrichment(db, now), owned)).orderBy(sql`${works.enrichedAt} is not null`, works.createdAt).limit(limit);
   return rows.map((r) => r.id);
 }
 

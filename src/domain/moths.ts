@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import type { DbLike } from "@/db";
 import { genreTags, readThroughs, works } from "@/db/schema";
+import { languageCode } from "./book-check";
 import { GENRES, genreOf, type Genre } from "@/lib/genre";
 import { BLANK_MOTH, hashSeed, type MothSpec } from "@/lib/moth";
 
@@ -27,7 +28,7 @@ export function leadGenre(books: Finished[]): Genre | null {
 export function mothFrom(userId: string, books: (Finished & { language: string | null })[]): MothSpec {
   const genres: MothSpec["genres"] = {};
   for (const b of books) genres[b.genre] = (genres[b.genre] ?? 0) + 1;
-  const languages = new Set(books.map((b) => b.language).filter(Boolean));
+  const languages = new Set(books.map((b) => languageCode(b.language) ?? b.language).filter(Boolean));
   return {
     genres,
     lead: leadGenre(books),

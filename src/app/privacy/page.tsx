@@ -101,7 +101,7 @@ export default function PrivacyPage() {
             <strong>Open Library</strong> (the Internet Archive) is the book catalogue. Readmoth&apos;s server looks titles and ISBNs up there without saying who&apos;s asking. Book covers load straight from Open Library, so your browser does connect to it.
           </p>
           <p>
-            <strong>Google Books</strong> fills in descriptions, covers and page counts Open Library doesn&apos;t have. The server sends only titles, authors and ISBNs. Covers from Google load in your browser.
+            <strong>Google Books</strong> fills in what Open Library doesn&apos;t have: books, descriptions, covers and page counts. The server sends only titles, authors, ISBNs and what&apos;s typed into the book search, without saying who&apos;s asking. Covers from Google load in your browser.
           </p>
         </Part>
 

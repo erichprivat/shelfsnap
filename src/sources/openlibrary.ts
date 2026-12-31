@@ -169,6 +169,12 @@ export class OpenLibrarySource implements CatalogueSource {
     return { description: cleanDescription(raw), coverUrl: firstCover(work.covers), subjects: readableSubjects(work.subjects) };
   }
 
+  /** The cover of the edition with this ISBN, by its own number: links by ISBN stop working after 100 in five minutes. */
+  async isbnCover(isbn: Isbn13): Promise<string | null> {
+    const edition = await this.get<EditionJson>(`/isbn/${isbn}.json`);
+    return firstCover(edition?.covers);
+  }
+
   /** Every cover on a book's record and its editions, without repeats. */
   async workCovers(workKey: string): Promise<string[]> {
     const path = keyPath(workKey, "works");
