@@ -27,6 +27,7 @@ import { placeOrder, placePaths } from "@/lib/places";
 import { requireUser } from "@/server/auth";
 import { enrichBook } from "@/server/services";
 import { ChallengeNotes } from "./challenge-notes";
+import { WrongCover } from "./wrong-cover";
 import { AddCopy, CopyCard, ListPicker, ReadHistory, StatusControl, TopRating } from "./controls";
 import { Description } from "./description";
 import { BookGenres } from "./genres";
@@ -129,7 +130,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
 
   return (
     <article className="grid items-start gap-3 lg:grid-cols-[19rem_minmax(0,1.3fr)_minmax(0,1fr)]">
-      <div className="drawer flex items-end gap-4 sm:p-5 lg:sticky lg:top-20 lg:flex-col lg:items-start">
+      <div className="drawer flex flex-wrap items-end gap-4 sm:p-5 lg:sticky lg:top-20 lg:flex-col lg:items-start">
         <Cover seed={work.id} title={title} authors={work.authors} url={coverUrl} size="lg" genre={genre} fill={fillOf(status)} className="w-36 shrink-0 sm:w-48 lg:w-full" />
         <p className="tag">
           {shelf && <b>No. {shelf.no}</b>}
@@ -145,6 +146,7 @@ export default async function BookPage({ params }: PageProps<"/book/[workId]">) 
           {[myCopies[0] && FORMAT_LABEL[myCopies[0].copy.format], language].filter(Boolean).join(", ")}
           {lead?.pageCount && <span className="block">{lead.pageCount} pages</span>}
         </p>
+        {lead && coverUrl && (status || myCopies.length > 0) && <WrongCover workId={work.id} editionId={lead.id} title={title} />}
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">

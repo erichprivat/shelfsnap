@@ -169,6 +169,15 @@ export class OpenLibrarySource implements CatalogueSource {
     return { description: cleanDescription(raw), coverUrl: firstCover(work.covers), subjects: readableSubjects(work.subjects) };
   }
 
+  /** Every cover on a book's record and its editions, without repeats. */
+  async workCovers(workKey: string): Promise<string[]> {
+    const path = keyPath(workKey, "works");
+    if (!path) return [];
+    const [work, editions] = await Promise.all([this.get<WorkJson>(path), this.get<{ entries?: EditionJson[] }>(path.replace(/\.json$/, "/editions.json?limit=50"))]);
+    const ids = [...(work?.covers ?? []), ...(editions?.entries ?? []).flatMap((e) => e.covers ?? [])];
+    return [...new Set(ids.filter((id) => id > 0))].map(coverById);
+  }
+
   /** Pages, publisher and binding for an edition found by search. */
   async editionDetails(editionKey: string): Promise<EditionRecord | null> {
     const path = keyPath(editionKey, "books");

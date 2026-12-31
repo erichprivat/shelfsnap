@@ -34,7 +34,7 @@ export default function PrivacyPage() {
 
         <Part title="What's stored">
           <p>
-            <strong>Your email address</strong>, to send sign-in links and, if you leave them on, loan reminders. If you connect a Google account, its ID and sign-in tokens.
+            <strong>Your email address</strong>, to send sign-in links and, if you leave them on, loan reminders. If you connect a Google account, its ID and sign-in tokens. If you set a password, a scrambled version of it that can&apos;t be turned back into the password.
           </p>
           <p>
             <strong>Your library</strong>: the books you add, your rooms and shelves, reading status, dates, ratings, reviews, notes, lists, challenges, and the names you type when you lend a book out.

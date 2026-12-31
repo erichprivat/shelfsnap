@@ -2,6 +2,7 @@ import { adminIds } from "./limits";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { db } from "@/db";
+import type { CoverSources } from "@/domain/covers";
 import { enrichPending, enrichWork, type EnrichSources } from "@/domain/enrich";
 import { checkBooks } from "@/domain/librarian";
 import { expireSnapPhotos } from "@/domain/snap";
@@ -11,7 +12,9 @@ import { OpenLibrarySource } from "@/sources/openlibrary";
 import { defaultSpineReader } from "@/sources/spine-reader";
 
 export const catalogueSource = new OpenLibrarySource();
-const enrichSources: EnrichSources = { openLibrary: catalogueSource, googleBooks: new GoogleBooksSource() };
+const googleBooks = new GoogleBooksSource();
+const enrichSources: EnrichSources = { openLibrary: catalogueSource, googleBooks };
+export const coverSources: CoverSources = { openLibrary: catalogueSource, googleBooks };
 export const librarian = defaultLibrarian();
 export const spineReader = defaultSpineReader();
 /** Only real model reads cost money, so only they count against the monthly snap limit. */

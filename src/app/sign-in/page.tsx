@@ -10,7 +10,7 @@ import { invitesLeft, personalInvite } from "@/domain/personal-invites";
 import { inviteCodeFromPath, personalInviteFromPath, safeNext } from "@/lib/next-path";
 import { isAdmin, SIGN_IN_EMAIL_COOKIE, signupsAreInviteOnly } from "@/server/access";
 import { enabledSocialProviders, getSession } from "@/server/auth";
-import { MagicLinkForm, SocialButtons } from "./forms";
+import { EmailForm, SocialButtons } from "./forms";
 
 export const metadata: Metadata = { title: "Sign in" };
 
@@ -59,7 +59,7 @@ export default async function SignInPage({ searchParams }: PageProps<"/sign-in">
         </div>
       )}
       <div className="mt-6 flex flex-col gap-4">
-        <MagicLinkForm next={next} email={email} />
+        <EmailForm next={next} email={email} />
         {enabledSocialProviders.length > 0 && <SocialButtons providers={enabledSocialProviders} next={next} />}
       </div>
     </Card>

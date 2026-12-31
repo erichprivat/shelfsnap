@@ -1,11 +1,12 @@
 import { rm } from "node:fs/promises";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { user } from "@/db/schema";
+import { session, user } from "@/db/schema";
 import { makeUser } from "@/test/db";
 import { db, migrateDb } from "@/db";
 import { auth } from "./auth";
 import { lastDevMagicLink } from "./email";
+import { JUST_SIGNED_IN_MS, savePassword } from "./passwords";
 import { inviteCodeOf, INVITES_PER_READER } from "@/domain/personal-invites";
 import { signInPath } from "@/lib/next-path";
 
@@ -70,4 +71,46 @@ it("sends a used link back to sign-in with the way onward kept", async () => {
 it("doesn't send links to anyone asking the API directly", async () => {
   const res = await auth.handler(new Request("http://localhost:3000/api/auth/sign-in/magic-link", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000" }, body: JSON.stringify({ email: "reader@example.test" }) }));
   expect(res.status).toBe(404);
+});
+
+describe("passwords", () => {
+  const PASSWORD = "moths-like-lamps";
+  const post = (path: string, body: object) => auth.handler(new Request(`http://localhost:3000/api/auth${path}`, { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost:3000" }, body: JSON.stringify(body) }));
+  const signIn = (email: string, password: string) => auth.api.signInEmail({ body: { email, password }, headers: new Headers() });
+
+  async function signedIn(id: string) {
+    const email = `${id}@example.test`;
+    await db.insert(user).values({ id, name: id, email, emailVerified: true });
+    const res = await auth.handler(new Request(await linkFor(email, "/home")));
+    const headers = new Headers({ cookie: res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ") });
+    return { email, headers, current: (await auth.api.getSession({ headers }))! };
+  }
+
+  it("work once the signed-in reader sets one, and not before", async () => {
+    const { email, headers, current } = await signedIn("pw-new");
+    await expect(signIn(email, PASSWORD)).rejects.toThrow(/Invalid email or password/);
+    await expect(savePassword(current, { password: "short", currentPassword: "" }, headers)).rejects.toThrow(/at least 10/);
+    await savePassword(current, { password: PASSWORD, currentPassword: "" }, headers);
+    expect((await signIn(email, PASSWORD)).user.email).toBe(email);
+    await expect(signIn(email, "moths-like-candles")).rejects.toThrow(/Invalid email or password/);
+  });
+
+  it("ask for the current one to change it, unless the reader just signed in, and sign out other devices", async () => {
+    const { email, headers, current } = await signedIn("pw-change");
+    await savePassword(current, { password: PASSWORD, currentPassword: "" }, headers);
+    await signIn(email, PASSWORD);
+    expect(await db.$count(session, eq(session.userId, "pw-change"))).toBe(2);
+    const old = { ...current, session: { ...current.session, createdAt: new Date(Date.now() - JUST_SIGNED_IN_MS - 1000) } };
+    await expect(savePassword(old, { password: "another-lamp", currentPassword: "wrong-one-here" }, headers)).rejects.toThrow(/isn't your current/);
+    await savePassword(old, { password: "another-lamp", currentPassword: PASSWORD }, headers);
+    expect(await db.$count(session, eq(session.userId, "pw-change"))).toBe(1);
+    await savePassword(current, { password: "a-third-lamp", currentPassword: "" }, headers);
+    expect((await signIn(email, "a-third-lamp")).user.email).toBe(email);
+  });
+
+  it("can't make an account, or be tried around the form's limit", async () => {
+    await expect(auth.api.signUpEmail({ body: { email: "new@example.test", password: PASSWORD, name: "New" } })).rejects.toThrow();
+    for (const path of ["/sign-in/email", "/sign-up/email", "/change-password", "/verify-password", "/request-password-reset", "/reset-password"]) expect((await post(path, { email: "new@example.test", password: PASSWORD, name: "New" })).status, path).toBe(404);
+    expect(await db.query.user.findFirst({ where: eq(user.email, "new@example.test") })).toBeUndefined();
+  });
 });

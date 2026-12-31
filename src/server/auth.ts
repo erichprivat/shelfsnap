@@ -11,6 +11,7 @@ import { canSignUp, INVITE_COOKIE, isAdmin } from "./access";
 import { keepSeat, takeSeat } from "@/domain/invite-seats";
 import { acceptInvite, personalInvite } from "@/domain/personal-invites";
 import { PATH_HEADER, personalInviteFromPath, signInPath } from "@/lib/next-path";
+import { MAX_PASSWORD, MIN_PASSWORD } from "@/lib/password";
 import { isInvitePath } from "./invites";
 import { sendMagicLinkEmail } from "./email";
 
@@ -50,8 +51,11 @@ export const auth = betterAuth({
   account: { accountLinking: { enabled: true, trustedProviders: ["google", "apple"], allowDifferentEmails: true, allowUnlinkingAll: true } },
   session: { expiresIn: 60 * 60 * 24 * 60, updateAge: 60 * 60 * 24 },
   trustedOrigins: process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : undefined,
-  // The sign-in form goes through its own action, which limits how often links are sent. Asking the API directly would get around that.
-  disabledPaths: ["/sign-in/magic-link"],
+  // A password is only ever added to an account by the reader who is signed in to it, so it can't be used to get past
+  // the invite or to claim someone else's address. A forgotten one is replaced after signing in with an email link.
+  emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: MIN_PASSWORD, maxPasswordLength: MAX_PASSWORD },
+  // The forms go through their own actions, which limit how often each can be tried. Asking the API directly would get around that.
+  disabledPaths: ["/sign-in/magic-link", "/sign-in/email", "/sign-up/email", "/change-password", "/verify-password", "/request-password-reset", "/reset-password"],
   databaseHooks: {
     user: {
       create: {

@@ -14,7 +14,8 @@ import { parseKindleClippings } from "@/domain/import/kindle";
 import { MAX_IMPORT_BYTES, parseImportCsv } from "@/domain/import/parse";
 import { invalid } from "@/domain/errors";
 import { run } from "@/server/action";
-import { auth, canSignUp, requireUser } from "@/server/auth";
+import { auth, canSignUp, getSession, requireUser } from "@/server/auth";
+import { APIError } from "better-auth/api";
 import { sendFeedbackEmail } from "@/server/email";
 import { lookUpNewBooks } from "@/server/services";
 import { deleteUploads } from "@/server/services";
@@ -23,7 +24,8 @@ import { finishGuide } from "@/domain/onboarding";
 import { HOME, safeNext, signInPath } from "@/lib/next-path";
 import { invitePathAdmits, isInvitePath } from "@/server/invites";
 import { INVITE_COOKIE, SIGN_IN_EMAIL_COOKIE } from "@/server/access";
-import { limitSignInLinks } from "@/server/sign-in-limit";
+import { savePassword } from "@/server/passwords";
+import { limitPasswordTries, limitSignInLinks } from "@/server/sign-in-limit";
 import { cookies } from "next/headers";
 
 export type SignInState = { ok: false; error: string; email: string } | undefined;
@@ -47,6 +49,36 @@ export async function sendMagicLinkAction(_: SignInState, form: FormData): Promi
   (await cookies()).set(SIGN_IN_EMAIL_COOKIE, email, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", maxAge: 60 * 30, path: "/sign-in" });
   const params = new URLSearchParams({ ...(next === HOME ? {} : { next }), ...(form.get("again") ? { again: "1" } : {}) }).toString();
   redirect(`/sign-in/check-email${params && `?${params}`}`);
+}
+
+/** Signs in with a password. Says the same whether the address, the password or both are wrong. */
+export async function passwordSignInAction(_: SignInState, form: FormData): Promise<SignInState> {
+  const typed = String(form.get("email") ?? "").trim();
+  const email = typed.toLowerCase();
+  const password = String(form.get("password") ?? "");
+  const result = await run(async () => {
+    if (!email || !password) throw invalid("Enter your email and password");
+    const h = await headers();
+    limitPasswordTries(email, h);
+    try {
+      await auth.api.signInEmail({ body: { email, password }, headers: h });
+    } catch (e) {
+      if (e instanceof APIError && Number(e.statusCode) < 500) throw invalid("That email and password don't match.");
+      throw e;
+    }
+  });
+  if (!result.ok) return { ...result, email: typed };
+  redirect(safeNext(form.get("next")));
+}
+
+export async function savePasswordAction(_: unknown, form: FormData) {
+  await requireUser();
+  return run(async () => {
+    const current = await getSession();
+    if (!current) throw invalid("Sign in again first");
+    await savePassword(current, { password: String(form.get("password") ?? ""), currentPassword: String(form.get("current") ?? "") }, await headers());
+    revalidatePath("/account");
+  });
 }
 
 /** Hides the getting-started guide: done with it, or not wanted. */

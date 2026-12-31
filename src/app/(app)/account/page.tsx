@@ -13,9 +13,11 @@ import { libraryItems } from "@/domain/library";
 import { mothCaption, mothOf } from "@/domain/moths";
 import { readerName } from "@/domain/profile";
 import { plural } from "@/lib/labels";
-import { enabledSocialProviders, requireUser } from "@/server/auth";
+import { enabledSocialProviders, getSession, requireUser } from "@/server/auth";
+import { passwordState } from "@/server/passwords";
 import { DeleteAccount } from "./delete-account";
 import { LoanReminders } from "./loan-reminders";
+import { PasswordForm } from "./password-form";
 import { SignInMethods } from "./sign-in-methods";
 
 export const metadata: Metadata = { title: "You" };
@@ -43,6 +45,8 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
       : [],
   ]);
   const connected = enabledSocialProviders.flatMap((provider) => linked.filter((a) => a.providerId === provider).map((a) => ({ provider, id: a.id })));
+  const session = await getSession();
+  const password = session ? await passwordState(session) : { has: false, askCurrent: false };
   const connectFailed = (await searchParams).connect === "failed";
   const earned = badges.filter((b) => b.tier > 0).sort((a, b) => b.tier - a.tier || b.count - a.count);
   return (
@@ -112,7 +116,11 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         }
       >
         <p className="font-semibold break-all">{user.email}</p>
-        <p>Sign-in links go to this address. There is no password.</p>
+        <p>Sign-in links go to this address.</p>
+      </Row>
+      <Row title="Password">
+        <p>{password.has ? "You can sign in with your email and password. An email link still works too." : "Set one if you'd rather not wait for an email each time. The email link keeps working."}</p>
+        <PasswordForm email={user.email} has={password.has} askCurrent={password.askCurrent} />
       </Row>
       {enabledSocialProviders.length > 0 && (
         <Row title="Google">

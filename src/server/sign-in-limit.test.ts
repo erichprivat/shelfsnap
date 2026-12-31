@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLimiter, createSignInLimit, LINKS_PER_ADDRESS, LINKS_PER_VISITOR, visitorIp } from "./sign-in-limit";
+import { createLimiter, createPasswordLimit, createSignInLimit, LINKS_PER_ADDRESS, LINKS_PER_VISITOR, PASSWORDS_PER_ADDRESS, visitorIp } from "./sign-in-limit";
 
 const MINUTE = 60_000;
 
@@ -40,4 +40,11 @@ it("trusts Fly's header for the visitor's address first", () => {
   expect(visitorIp(new Headers({ "x-forwarded-for": "9.9.9.9, 8.8.8.8", "fly-client-ip": "1.1.1.1" }))).toBe("1.1.1.1");
   expect(visitorIp(new Headers({ "x-forwarded-for": "9.9.9.9, 8.8.8.8" }))).toBe("9.9.9.9");
   expect(visitorIp(new Headers())).toBeNull();
+});
+
+it("stops someone guessing one reader's password", () => {
+  const attempt = createPasswordLimit();
+  for (let i = 0; i < PASSWORDS_PER_ADDRESS; i++) attempt("a@example.test", null, i);
+  expect(() => attempt("a@example.test", null, 100)).toThrow(/email link instead, or try again in 15 minutes/);
+  expect(() => attempt("b@example.test", null, 100)).not.toThrow();
 });
