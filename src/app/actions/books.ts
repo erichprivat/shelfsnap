@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { readingStatuses, type CopyFormat, type ReadingStatus } from "@/db/schema";
 import { createManualBook, resolveIsbn, searchLocal, upsertBook } from "@/domain/catalogue";
 import { addCopy, changeDueDate, lendCopy, moveCopies, moveCopy, removeCopy, reorderCopy, returnCopy, updateCopyDetails } from "@/domain/copies";
+import { coverChoices, setCover } from "@/domain/covers";
 import { invalid } from "@/domain/errors";
 import { fillCards } from "@/domain/challenges";
 import { finishSummary } from "@/domain/finish";
@@ -18,7 +19,7 @@ import { matchesSearch } from "@/domain/text";
 import { languageName } from "@/lib/language";
 import { run } from "@/server/action";
 import { requireUser } from "@/server/auth";
-import { catalogueSource, checkLibraryBooks, enrichBook } from "@/server/services";
+import { catalogueSource, checkLibraryBooks, coverSources, enrichBook } from "@/server/services";
 
 const touched = (workId?: string) => {
   revalidatePath("/library");
@@ -241,6 +242,21 @@ export async function setGenreTagAction(workId: string, badgeId: string, fits: b
     await setGenreTag(db, user.id, String(workId), String(badgeId), fits === null ? null : Boolean(fits));
     revalidatePath(`/book/${workId}`);
     revalidatePath("/badges");
+  });
+}
+
+/** Other covers for a book whose cover is wrong. */
+export async function coverChoicesAction(workId: string, editionId: string) {
+  const user = await requireUser();
+  return run(() => coverChoices(db, coverSources, user.id, String(workId), String(editionId)));
+}
+
+export async function setCoverAction(workId: string, editionId: string, url: string) {
+  const user = await requireUser();
+  return run(async () => {
+    await setCover(db, coverSources, user.id, String(workId), String(editionId), String(url));
+    // Covers show on nearly every page.
+    revalidatePath("/", "layout");
   });
 }
 
