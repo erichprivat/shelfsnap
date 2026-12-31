@@ -106,7 +106,7 @@ const CREATURES: Record<CreatureId, { genre: Genre; name: string; draw: (p: Pen)
     },
   },
   gothic: {
-    genre: "cri",
+    genre: "hor",
     name: "Bat",
     draw: (p) => {
       const k = [0.78, 0.92, 1][p.stage - 1]!;
@@ -161,7 +161,7 @@ const CREATURES: Record<CreatureId, { genre: Genre; name: string; draw: (p: Pen)
     },
   },
   rococo: {
-    genre: "his",
+    genre: "rom",
     name: "Aristocrat",
     draw: (p) => {
       const top = [-62, -78, -92][p.stage - 1]!;
@@ -182,7 +182,7 @@ const CREATURES: Record<CreatureId, { genre: Genre; name: string; draw: (p: Pen)
     },
   },
   impressionist: {
-    genre: "lit",
+    genre: "poe",
     name: "Peacock",
     draw: (p) => {
       // Feathers to the side are shorter, so the fan stays inside its frame.
@@ -284,7 +284,7 @@ const CREATURES: Record<CreatureId, { genre: Genre; name: string; draw: (p: Pen)
     },
   },
   popart: {
-    genre: "sci",
+    genre: "com",
     name: "Masked hero",
     draw: (p) => {
       let s = "";
