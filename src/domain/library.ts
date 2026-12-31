@@ -49,6 +49,15 @@ export type LibraryFilter = {
   lent?: boolean;
 };
 
+/** Whether there's anything in the library at all, owned or tracked. */
+export async function hasBooks(db: DbLike, userId: string) {
+  const [tracked, owned] = await Promise.all([
+    db.query.readingStatus.findFirst({ where: eq(readingStatus.userId, userId), columns: { workId: true } }),
+    db.query.copies.findFirst({ where: eq(copies.userId, userId), columns: { id: true } }),
+  ]);
+  return Boolean(tracked ?? owned);
+}
+
 /** Everything the user owns or tracks, one item per work. Views are filters over this, not separate states. */
 export async function libraryItems(db: DbLike, userId: string): Promise<LibraryItem[]> {
   const owned = await db

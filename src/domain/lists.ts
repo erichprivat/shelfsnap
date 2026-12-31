@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { DbLike } from "@/db";
-import { listItems, lists, readingStatus, readThroughs, works, type ReadingStatus } from "@/db/schema";
+import { copies, editions, listItems, lists, readingStatus, readThroughs, works, type ReadingStatus } from "@/db/schema";
 import { requireDate, todayUtc } from "./dates";
 import { conflict, invalid, notFound } from "./errors";
 import { ownedThroughLinks } from "./library-links";
@@ -79,6 +79,29 @@ export async function addToList(db: DbLike, userId: string, listId: string, work
     const position = at === "top" ? positionBetween(null, stats?.min ?? null) : positionBetween(stats?.max ?? null, null);
     await tx.insert(listItems).values({ listId, workId, position, note: text });
     await tx.update(lists).set({ updatedAt: new Date() }).where(eq(lists.id, listId));
+  });
+}
+
+/** Adds several of the reader's own books at the end, in the order given. Ones already on the list are left alone. Returns how many were added. */
+export async function addManyToList(db: DbLike, userId: string, listId: string, workIds: string[]): Promise<number> {
+  const asked = [...new Set(workIds)];
+  if (asked.length === 0) throw invalid("Pick some books first");
+  if (asked.length > MAX_LIST_ITEMS) throw invalid(`Lists hold up to ${MAX_LIST_ITEMS} books`);
+  return db.transaction(async (tx) => {
+    await getOwnedList(tx, userId, listId);
+    const tracked = await tx.select({ id: readingStatus.workId }).from(readingStatus).where(and(eq(readingStatus.userId, userId), inArray(readingStatus.workId, asked)));
+    const owned = await tx.selectDistinct({ id: editions.workId }).from(copies).innerJoin(editions, eq(copies.editionId, editions.id)).where(and(eq(copies.userId, userId), inArray(editions.workId, asked)));
+    const mine = new Set([...tracked, ...owned].map((r) => r.id));
+    if (asked.some((id) => !mine.has(id))) throw notFound("Book");
+    const present = await tx.select({ id: listItems.workId, position: listItems.position }).from(listItems).where(eq(listItems.listId, listId));
+    const on = new Set(present.map((p) => p.id));
+    const fresh = asked.filter((id) => !on.has(id));
+    if (fresh.length === 0) return 0;
+    if (present.length + fresh.length > MAX_LIST_ITEMS) throw invalid(`Lists hold up to ${MAX_LIST_ITEMS} books. This one has room for ${MAX_LIST_ITEMS - present.length} more`);
+    const last = present.reduce((max, p) => Math.max(max, p.position), 0);
+    await tx.insert(listItems).values(fresh.map((workId, i) => ({ listId, workId, position: last + i + 1 })));
+    await tx.update(lists).set({ updatedAt: new Date() }).where(eq(lists.id, listId));
+    return fresh.length;
   });
 }
 

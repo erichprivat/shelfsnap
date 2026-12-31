@@ -5,6 +5,7 @@ import { DomainError } from "@/domain/errors";
 import { todayUtc } from "@/domain/dates";
 import { markShareSeen, sharesOf, visibleList } from "@/domain/list-shares";
 import { friendsOverview } from "@/domain/friends";
+import { hasBooks } from "@/domain/library";
 import { listBooks, listGoal, listProgress } from "@/domain/lists";
 import { LibraryTabs } from "@/components/section-tabs";
 import { genreOf } from "@/lib/genre";
@@ -56,6 +57,7 @@ export default async function ListPage({ params }: PageProps<"/lists/[id]">) {
           goal={listGoal(list, progress, today)}
           shares={shares}
           friends={friends}
+          canPick={await hasBooks(db, user.id)}
           goalInput={{ hasGoal: list.hasGoal, target: list.goalTarget, dueOn: list.dueOn }}
           today={today}
           />
