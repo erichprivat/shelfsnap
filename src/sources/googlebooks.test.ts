@@ -61,6 +61,21 @@ describe("GoogleBooksSource", () => {
     expect(await new GoogleBooksSource(fetchImpl, null).lookup({ title: "Lantern Harbour", author: "Bo Ferren" })).toBeNull();
   });
 
+  it("borrows another edition's cover when the one asked for has none", async () => {
+    const { fetchImpl } = fake({
+      "isbn:": [volume({ title: "Lantern Harbour", authors: ["Bo Ferren"], pageCount: 312, industryIdentifiers: [{ type: "ISBN_13", identifier: isbn }] })],
+      "intitle:": [volume({ title: "Lantern Harbour", authors: ["Bo Ferren"], pageCount: 99, imageLinks: { thumbnail: "http://books.google.com/x?id=2" } })],
+    });
+    expect(await new GoogleBooksSource(fetchImpl, null).lookup({ isbn, title: "Lantern Harbour", author: "Bo Ferren" })).toMatchObject({ pageCount: 312, isbn13: isbn, coverUrl: "https://books.google.com/x?id=2&zoom=1" });
+  });
+
+  it("finds a book by ISBN, and only that ISBN", async () => {
+    const hit = (identifier: string) => volume({ title: "Lantern Harbour", authors: ["Bo Ferren"], publishedDate: "2025", language: "en", industryIdentifiers: [{ type: "ISBN_13", identifier }] });
+    const found = await new GoogleBooksSource(fake({ "isbn:": [hit("9780441172719"), hit(isbn)] }).fetchImpl, null).lookupIsbn(isbn);
+    expect(found).toMatchObject({ title: "Lantern Harbour", authors: ["Bo Ferren"], firstPublishYear: null, edition: { isbn13: isbn, publishYear: 2025, language: "en" } });
+    expect(await new GoogleBooksSource(fake({ "isbn:": [hit("9780441172719")] }).fetchImpl, null).lookupIsbn(isbn)).toBeNull();
+  });
+
   it("sends the API key only when there is one", async () => {
     const { fetchImpl, urls } = fake({});
     await new GoogleBooksSource(fetchImpl, "k123").lookup({ title: "Lantern Harbour" });

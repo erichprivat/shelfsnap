@@ -6,15 +6,17 @@ import type { CoverSources } from "@/domain/covers";
 import { enrichPending, enrichWork, type EnrichSources } from "@/domain/enrich";
 import { checkBooks } from "@/domain/librarian";
 import { expireSnapPhotos } from "@/domain/snap";
+import { TwoCatalogues } from "@/sources/catalogue";
 import { GoogleBooksSource } from "@/sources/googlebooks";
 import { defaultLibrarian } from "@/sources/librarian";
 import { OpenLibrarySource } from "@/sources/openlibrary";
 import { defaultSpineReader } from "@/sources/spine-reader";
 
-export const catalogueSource = new OpenLibrarySource();
+const openLibrary = new OpenLibrarySource();
 const googleBooks = new GoogleBooksSource();
-const enrichSources: EnrichSources = { openLibrary: catalogueSource, googleBooks };
-export const coverSources: CoverSources = { openLibrary: catalogueSource, googleBooks };
+export const catalogueSource = new TwoCatalogues(openLibrary, googleBooks);
+const enrichSources: EnrichSources = { openLibrary, googleBooks };
+export const coverSources: CoverSources = { openLibrary, googleBooks };
 export const librarian = defaultLibrarian();
 export const spineReader = defaultSpineReader();
 /** Only real model reads cost money, so only they count against the monthly snap limit. */
@@ -57,15 +59,17 @@ export async function deleteUploads(userId: string) {
   await rm(dir, { recursive: true, force: true });
 }
 
-let enriching: Promise<number> | null = null;
+let enriching: Promise<void> | null = null;
+const ENRICH_BATCH = 50;
+/** Enough for a big import in one go, without looping forever on books that keep failing. */
+const MAX_BATCHES = 20;
 
 /** Fetches details for owned books that lack them. One run at a time; a call during a run joins it. */
 export function enrichLibraryBooks() {
-  enriching ??= enrichPending(db, enrichSources)
-    .catch((e) => {
-      console.error("Book details sweep failed", e);
-      return 0;
-    })
+  enriching ??= (async () => {
+    for (let i = 0; i < MAX_BATCHES; i++) if ((await enrichPending(db, enrichSources, { limit: ENRICH_BATCH })) < ENRICH_BATCH) break;
+  })()
+    .catch((e) => console.error("Book details sweep failed", e))
     .finally(() => {
       enriching = null;
     });

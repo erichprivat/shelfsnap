@@ -68,9 +68,11 @@ bun run stats
 
 ## Book details
 
-Search and shelf snaps match against Open Library. Descriptions, covers and page counts are then filled in the
+Search, ISBN lookups and shelf snaps ask Open Library, then Google Books when nothing there fits
+(`src/sources/catalogue.ts`). Descriptions, covers and page counts are then filled in the
 background (`src/domain/enrich.ts`): Open Library's work and edition records first, finding the record by title and
-author for books typed in or imported, then Google Books for what is still missing. Only gaps are filled. It runs after
+author for books typed in or imported, then Google Books for what is still missing. Only gaps are filled, and the cover
+links imports guess from an ISBN are swapped for ones that exist. It runs after
 adding books, when a book page is opened, and as a sweep on boot and daily. Google Books needs `GOOGLE_BOOKS_API_KEY`
 (free; Books API in Google Cloud) to be useful. Without one it falls back to a shared anonymous quota that is usually
 exhausted.
