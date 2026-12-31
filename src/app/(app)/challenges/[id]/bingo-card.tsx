@@ -10,6 +10,7 @@ import type { BingoBoard, BingoCandidate } from "@/domain/challenges";
 import { GENRES } from "@/lib/genre";
 import { formatDate, plural } from "@/lib/labels";
 import { useAction } from "@/lib/use-action";
+import { useLookAgain } from "@/lib/use-look-again";
 import { CARD_WIDTH, SQUARE, SQUARE_TEXT } from "./card-style";
 
 type PlanList = { id: string; name: string };
@@ -29,6 +30,8 @@ export function BingoCard({ challengeId, board, window, lists = [], readOnly = f
   const [dropOn, setDropOn] = useState<number | null>(null);
   const grid = useRef<HTMLOListElement>(null);
   const { pending, error, go } = useAction();
+  // What Claude finds out about a book can put it on the card, or offer it for a square.
+  useLookAgain(!readOnly && board.waiting > 0);
   const placed = new Map(board.placed.map((p) => [p.square, p]));
   const inLine = new Set(board.lines.flat());
   const celebrate = useCelebration(board.lines.length);

@@ -33,6 +33,26 @@ beforeEach(async () => {
   friend = await makeUser(db);
 });
 
+describe("a bingo card while books are being looked up", () => {
+  const start = (dates = year) => createChallenge(db, me, { kind: "bingo", title: "B", ...dates, card: dealCard([], CATEGORIES.map((c) => c.id), 3) });
+  it("knows how many books may still turn out to fit", async () => {
+    const [a, b] = [await add("Alpha"), await add("Bravo")];
+    await setStatus(db, me, a, "want_to_read", { now });
+    await finish(b);
+    const c = await start();
+    expect((await bingoBoard(db, me, c, today)).waiting).toBe(2);
+    await check(a, seen());
+    expect((await bingoBoard(db, me, c, today)).waiting).toBe(1);
+    await check(b, seen());
+    expect((await bingoBoard(db, me, c, today)).waiting).toBe(0);
+  });
+  it("waits for nothing before the challenge starts, as nobody looks the books up yet", async () => {
+    await setStatus(db, me, await add("Alpha"), "want_to_read", { now });
+    const c = await start({ startsOn: "2028-01-01", endsOn: "2028-12-31" });
+    expect((await bingoBoard(db, me, c, today)).waiting).toBe(0);
+  });
+});
+
 describe("rules", () => {
   it("counts a book only when every part holds, and is unsure without the facts", () => {
     const rule = tidyRule({ forms: ["novel"], authorFrom: ["JP"] })!;

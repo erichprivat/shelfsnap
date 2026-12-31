@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { db } from "@/db";
 import { cardSize, category, isOwnSquare, randomCard, theme as themeOf } from "@/domain/bingo-categories";
 import { listBoard, visibleChallenge, whatCounts, yearGoal } from "@/domain/challenges";
@@ -7,6 +6,7 @@ import { todayUtc } from "@/domain/dates";
 import { listsSharedWith } from "@/domain/list-shares";
 import { listsFor } from "@/domain/lists";
 import { listForChallenge } from "@/server/list-for-challenge";
+import { BackLink } from "@/components/guide-link";
 import { PageHead } from "@/components/ui";
 import { SOURCE_NAME } from "@/lib/labels";
 import { requireUser } from "@/server/auth";
@@ -71,9 +71,7 @@ export default async function NewChallengePage({ searchParams }: PageProps<"/cha
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-5">
-        <Link href="/challenges" className="link flex min-h-11 items-center self-start text-[15px]">
-          All challenges
-        </Link>
+        <BackLink href="/challenges">All challenges</BackLink>
         <PageHead title="New challenge">Do it alone, or share the link with friends once it&apos;s made.</PageHead>
       </div>
       {/* A copied challenge or another list starts the form afresh. */}

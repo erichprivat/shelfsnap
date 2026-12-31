@@ -25,6 +25,16 @@ export function GuideFrame({ open, children }: { open: boolean; children: ReactN
   );
 }
 
+/** A page's own way back. The guide's link takes its place while that shows, so there's never one above the other. */
+export function BackLink({ href, children }: { href: string; children: ReactNode }) {
+  if (useContext(GuideOpen)) return null;
+  return (
+    <Link href={href} className="link flex min-h-11 items-center self-start text-[15px]">
+      {children}
+    </Link>
+  );
+}
+
 /** Whether to lead on to the guide's next step once something is finished. */
 export const useGuideOpen = () => useContext(GuideOpen);
 
